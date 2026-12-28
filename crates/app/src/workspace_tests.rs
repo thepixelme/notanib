@@ -692,3 +692,38 @@ async fn survives_a_full_disk_and_an_ejected_one(cx: &mut TestAppContext) {
     });
     assert_eq!(copy.unwrap().byte_len(), words.len() + 7);
 }
+
+#[gpui::test]
+fn the_list_makes_way_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "one"), ("b.md", "two")], cx);
+    let resize = |width: f32, cx: &mut VisualTestContext| {
+        cx.simulate_resize(gpui::size(px(width), px(500.)));
+        cx.run_until_parked();
+    };
+    let shown =
+        |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |this, _| this.list_shown());
+    // With no note open, the list is what there is to use.
+    resize(420., cx);
+    assert!(shown(cx));
+    desk.show("a.md", cx);
+    assert!(!shown(cx));
+    cx.dispatch_action(ToggleSidebar);
+    assert!(shown(cx));
+    cx.dispatch_action(ToggleSidebar);
+    assert!(!shown(cx));
+    // A new name is typed in the list, so it comes for that, and goes.
+    cx.dispatch_action(RenameNote);
+    assert!(shown(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!shown(cx));
+    // None of that is what the writer wants in a wide window.
+    for width in [ROOM_FOR_LIST - 1., ROOM_FOR_LIST, 900.] {
+        resize(width, cx);
+        assert_eq!(shown(cx), width >= ROOM_FOR_LIST);
+    }
+    cx.dispatch_action(ToggleSidebar);
+    assert!(!shown(cx));
+    resize(420., cx);
+    resize(900., cx);
+    assert!(!shown(cx));
+}

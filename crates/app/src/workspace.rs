@@ -50,6 +50,8 @@ const RETRY_WITHIN: Duration = Duration::from_secs(30);
 /// File events come in bursts.
 const SETTLE: Duration = Duration::from_millis(250);
 const SIDEBAR_WIDTH: f32 = 240.;
+/// The narrowest window that has room for the list, 320 px of text and margins.
+const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 24.;
 const TITLEBAR_HEIGHT: f32 = 38.;
 const ROW_HEIGHT: f32 = 30.;
 
@@ -138,6 +140,10 @@ pub struct Workspace {
     notes: Vec<NoteEntry>,
     note: Option<OpenNote>,
     renaming: Option<Renaming>,
+    /// The window has no room for the list beside a note, so it hides by itself.
+    narrow: bool,
+    /// The writer asked for the list anyway.
+    list_over: bool,
     /// Where the writer was in notes opened earlier.
     places: HashMap<PathBuf, (Selection, Scroll)>,
     /// Something to say that isn't about saving the open note.
@@ -197,6 +203,8 @@ impl Workspace {
             notes: Vec::new(),
             note: None,
             renaming: None,
+            narrow: false,
+            list_over: false,
             places: HashMap::new(),
             message,
             kept: Vec::new(),
@@ -789,7 +797,9 @@ impl Workspace {
 
     fn rename_open_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.note.as_ref().map(|note| note.path.clone()) {
-            self.state.sidebar_hidden = false;
+            if !self.narrow {
+                self.state.sidebar_hidden = false;
+            }
             self.start_renaming(path, window, cx);
         }
     }
@@ -1014,6 +1024,8 @@ impl Render for Workspace {
         let theme = Theme::get(cx);
         let dirty = self.note.as_ref().is_some_and(|note| note.dirty(cx));
         window.set_window_edited(dirty);
+        self.narrow = self.note.is_some() && window.viewport_size().width < px(ROOM_FOR_LIST);
+        self.list_over &= self.narrow;
         div()
             .id("workspace")
             .key_context("Workspace")
@@ -1036,8 +1048,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &PreviousNote, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &NextNote, window, cx| this.step(1, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.state.sidebar_hidden = !this.state.sidebar_hidden;
-                this.remember();
+                if this.narrow {
+                    this.list_over = !this.list_over;
+                } else {
+                    this.state.sidebar_hidden = !this.state.sidebar_hidden;
+                    this.remember();
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
@@ -1053,7 +1069,7 @@ impl Render for Workspace {
             .font_family(".SystemUIFont")
             .text_size(px(13.))
             .text_color(theme.ink)
-            .when(self.folder.is_some() && !self.state.sidebar_hidden, |el| {
+            .when(self.folder.is_some() && self.list_shown(), |el| {
                 el.child(self.sidebar(theme, cx))
             })
             .child(
@@ -1073,6 +1089,15 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    fn list_shown(&self) -> bool {
+        if self.narrow {
+            // A name is changed in the list.
+            self.list_over || self.renaming.is_some()
+        } else {
+            !self.state.sidebar_hidden
+        }
+    }
+
     fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let name = self
             .folder
@@ -1299,7 +1324,7 @@ impl Workspace {
             ))),
         }
         // Clear of the window's own buttons when the sidebar is away.
-        let left = if cfg!(target_os = "macos") && self.state.sidebar_hidden {
+        let left = if cfg!(target_os = "macos") && !self.list_shown() {
             84.
         } else {
             24.

@@ -48,7 +48,7 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 | While scrolling | A 38 px strip in the paper colour that text passes behind | Text ran to the top edge, under the window buttons |
 | Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The caret sat on the last row of the window |
 | Wrapped list items and quotes | Line up under the first word | Returned to the margin |
-| Smallest window | 420 × 320 | The same |
+| Smallest window | 420 × 320. The list hides when the text would have less than 320 px, and ⌘\ still shows it | The list stayed |
 
 The column is centred in the space it has. Blank lines in the file are the space between paragraphs: we show what is there and don't add space that isn't.
 

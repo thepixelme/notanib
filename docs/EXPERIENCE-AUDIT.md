@@ -151,6 +151,8 @@ Each finding says how we know:
 
 ### 15. The smallest window is hard to use. Low
 
+**Fixed 2026-12-28.**
+
 - **Now (seen):** at 420 × 320 the list leaves 180 px for the page, and "afternoon" breaks inside the word.
 - **Do:** hide the list by itself when the page would be too narrow.
 - **Check:** resize slowly from wide to narrow and back.
