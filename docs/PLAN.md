@@ -30,7 +30,7 @@ What it never had is carried into Phase 2: a real Vietnamese keyboard, VoiceOver
 
 In this order. macOS only for now: Windows and Linux come later (the owner, 2026-12-28).
 
-1. - [ ] **CI on macOS.** Format, lint, test, build, and `cargo-deny`, in the private GitHub repository. *Every push of code shows the result.*
+1. - [x] **CI on macOS.** Format, lint, test, build, and `cargo-deny`, in the private GitHub repository. *Every push of code shows the result.*
 2. - [x] **Offer every recovery copy at launch** ([audit 1](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). *The words come back when the file, or its whole folder, is gone.* Both launch messages were seen in the app. Saving from them is covered by tests, not yet by hand.
 3. - [x] **Honest failures** (audit 2, 3). *A failed save is retried unprompted. No alarm without unsaved words. Each message clears when it is over.* By tests; the new messages haven't been looked at in the app yet.
 4. - [x] **Tests of things going wrong.** Full disk, read-only folder, no permission, file locked, symbolic link, folder renamed, disk ejected, another program saving first. *Each ends with the words in the file or in recovery, and a message that is true.* Another program writing in the instant between our check and our rename can still lose its change ([limits](ARCHITECTURE.md#saving-without-losing-anything)).
