@@ -131,7 +131,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** VoiceOver, a real Vietnamese keyboard, opening a link in a real browser, copying into other programs, and the time from a key to the screen itself. In the formatted view, tables, images, HTML and footnotes are shown as written.
 
-**Next, once the owner approves it.** Nothing after Phase 5 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
+**Phase 6 design chosen, 2026-12-28.** The [Binding Ribbon references](images/binding-ribbon/README.md) include Focus and both appearances. Implementation is pending.
 
 ## Final product testing
 

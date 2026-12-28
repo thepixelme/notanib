@@ -187,6 +187,10 @@ When the system asks for more contrast, every theme gets a clearer version, work
 
 ## Layout
 
+**Chosen for Phase 6, 2026-12-28.** Use the [Binding Ribbon gallery](images/binding-ribbon/README.md) for the window and sidebar. It supersedes earlier layout proposals. Centre the wordmark and keep one row of controls above the list. Search takes that row only when open. This leaves the page and the list in place as the writer changes views.
+
+### Current layout
+
 Spacing comes in steps of 4: 4, 8, 12, 16, 24, 32, 48, 72. The window has two parts, the list and the page. There is no toolbar over the text and no status bar. The [formatting bar](#the-formatting-bar) sits under the page and can be hidden. The menu bar holds every general command.
 
 Order of attention: the text, the caret, the note's place in the list, then everything else.
