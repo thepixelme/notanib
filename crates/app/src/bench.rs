@@ -11,6 +11,7 @@ pub async fn type_into(window: AnyWindowHandle, keys: usize, cx: &mut AsyncApp) 
     if keys == 0 {
         return;
     }
+    let echo = std::env::var_os("NOTANIB_BENCH_ECHO").is_some();
     let mut handled = Vec::with_capacity(keys);
     for index in 0..keys {
         let key = ["n", "o", "t", "a", "space"][index % 5];
@@ -20,6 +21,10 @@ pub async fn type_into(window: AnyWindowHandle, keys: usize, cx: &mut AsyncApp) 
         handled.push(started.elapsed());
         if sent.is_err() {
             return;
+        }
+        if echo {
+            // For scripts/crash.py, which kills the app and counts what it kept.
+            println!("key {}", index + 1);
         }
         cx.background_executor()
             .timer(Duration::from_millis(25))

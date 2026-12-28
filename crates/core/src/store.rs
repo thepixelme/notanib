@@ -6,10 +6,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 const EXTENSIONS: [&str; 3] = ["md", "markdown", "mdown"];
 const BOM: &str = "\u{feff}";
+/// A save takes far less, on any disk and in any synced folder.
+const LEFTOVER_AFTER: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteEntry {
@@ -37,13 +39,20 @@ pub fn title(path: &Path) -> String {
 
 /// Finds every note under `root`, most recently changed first. Hidden entries
 /// and linked folders are skipped, and so are subfolders that can't be read.
+///
+/// Also removes what a save leaves behind when the app is killed in the middle.
 pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
     let mut notes = Vec::new();
     let mut folders = vec![(root.to_owned(), fs::read_dir(root)?)];
     while let Some((folder, entries)) = folders.pop() {
         let relative = folder.strip_prefix(root).unwrap_or(Path::new(""));
         for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with('.') {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                if is_leftover(&name, &entry) {
+                    let _ = fs::remove_file(entry.path());
+                }
                 continue;
             }
             let path = entry.path();
@@ -73,6 +82,26 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
             .then_with(|| a.path.cmp(&b.path))
     });
     Ok(notes)
+}
+
+/// Whether this is our own temporary file, from a save that never finished. A
+/// new one may be a save in progress, here or on another computer that syncs.
+fn is_leftover(name: &str, entry: &fs::DirEntry) -> bool {
+    let ours = name
+        .strip_prefix(".notanib-")
+        .and_then(|name| name.strip_suffix(".tmp"))
+        .and_then(|name| name.split_once('-'))
+        .is_some_and(|(process, count)| {
+            process.parse::<u32>().is_ok() && count.parse::<u64>().is_ok()
+        });
+    ours && entry.metadata().is_ok_and(|metadata| {
+        let age = metadata
+            .modified()
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .unwrap_or_default();
+        metadata.is_file() && age > LEFTOVER_AFTER
+    })
 }
 
 /// A note's text as last seen on disk. Cloning is cheap.
@@ -550,5 +579,31 @@ mod tests {
         found.sort();
         assert_eq!(found, ["a", "b", "f"]);
         assert!(scan(&dir.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_scan_removes_only_what_a_killed_save_left_long_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SystemTime::now() - LEFTOVER_AFTER - Duration::from_secs(1);
+        let file = |name: &str, modified: Option<SystemTime>| {
+            let path = dir.path().join(name);
+            let file = File::create(&path).unwrap();
+            if let Some(modified) = modified {
+                file.set_modified(modified).unwrap();
+            }
+            path
+        };
+        let leftover = file(".notanib-123-0.tmp", Some(old));
+        let kept = [
+            file(".notanib-123-1.tmp", None),
+            file(".notanib-notes.tmp", Some(old)),
+            file(".notanib-123-0.tmp.md", Some(old)),
+            file(".other-123-0.tmp", Some(old)),
+            file("notanib-123-0.tmp", Some(old)),
+            file("note.md", Some(old)),
+        ];
+        assert_eq!(scan(dir.path()).unwrap().len(), 1);
+        assert!(!leftover.exists());
+        assert!(kept.iter().all(|path| path.exists()));
     }
 }
