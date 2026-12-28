@@ -342,14 +342,16 @@ impl Step {
         if !joins {
             return Some(next);
         }
+        // Two deletions side by side make one, but only if neither left text.
+        let both_empty = self.inserted.is_empty() && next.inserted.is_empty();
         if inside {
             let at = next.start - self.start;
             self.inserted
                 .replace_range(at..at + next.deleted.len(), &next.inserted);
-        } else if self.inserted.is_empty() && next_end == self.start {
+        } else if both_empty && next_end == self.start {
             self.deleted.insert_str(0, &next.deleted);
             self.start = next.start;
-        } else if self.inserted.is_empty() && next.start == self.start {
+        } else if both_empty && next.start == self.start {
             self.deleted.push_str(&next.deleted);
         } else {
             return Some(next);
@@ -530,6 +532,19 @@ mod tests {
         assert_eq!(b.rope(), &new);
         b.undo();
         assert_eq!(b.rope().to_string(), "Xin chào thế giới");
+    }
+
+    /// Found by the test below: the second edit's text was dropped from undo.
+    #[test]
+    fn a_deletion_that_leaves_text_is_not_folded_into_its_neighbour() {
+        let mut b = buffer("abcdef");
+        replace(&mut b, 3..5, "", Merge::Deleting);
+        replace(&mut b, 1..3, "x", Merge::Deleting);
+        assert_eq!(b.rope().to_string(), "axf");
+        while b.undo().is_some() {}
+        assert_eq!(b.rope().to_string(), "abcdef");
+        while b.redo().is_some() {}
+        assert_eq!(b.rope().to_string(), "axf");
     }
 
     fn text() -> impl Strategy<Value = String> {

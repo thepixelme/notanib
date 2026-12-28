@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5aaba5aa0769bb09a8b5c05f9167ad05eafb82d4de7ecf02b8d138e84d7022a4 # shrinks to start = "", edits = [(0, 0, "ếaaếếếa\r\nae\u{302}\u{301}e\u{302}\u{301}ếếa\r\n👩\u{200d}🚀👩\u{200d}🚀", 0), (8, 0, "ae\u{302}\u{301}ae\u{302}\u{301}a👩\u{200d}🚀\r\n", 0), (16, 0, "a👩\u{200d}🚀aếa\r\naa漢漢漢ae\u{302}\u{301}\r\ne\u{302}\u{301}aếa漢\r\n", 0), (0, 0, "e\u{302}\u{301}ếếế漢ae\u{302}\u{301}ếa", 0), (143, 7, "", 2), (137, 6, "a", 2)]
