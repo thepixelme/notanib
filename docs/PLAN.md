@@ -37,11 +37,19 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 5. - [x] **Kill it while typing** (audit 6). A script types, kills and compares. *Never a damaged file, and never more than five seconds lost,* which the owner accepts (2026-12-28). `scripts/crash.py`, 200 kills, 100 of them during a save, notes from empty to 10 MB: no damaged file, at most 5.02 s lost, half lost 3.2 s or less. It kills the app, not the Mac: a power cut hasn't been tried.
 6. - [x] **Outside changes in real folders.** iCloud Drive, one other sync service, git checkout, and another editor saving as we do. *Results written down, no silent loss.* Done 2026-12-28 with real git, vim and `sed -i`, in tests (`follows_git_and_other_editors`): with nothing unsaved the page follows the file, and with unsaved words both versions are kept. Git replacing a note while the real app typed in it was also tried: git's file was left alone and the typed words were in the recovery copy. The same day, in real iCloud Drive and Dropbox folders on one Mac: 1,600 keys typed into a note in each, with nine saves, left the exact text, no conflict copy, and a finished upload. Notes that existed only in the cloud were listed without being downloaded, and opened with their text (first frame at about 0.3 s, for a small note). Removing the open note's local copy, at rest and while typing, lost nothing and raised no message. **Not tried:** a change arriving from a second device, and being offline.
 7. - [x] **Main thread and needless work** (audit 4, 5). Measure with a slow file layer, then move only what needs it. *No file operation holds a frame over 16 ms. Our own save causes no new listing.* Longest hold 9.4 ms with a disk that takes a second for everything. A real network folder hasn't been tried.
-8. - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used. Needs a person.
-9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.* Built and checked against what macOS reports. **Left: a person trying it with VoiceOver on.**
+8. **Vietnamese by hand.** Moved to [final product testing](#final-product-testing).
+9. - [x] **Keyboard and screen readers, first pass** (audit 7, 8). *Every action works without a mouse. macOS is told the note, the caret, the list and its selection, and the name of every button. What GPUI prevents is written down.* Built and checked against what macOS reports. VoiceOver itself hasn't been turned on: moved to [final product testing](#final-product-testing).
 10. - [x] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.* `crates/core/tests/speed.rs`, at about ten times what this Mac takes. Typing itself is only measured by hand.
 11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19, which has a published flaw ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) with no fix in version 5.
-12. - [ ] **A day of real writing** by someone other than the author, with problems filed.
+12. **A day of real writing.** Moved to [final product testing](#final-product-testing).
+
+## Final product testing
+
+These need a person, so they wait for the finished product and hold no phase open. Until then, none of this is verified.
+
+- [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used.
+- [ ] **VoiceOver.** *It reads the note, the caret, the list and its selection, and names every button.* So far only what macOS reports to a screen reader has been checked.
+- [ ] **A day of real writing** by someone other than the author, with problems filed.
 
 ## Hand checks
 
