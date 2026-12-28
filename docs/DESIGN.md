@@ -186,7 +186,7 @@ When the system asks for more contrast, every theme gets a clearer version, work
 ### Rules
 
 - Ink at least 7:1 in our own themes. All other text at least 4.5:1, on every surface it appears on. Tests check both.
-- A theme file can't break the second rule. Colours that fall short are moved until they don't, and the app says which.
+- A theme file can't break the second rule. Colours that fall short are moved until they don't, and the app says so.
 - **No theme can touch a warning.** Alarm is burnt orange or amber, whichever stands out more from the paper, and it fills the strip. Nothing else in the app is a filled band of strong colour, so it can't be taken for the wine accent.
 - Colour is never the only sign of anything.
 - Light and dark follow the system. A theme always has both.
@@ -202,13 +202,13 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 
 | | |
 | --- | --- |
-| Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, *Aa* and Focus at the right |
+| Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
 | List | 324 wide, under one row of its own: the view, search and a new note |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, over the page |
 | A narrow window | The list lies over the page when the text would have less than 320 |
 
-The menu bar holds every general command, Settings among them.
+The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
 
 Order of attention: the text, the caret, the note's place in the list, then everything else.
 
@@ -234,7 +234,20 @@ The open note has a stroke of the accent beside it, not a band. ⌘1 goes to the
 
 A new note goes into the highlighted folder, or the open note's, when Folders is shown. Otherwise it goes into the folder being shown on its own, or the top one.
 
+### Settings
+
+Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
+
+- **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
+- **Writing.** Font, text size, space between lines (Close 1.4, Normal 1.57, Open 1.8) and line length (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
+- **Fonts.** Seven first, drawn in themselves: they come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
+- **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Georgia, so no font can hide the way back.
+- **Use the original settings** appears once something differs. It then offers Undo.
+- The font for code isn't here. It means nothing to most people, and it is still in the file.
+
 ### Where the app differs from the pictures
+
+- There is a gear in the top row. The pictures had Settings in the menu only.
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
 

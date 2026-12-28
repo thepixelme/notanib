@@ -1,0 +1,142 @@
+use super::tests::Desk;
+use super::*;
+use gpui::{TestAppContext, VisualTestContext};
+use std::fs;
+
+fn now(desk: &Desk, cx: &mut VisualTestContext) -> (Settings, i32, String) {
+    desk.workspace.read_with(cx, |this, _| {
+        let theme = this.themes.chosen_id().to_owned();
+        (this.settings.clone(), this.state.zoom, theme)
+    })
+}
+
+fn is_open(desk: &Desk, cx: &mut VisualTestContext) -> bool {
+    desk.workspace
+        .read_with(cx, |this, _| this.screen.is_some())
+}
+
+fn change(desk: &Desk, cx: &mut VisualTestContext, change: impl FnOnce(&mut Settings)) {
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_settings(window, cx, change);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn settings_open_over_the_page_and_give_it_back(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    desk.show("a.md", cx);
+    let main = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    cx.simulate_keystrokes(&format!("{main}-,"));
+    assert!(is_open(&desk, cx));
+    // What is typed now isn't for the note.
+    cx.simulate_input("lost");
+    cx.simulate_keystrokes(&format!("{main}-,"));
+    assert!(is_open(&desk, cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(&desk, cx));
+    cx.simulate_input("b");
+    assert_eq!(desk.text(cx), "ba");
+
+    // From Focus it goes back to Focus.
+    cx.dispatch_action(ToggleFocus);
+    cx.dispatch_action(OpenSettings);
+    cx.simulate_keystrokes("escape");
+    assert!(desk.workspace.read_with(cx, |this, _| this.quiet));
+}
+
+#[gpui::test]
+async fn a_note_that_opens_late_leaves_the_settings_alone(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    let path = desk.path("a.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.open_note(&path, window, cx);
+        this.open_settings(&OpenSettings, window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_input("lost");
+    assert_eq!(desk.text(cx), "a");
+    cx.simulate_keystrokes("escape");
+    cx.simulate_input("b");
+    assert_eq!(desk.text(cx), "ba");
+}
+
+#[gpui::test]
+async fn a_change_is_seen_and_kept_at_once(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    cx.dispatch_action(OpenSettings);
+    cx.dispatch_action(ZoomIn);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.change_size(1., window, cx));
+    // The two steps are one size now.
+    let (settings, zoom, _) = now(&desk, cx);
+    assert_eq!((settings.font_size, zoom), (22., 0));
+    assert_eq!(cx.update(|_, cx| Typography::get(cx).size), px(22.));
+    let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+    assert_eq!(Settings::load(&paths).unwrap(), settings);
+    assert_eq!(State::load(&paths).zoom, 0);
+
+    // A change by hand that the window hasn't seen yet isn't undone.
+    fs::write(&paths.settings, "font-size = 30 # big\n").unwrap();
+    change(&desk, cx, |settings| settings.line_length = 60.);
+    let text = fs::read_to_string(&paths.settings).unwrap();
+    assert_eq!(text, "font-size = 30 # big\nline-length = 60\n");
+}
+
+#[gpui::test]
+async fn the_original_settings_come_back_and_can_be_undone(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    let first = now(&desk, cx);
+    cx.dispatch_action(OpenSettings);
+    change(&desk, cx, |settings| settings.line_height = 1.8);
+    cx.dispatch_action(UseTheme {
+        id: "original".into(),
+    });
+    cx.dispatch_action(ZoomIn);
+    let mine = now(&desk, cx);
+    let turn = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.turn_back(window, cx));
+    };
+    turn(cx);
+    assert_eq!(now(&desk, cx), first);
+    turn(cx);
+    assert_eq!(now(&desk, cx), mine);
+    let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+    assert_eq!(Settings::load(&paths).unwrap(), mine.0);
+    assert_eq!(State::load(&paths).theme.as_deref(), Some("original"));
+}
+
+#[gpui::test]
+async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    cx.dispatch_action(OpenSettings);
+    let open = |cx: &mut VisualTestContext| {
+        desk.workspace.update_in(cx, |this, window, cx| {
+            this.show_fonts(
+                ["Georgia", "Baskerville", "Zapfino"]
+                    .map(str::to_owned)
+                    .into(),
+                true,
+                window,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+    };
+    open(cx);
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(now(&desk, cx).0.font_family, "Baskerville");
+    // Escape shuts the menu, and only that.
+    open(cx);
+    cx.simulate_keystrokes("z escape");
+    assert_eq!(now(&desk, cx).0.font_family, "Baskerville");
+    assert!(is_open(&desk, cx));
+    open(cx);
+    cx.simulate_keystrokes("z enter");
+    assert_eq!(now(&desk, cx).0.font_family, "Zapfino");
+}

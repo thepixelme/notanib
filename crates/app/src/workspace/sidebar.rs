@@ -1,7 +1,7 @@
 //! The list of notes: one row of controls, and under it the notes by date, in
 //! their folders, or only those with a bookmark.
 
-use super::title_bar::press;
+use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
@@ -628,6 +628,7 @@ impl Workspace {
                     .gap(px(5.))
                     .child(
                         press("search-notes", "Search notes", theme)
+                            .tooltip(tip("Search notes", keys::shown("\u{21e7}F"), theme))
                             .child(icon(&icons::SEARCH, theme.ink))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.search_notes(&SearchNotes, window, cx);
@@ -635,6 +636,7 @@ impl Workspace {
                     )
                     .child(
                         press("new-note", "New note", theme)
+                            .tooltip(tip("New note", keys::shown("N"), theme))
                             .child(icon(&icons::PLUS, theme.accent))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_note(&NewNote, window, cx);
@@ -666,6 +668,7 @@ impl Workspace {
             )
             .child(
                 press("close-search", "Close the search", theme)
+                    .tooltip(tip("Close the search", "Esc".into(), theme))
                     .mr(px(1.5))
                     .child(icon(&icons::CROSS, theme.ink))
                     .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
@@ -986,7 +989,7 @@ impl Workspace {
     }
 }
 
-fn pressed(event: &ClickEvent) -> Option<Point<Pixels>> {
+pub(super) fn pressed(event: &ClickEvent) -> Option<Point<Pixels>> {
     match event {
         ClickEvent::Mouse(event) => Some(event.down.position),
         _ => None,

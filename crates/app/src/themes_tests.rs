@@ -185,7 +185,7 @@ fn a_broken_or_missing_choice_keeps_colours_that_work() {
     fs::write(dir.path().join("pine.toml"), "oops").unwrap();
     assert!(themes.reload());
     assert_eq!(themes.at(Light), pine);
-    assert!(themes.problem().unwrap().contains("line 1"));
+    assert!(themes.problem().unwrap().contains("can't be used"));
     assert!(!themes.choose("pine.toml"));
 
     fs::remove_file(dir.path().join("pine.toml")).unwrap();
@@ -225,24 +225,4 @@ fn installing_never_replaces_a_file() {
     // A name can't lead out of the folder.
     fs::write(&source, SMALL.replace("Pine", "../../../etc/passwd")).unwrap();
     assert_eq!(themes.install(&source).unwrap(), "etcpasswd.toml");
-}
-
-#[test]
-fn editing_one_of_ours_makes_a_copy_that_looks_the_same() {
-    let home = tempfile::tempdir().unwrap();
-    let mut themes = Themes::load(home.path(), None);
-    let before = themes.at(Light);
-    let (id, path) = themes.file_to_edit().unwrap();
-    assert_eq!(id, "My Bordeaux Heritage.toml");
-    assert!(themes.choose(&id));
-    assert_eq!(themes.chosen().unwrap().name, "My Bordeaux Heritage");
-    assert_eq!(themes.at(Light), before);
-    assert!(fs::read_to_string(&path).unwrap().contains("# the page"));
-    // The writer's own file is opened as it is.
-    assert_eq!(themes.file_to_edit().unwrap(), (id, path));
-    themes.choose(DEFAULT);
-    assert_eq!(
-        themes.file_to_edit().unwrap().0,
-        "My Bordeaux Heritage 2.toml"
-    );
 }

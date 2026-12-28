@@ -79,7 +79,7 @@ It has no telemetry and never uses the network.
 
 In the text, keys do what they do in any Mac text view: `⌥` moves by word and paragraph, `⌘` to the ends of the row and the note, `⇧` selects, and `Home`, `End`, `Page Up` and `Page Down` look around without moving the caret. `⌃L` brings the caret to the middle.
 
-Settings are a commented TOML file: font, size, line height, code font and line length. Themes are in the View menu, and [the guide](docs/THEMES.md) shows how to make one.
+The gear at the top of the window opens Settings: the theme, the font, the size of the text, the space between lines and how long a line gets. Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

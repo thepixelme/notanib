@@ -31,7 +31,7 @@ const BUILT_IN: [(&str, &str); 5] = [
     ),
     ("original", include_str!("../themes/original.toml")),
 ];
-const DEFAULT: &str = "bordeaux-heritage";
+pub const DEFAULT: &str = "bordeaux-heritage";
 
 /// The version of the format this notanib reads.
 const FORMAT: i64 = 1;
@@ -56,7 +56,22 @@ pub struct Entry {
     colors: Result<Pair, String>,
 }
 
+impl Pair {
+    fn at(&self, appearance: WindowAppearance) -> Theme {
+        match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => self.dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => self.light,
+        }
+    }
+}
+
 impl Entry {
+    /// Its colours, unless it can't be used.
+    pub fn at(&self, appearance: WindowAppearance) -> Option<Theme> {
+        let pair = self.colors.as_ref().ok()?;
+        Some(pair.at(appearance))
+    }
+
     pub fn is_built_in(&self) -> bool {
         BUILT_IN.iter().any(|(id, _)| *id == self.id)
     }
@@ -69,13 +84,12 @@ impl Entry {
     pub fn remark(&self) -> Option<String> {
         match &self.colors {
             Ok(pair) if pair.moved.is_empty() => None,
-            Ok(pair) => Some(format!(
-                "\u{201c}{}\u{201d} had colours too close to read, so notanib is using clearer ones for: {}.",
-                self.name,
-                pair.moved.join(", ")
+            Ok(_) => Some(format!(
+                "Some colours in \u{201c}{}\u{201d} were hard to read, so notanib made them clearer.",
+                self.name
             )),
-            Err(error) => Some(format!(
-                "The theme \u{201c}{}\u{201d} has a mistake, so it isn't in use: {error}",
+            Err(_) => Some(format!(
+                "The theme \u{201c}{}\u{201d} can't be used. Something in it isn't right.",
                 self.name
             )),
         }
@@ -161,18 +175,21 @@ impl Themes {
             Some(entry) if entry.is_broken() => entry.remark(),
             Some(_) => None,
             None => Some(format!(
-                "The theme file \u{201c}{}\u{201d} is gone. Choose another theme from the View menu.",
-                clean(&self.chosen, 60)
+                "The theme \u{201c}{}\u{201d} is gone. You can choose another in Settings.",
+                clean(self.chosen.trim_end_matches(".toml"), 60)
             )),
         }
     }
 
     pub fn at(&self, appearance: WindowAppearance) -> Theme {
-        let theme = match appearance {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => self.now.dark,
-            WindowAppearance::Light | WindowAppearance::VibrantLight => self.now.light,
-        };
+        let theme = self.now.at(appearance);
         if self.clearer { theme.clearer() } else { theme }
+    }
+
+    /// How another theme would look here.
+    pub fn look(&self, entry: &Entry, appearance: WindowAppearance) -> Option<Theme> {
+        let theme = entry.at(appearance)?;
+        Some(if self.clearer { theme.clearer() } else { theme })
     }
 
     /// The folder, made if it isn't there yet.
@@ -194,38 +211,16 @@ impl Themes {
             Some(entry) => entry.id.clone(),
             None => {
                 let folder = self.folder().map_err(|error| error.to_string())?;
-                add(folder, &name, |_| text.clone()).map_err(|error| error.to_string())?
+                add(folder, &name, &text).map_err(|error| error.to_string())?
             }
         };
         self.reload();
         Ok(id)
     }
-
-    /// The chosen theme's file, to change. For one of ours, a copy of it.
-    pub fn file_to_edit(&mut self) -> io::Result<(String, PathBuf)> {
-        let ours = BUILT_IN
-            .iter()
-            .find(|(id, _)| *id == self.chosen)
-            .or((self.chosen().is_none()).then_some(&BUILT_IN[0]));
-        let id = match ours {
-            None => self.chosen.clone(),
-            Some((id, text)) => {
-                let name = self.entry(id).map_or(*id, |entry| &entry.name).to_owned();
-                let line = format!("name = \"{name}\"");
-                let id = add(self.folder()?, &format!("My {name}"), |stem| {
-                    text.replacen(&line, &format!("name = \"{stem}\""), 1)
-                })?;
-                self.reload();
-                id
-            }
-        };
-        let path = self.folder.join(&id);
-        Ok((id, path))
-    }
 }
 
 /// Writes a new file named after the theme, with a number if that is taken.
-fn add(folder: &Path, name: &str, text: impl Fn(&str) -> String) -> io::Result<String> {
+fn add(folder: &Path, name: &str, text: &str) -> io::Result<String> {
     // Letters, digits, spaces and dashes are safe in a file name everywhere.
     let kept = |c: &char| c.is_alphanumeric() || " -_".contains(*c);
     let mut stem = name.chars().filter(kept).collect::<String>();
@@ -243,7 +238,7 @@ fn add(folder: &Path, name: &str, text: impl Fn(&str) -> String) -> io::Result<S
         let path = folder.join(&id);
         match fs::File::create_new(&path) {
             Ok(mut file) => {
-                if let Err(error) = file.write_all(text(&stem).as_bytes()) {
+                if let Err(error) = file.write_all(text.as_bytes()) {
                     let _ = fs::remove_file(&path);
                     return Err(error);
                 }
@@ -277,9 +272,18 @@ fn list(folder: &Path) -> Vec<Entry> {
 }
 
 fn entry(id: String, text: Result<String, String>) -> Entry {
+    // Whoever made the file finds what is wrong with it in the log.
     let (name, colors) = match text.and_then(|text| parse(&text)) {
-        Ok((name, pair)) => (name, Ok(pair)),
-        Err(error) => (clean(&id, 60), Err(error)),
+        Ok((name, pair)) => {
+            if !pair.moved.is_empty() {
+                log::warn!("theme {id}: made clearer: {}", pair.moved.join(", "));
+            }
+            (name, Ok(pair))
+        }
+        Err(error) => {
+            log::warn!("theme {id}: {error}");
+            (clean(id.trim_end_matches(".toml"), 60), Err(error))
+        }
     };
     Entry { id, name, colors }
 }

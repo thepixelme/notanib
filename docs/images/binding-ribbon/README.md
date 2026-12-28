@@ -17,4 +17,4 @@ The owner chose this layout on 2026-12-28. These twelve mockups replace the earl
 - Search replaces the row. Escape restores the previous view. The plus button creates a note.
 - The ribbon toggles the current note in Bookmarks. Keep that choice in local state without touching the Markdown file.
 - The sidebar button hides just the library. Focus also hides the ribbon and formatting controls and centres the writing column. Escape restores the previous layout.
-- Settings lives in the macOS app menu (⌘,). The sidebar has no footer.
+- Settings lives in the macOS app menu (⌘,). The sidebar has no footer. (Since then the owner asked for a sign in the window too: see [DESIGN](../../DESIGN.md#settings).)

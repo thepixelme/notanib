@@ -15,14 +15,15 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **No document height.** The scroll position is a line and an offset into it, and only lines in view are laid out. The scrollbar is an estimate.
 - **A new note is a file straight away**, `Untitled.md`. There is no unsaved, nameless state to lose.
 - **Autosave with a check before every write.** If the file isn't what we last saw, nothing is written and the writer chooses.
-- **Settings and state are separate files.** The app never rewrites the settings file.
+- **The typical writer isn't a coder** (the owner, 2026-12-28). Settings never open a file, nothing in the app sends anyone to one, and messages carry no codes, line numbers or names of formats. Details go to the log.
+- **Settings and state are separate files.** The settings screen changes `settings.toml` a line at a time (2026-12-28), so what someone wrote there by hand stays. Before, the app only read it.
 - **The owner's design is followed, not interpreted** (the owner, 2026-12-28). Four rounds of proposals were turned down as busy, wasteful of space or too close to Apple's Notes. Where [the pictures](docs/images/binding-ribbon/README.md) and older notes differ, the pictures win.
 - **The software should be exceptionally fast. The experience should invite you to slow down** (the owner, 2026-12-28). So a change to the look is measured before it is kept.
 - **Bookmarks and the list's view are in `state.toml`** (the owner, 2026-12-28), never in a note.
 - **Georgia 20, line height 1.57, up to 93 characters** (2026-12-28), measured from the owner's design. Before it: 18, 1.65 and 68. Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
 - **Five themes, Bordeaux Heritage by default, and theme files people can edit and share** (the owner, 2026-12-28). In Phase 6 the first four got new names. Their ids and files kept the old ones, so nobody's choice is lost: never rename those. This replaced "No theme picker". The format is versioned and holds only colours.
 - **Warnings can't be themed** (2026-12-28). A shared theme must never be able to hide that words aren't saved. For the same reason unreadable colours are moved, not refused: someone's theme should still work.
-- **The chosen theme is in `state.toml`** (2026-12-28), since the app never writes the settings file.
+- **The chosen theme is in `state.toml`** (2026-12-28), from when the app only read the settings file. It works, so it stays there.
 - **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
 - **Heading marks hang in the margin** (2026-12-28), so headings and text share an edge while every character stays visible. In a narrow window they go back into the line.
 - **Increased contrast is worked out from the theme, not a theme of its own** (2026-12-28), so it holds for themes people make.

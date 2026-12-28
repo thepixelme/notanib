@@ -27,6 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod format_bar;
 mod organise;
+mod settings;
 mod sidebar;
 mod title_bar;
 
@@ -50,7 +51,13 @@ actions!(
         ZoomOut,
         ZoomReset,
         OpenSettings,
-        EditTheme,
+        CloseSettings,
+        NextFont,
+        PreviousFont,
+        NextFonts,
+        PreviousFonts,
+        ChooseFont,
+        CloseFonts,
         InstallTheme,
         ShowThemes,
         ConfirmName,
@@ -275,6 +282,8 @@ pub struct Workspace {
     list_over: bool,
     /// Something to say that isn't about saving the open note.
     message: Option<(About, SharedString)>,
+    /// The settings screen, while it is open.
+    screen: Option<settings::Screen>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
     list: UniformListScrollHandle,
@@ -364,6 +373,7 @@ impl Workspace {
             narrow: false,
             list_over: false,
             message,
+            screen: None,
             kept: Vec::new(),
             list: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -485,7 +495,7 @@ impl Workspace {
                         this.read_notes(cx);
                     }
                     Err(error) => {
-                        let text = format!("Can't read the folder: {error}");
+                        let text = format!("Can't read the folder: {}.", store::why(&error));
                         this.message = Some((About::Folder, text.into()));
                     }
                 }
@@ -548,7 +558,8 @@ impl Workspace {
                     }
                     Err(error) => {
                         this.say(format!(
-                            "Can't look for unsaved writing from last time: {error}"
+                            "Can't look for unsaved writing from last time: {}",
+                            store::why(&error)
                         ));
                     }
                 }
@@ -723,7 +734,8 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
         // The finder keeps the keyboard, and gives it to the page when it closes.
-        let to_page = to_page && self.finder.is_none();
+        // So do the settings.
+        let to_page = to_page && self.finder.is_none() && self.screen.is_none();
         self.let_go(cx);
         self.over(About::Other);
         let editor = cx.new(|cx| {
@@ -1280,7 +1292,7 @@ impl Workspace {
                         }
                         this.scan(cx);
                     }
-                    Err(error) => this.say(format!("Couldn't save a copy: {error}")),
+                    Err(error) => this.say(format!("Couldn't save a copy: {}", store::why(&error))),
                 }
                 cx.notify();
             })
@@ -1294,7 +1306,7 @@ impl Workspace {
             recovery::clear(&self.paths.recovery, &note.path);
         }
         self.path_changed(window);
-        window.focus(&self.focus, cx);
+        self.focus_note(window, cx);
         cx.notify();
     }
 
@@ -1333,7 +1345,9 @@ impl Workspace {
                         this.open_note(&path, window, cx);
                         this.scan(cx);
                     }
-                    Err(error) => this.say(format!("Can't make a note here: {error}")),
+                    Err(error) => {
+                        this.say(format!("Can't make a note here: {}", store::why(&error)))
+                    }
                 }
                 cx.notify();
             })
@@ -1496,8 +1510,8 @@ impl Workspace {
 
     fn focus_note(&self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = match &self.note {
-            Some(note) => note.editor.focus_handle(cx),
-            None => self.focus.clone(),
+            Some(note) if self.screen.is_none() => note.editor.focus_handle(cx),
+            _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
     }
@@ -1600,16 +1614,6 @@ impl Workspace {
         self.remember();
     }
 
-    fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
-        match self.paths.ensure_settings() {
-            Ok(path) => cx.open_with_system(path),
-            Err(error) => {
-                self.say(format!("Can't make the settings file: {error}"));
-                cx.notify();
-            }
-        }
-    }
-
     // Themes.
 
     fn recolor(&self, window: &mut Window, cx: &mut App) {
@@ -1654,23 +1658,8 @@ impl Workspace {
         } else {
             self.retheme(window, cx);
             let remark = self.themes.entry(id).and_then(|entry| entry.remark());
-            let remark = remark.unwrap_or_else(|| "That theme's file is gone.".into());
+            let remark = remark.unwrap_or_else(|| "That theme is gone.".into());
             self.message = Some((About::Theme, remark.into()));
-        }
-    }
-
-    fn edit_theme(&mut self, _: &EditTheme, window: &mut Window, cx: &mut Context<Self>) {
-        match self.themes.file_to_edit() {
-            Ok((id, path)) => {
-                if id != self.themes.chosen_id() {
-                    self.use_theme(&id, window, cx);
-                }
-                cx.open_with_system(&path);
-            }
-            Err(error) => {
-                self.say(format!("Can't make a theme to edit: {error}."));
-                cx.notify();
-            }
         }
     }
 
@@ -1678,7 +1667,7 @@ impl Workspace {
         match self.themes.folder() {
             Ok(folder) => cx.open_with_system(folder),
             Err(error) => {
-                self.say(format!("Can't make the themes folder: {error}."));
+                self.say(format!("Can't show the themes: {}.", store::why(&error)));
                 cx.notify();
             }
         }
@@ -1689,7 +1678,7 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Install".into()),
+            prompt: Some("Add".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
@@ -1709,8 +1698,9 @@ impl Workspace {
             Ok(id) => self.use_theme(&id, window, cx),
             Err(error) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
+                log::warn!("theme {name}: {error}");
                 self.say(format!(
-                    "\u{201c}{name}\u{201d} couldn't be installed: {error}"
+                    "\u{201c}{name}\u{201d} couldn't be added. It isn't a theme that notanib can use."
                 ));
                 cx.notify();
             }
@@ -1793,12 +1783,12 @@ fn write(
             }
             Err(SaveError::Changed) => Some(Trouble::Changed),
             Err(SaveError::Missing) => Some(Trouble::Missing),
-            Err(SaveError::Io(error)) => Some(Trouble::Failed(error.to_string())),
+            Err(SaveError::Io(error)) => Some(Trouble::Failed(store::why(&error))),
         }
     };
     let unkept = recovery::write(recovery, file.path(), text)
         .err()
-        .map(|error| error.to_string());
+        .map(|error| store::why(&error));
     Outcome {
         trouble,
         unkept,
@@ -1811,11 +1801,11 @@ fn explain(error: &std::io::Error, change: &Change) -> String {
     let taken = error.kind() == std::io::ErrorKind::AlreadyExists;
     match change {
         Change::Title(_) if taken => "Couldn't rename: there is a note with that name.".into(),
-        Change::Title(_) => format!("Couldn't rename: {error}"),
+        Change::Title(_) => format!("Couldn't rename: {}", store::why(error)),
         Change::Folder { .. } if taken => {
             "Couldn't move it: there is a note with the same name there.".into()
         }
-        Change::Folder { .. } => format!("Couldn't move it: {error}"),
+        Change::Folder { .. } => format!("Couldn't move it: {}", store::why(error)),
     }
 }
 
@@ -1844,7 +1834,8 @@ fn as_kept(place: &Place) -> (Selection, Scroll) {
 }
 
 fn settings_error(error: &str) -> SharedString {
-    format!("The settings file has a mistake, so it isn't in use: {error}").into()
+    log::warn!("settings.toml: {error}");
+    "Your settings couldn't be read, so the original ones are in use.".into()
 }
 
 // Drawing.
@@ -1858,6 +1849,10 @@ impl Render for Workspace {
         self.list_over &= self.narrow;
         let notice = self.notice(theme, cx);
         self.keep_focus(notice.as_ref().map(|(text, _)| text.clone()), window, cx);
+        let notice = notice.map(|(_, notice)| notice);
+        if self.screen.is_some() {
+            return self.settings_screen(notice, theme, window, cx);
+        }
         // Without the room it lies over the page, which then stays as it is.
         let list = (self.folder.is_some() && self.list_shown()).then(|| {
             let most = window.viewport_size().width - px(56.);
@@ -1889,7 +1884,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.use_theme(&chosen.id, window, cx);
             }))
-            .on_action(cx.listener(Self::edit_theme))
             .on_action(cx.listener(Self::install_theme))
             .on_action(cx.listener(Self::show_themes))
             .on_action(cx.listener(|this, _: &RevealNote, _, cx| {
@@ -1992,7 +1986,7 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .children(notice.map(|(_, notice)| notice))
+                            .children(notice)
                             .children(self.find_bar(theme, cx))
                             .children(self.link_bar(theme, cx))
                             .child(
@@ -2014,6 +2008,7 @@ impl Render for Workspace {
                     ),
             )
             .children(self.finder.as_ref().map(|open| open.finder.clone()))
+            .into_any_element()
     }
 }
 
@@ -2300,6 +2295,9 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]
 mod organise_tests;
+
+#[cfg(test)]
+mod settings_tests;
 
 #[cfg(test)]
 mod sidebar_tests;

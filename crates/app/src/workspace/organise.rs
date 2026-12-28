@@ -573,7 +573,10 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| match thrown {
                 Ok((now, was)) => this.thrown_away(&file, now, was, window, cx),
                 Err(error) => {
-                    this.say(format!("Couldn't move it to the trash: {error}"));
+                    this.say(format!(
+                        "Couldn't move it to the trash: {}",
+                        store::why(&error)
+                    ));
                     cx.notify();
                 }
             })
@@ -651,7 +654,8 @@ impl Workspace {
                     }
                     Err(error) => {
                         this.say(format!(
-                            "Couldn't put it back: {error}. It is still in the trash"
+                            "Couldn't put it back: {}. It is still in the trash",
+                            store::why(&error)
                         ));
                         this.trashed = Some(Trashed { now, was, marked });
                     }

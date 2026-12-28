@@ -1056,7 +1056,7 @@ async fn a_theme_is_installed_used_and_remembered(cx: &mut TestAppContext) {
     };
     reload(cx);
     assert!(cx.update(|_, cx| Theme::get(cx)) == after);
-    assert!(strip(&desk, cx).unwrap().contains("has a mistake"));
+    assert!(strip(&desk, cx).unwrap().contains("can't be used"));
     fs::write(&installed, PINE.replace("#ffffff", "#f0fff0")).unwrap();
     reload(cx);
     assert_eq!(strip(&desk, cx), None);
@@ -1067,7 +1067,7 @@ async fn a_theme_is_installed_used_and_remembered(cx: &mut TestAppContext) {
     cx.dispatch_action(UseTheme {
         id: "bad.toml".into(),
     });
-    assert!(strip(&desk, cx).unwrap().contains("has a mistake"));
+    assert!(strip(&desk, cx).unwrap().contains("can't be used"));
     cx.dispatch_action(UseTheme {
         id: "original".into(),
     });
@@ -1096,7 +1096,7 @@ async fn a_theme_never_hides_a_warning_about_words(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::reopen(dir, cx);
     let said = strip(&desk, cx).unwrap();
     assert!(said.starts_with("Unsaved writing from"), "{said}");
-    assert!(said.contains("has a mistake"), "{said}");
+    assert!(said.contains("can't be used"), "{said}");
 
     // Nor does a message about a theme that couldn't be installed.
     let bad = desk.dir.path().join("config/themes/bad.toml");
@@ -1104,5 +1104,5 @@ async fn a_theme_never_hides_a_warning_about_words(cx: &mut TestAppContext) {
         .update_in(cx, |this, window, cx| this.install(&bad, window, cx));
     let said = strip(&desk, cx).unwrap();
     assert!(said.starts_with("Unsaved writing from"), "{said}");
-    assert!(said.contains("couldn't be installed"), "{said}");
+    assert!(said.contains("couldn't be added"), "{said}");
 }

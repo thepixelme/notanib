@@ -5,7 +5,8 @@ use super::*;
 use crate::editor::{side_margin, tighten};
 use crate::icons::{self, icon};
 use gpui::{
-    Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas, point,
+    AnyView, Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas,
+    point,
 };
 
 pub(super) const HEIGHT: f32 = 50.;
@@ -22,7 +23,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let text = Typography::get(cx).text;
-        let open = self.folder.is_some();
+        let settings = self.screen.is_some();
+        let open = self.folder.is_some() && !settings;
         let bar_shown = self.state.format_bar;
         div()
             .id("title-bar")
@@ -58,6 +60,7 @@ impl Workspace {
                 };
                 el.child(
                     press("sidebar-button", says, theme)
+                        .tooltip(tip(says, keys::shown("\\"), theme))
                         .child(icon(&icons::SIDEBAR, theme.ink))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_sidebar(&ToggleSidebar, window, cx);
@@ -69,9 +72,31 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(3.))
+                    .when(settings, |el| {
+                        el.child(
+                            press("done", "Done", theme)
+                                // Readable whatever font the writer tries.
+                                .font_family(Settings::default().font_family)
+                                .child("Done")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_settings(&CloseSettings, window, cx);
+                                })),
+                        )
+                    })
+                    .when(!self.quiet && !settings, |el| {
+                        el.child(
+                            press("settings-button", "Settings", theme)
+                                .tooltip(tip("Settings", keys::shown(","), theme))
+                                .child(icon(&icons::SETTINGS, theme.ink))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_settings(&OpenSettings, window, cx);
+                                })),
+                        )
+                    })
                     .when(open && !self.quiet, |el| {
                         el.child(
                             press("format-button", "Formatting", theme)
+                                .tooltip(tip("Formatting", String::new(), theme))
                                 .aria_toggled(bar_shown.into())
                                 .child("Aa")
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -112,6 +137,7 @@ impl Workspace {
             .aria_toggled(marked.into())
             .tab_index(0)
             .occlude()
+            .tooltip(tip("Bookmark", keys::shown("D"), theme))
             .absolute()
             .top_0()
             // The ring's width is always there.
@@ -231,6 +257,50 @@ fn wordmark(font: Font, color: Hsla) -> impl IntoElement {
     })
     .absolute()
     .inset_0()
+}
+
+/// What a sign means, for a pointer that rests on it.
+struct Tip {
+    says: &'static str,
+    keys: SharedString,
+    theme: Theme,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let says = div()
+            .flex()
+            .gap(px(8.))
+            .px(px(8.))
+            .py(px(3.))
+            .bg(theme.paper)
+            .border_1()
+            .border_color(theme.edge.unwrap_or(theme.line))
+            .rounded(px(6.))
+            .font_family(".SystemUIFont")
+            .text_size(px(12.))
+            .line_height(px(18.))
+            .text_color(theme.ink)
+            .child(self.says)
+            .when(!self.keys.is_empty(), |el| {
+                el.child(div().text_color(theme.soft).child(self.keys.clone()))
+            });
+        // Under the pointer, clear of the sign it is about and those beside it.
+        div().pt(px(18.)).child(says)
+    }
+}
+
+pub(super) fn tip(
+    says: &'static str,
+    keys: String,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let keys = SharedString::from(keys);
+    move |_, cx| {
+        let keys = keys.clone();
+        cx.new(|_| Tip { says, keys, theme }).into()
+    }
 }
 
 /// A sign or a word that can be pressed, with room around it for a finger. It

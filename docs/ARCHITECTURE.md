@@ -38,7 +38,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
-| `config` | Settings (read only) and state (ours) |
+| `workspace/settings` | The settings screen: themes, type, the menu of fonts, back to the original |
+| `config` | Settings and state: reading and writing both files |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
 | `icons` | The small pictures in the window |
@@ -79,7 +80,9 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, the list's view, its open folders and the bookmarks are in `state.toml`, because the app never writes to `settings.toml`.
+The chosen theme, the list's view, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type.
+
+The settings screen writes `settings.toml` one line at a time, so comments and lines kept by hand stay as they are. The file can hold more than the screen offers: any number for the sizes, and `code-font-family`. Changes by hand apply when the window comes to the front. A file that can't be understood is left alone until something is changed on the screen. Then it is set aside as `settings before 1.toml` and a new one is written. The app itself never opens or names these files. What is wrong with one is in the log, which `notanib` prints when it is started from a terminal.
 
 ## Files from strangers
 

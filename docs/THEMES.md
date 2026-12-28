@@ -10,22 +10,23 @@ The last four had other names until Phase 6: European Atelier, Japanese Statione
 
 ## Use one
 
-Everything is under **View, Theme** on a Mac.
+**Settings** shows every theme in its own colours, and a press on one uses it. The same names are under **View, Theme** on a Mac, with two more things:
 
 | | |
 | --- | --- |
 | Pick a name | Changes the colours at once. notanib remembers it |
-| Edit Theme… | Opens the theme's file in your text editor. For one of ours, it makes a copy first, called "My …", and switches to that |
-| Install Theme… | Copies a theme file someone gave you into the themes folder, and uses it |
-| Show Themes Folder | Opens the folder. Put files in, take them out, or copy one to share it |
+| Add a Theme… | Copies a theme file someone gave you into the themes folder, and uses it. Settings has this too |
+| Show Added Themes | Opens the folder. Put files in, take them out, or copy one to share it |
 
-Installing never replaces a file: a second theme with the same name gets a number. The folder is `themes`, beside [the settings file](ARCHITECTURE.md#where-things-are-kept).
+Adding never replaces a file: a second theme with the same name gets a number. The folder is `themes`, beside [the settings file](ARCHITECTURE.md#where-things-are-kept).
 
 The menu isn't drawn on Windows or Linux yet. There, put the file in the folder and name it in `state.toml` while notanib is closed: `theme = "pine.toml"`, or `theme = "original"` for one of ours.
 
 ## Make one
 
-Choose the theme closest to what you want, then **Edit Theme…**. Change a colour, save, and come back to notanib to see it.
+This part is for people who are at home in a text file. The app doesn't send anyone here.
+
+Copy [one of ours](../crates/app/themes), or the example below, into the folder that **Show Added Themes** opens. Give it a name of its own, open it in a text editor and choose it in Settings. Change a colour, save, and come back to notanib to see it.
 
 This is a whole theme:
 
@@ -83,14 +84,14 @@ Leave out any that isn't needed and notanib works it out from the three that are
 
 ## What a theme can't do
 
-- **Hide words.** A colour too close to what is behind it is moved until it reaches 4.5. notanib names the ones it moved. The file isn't touched.
+- **Hide words.** A colour too close to what is behind it is moved until it reaches 4.5. notanib says so, and names them in its log. The file isn't touched.
 - **Stand in the way of more contrast.** When the system asks for increased contrast, notanib draws a clearer version of any theme. The file isn't touched.
 - **Change a warning.** Words that aren't saved are announced in burnt orange or amber, whichever stands out more from the paper. Themes have no say in it.
 - **Do anything.** There are no scripts, links, fonts, images or sizes. An unknown line is a mistake, not ignored.
 
 ## When a file is wrong
 
-notanib says what and where, such as *line 5: "fafaf1" isn't a colour. Write it like #2b2623.* If the theme was in use, its last good colours stay until the file is fixed. If it was wrong at launch, you get Bordeaux Heritage. The menu marks the file "(has a mistake)".
+notanib says that the theme can't be used. Start it from a terminal to read what and where, such as *line 5: "fafaf1" isn't a colour. Write it like #2b2623.* If the theme was in use, its last good colours stay until the file is fixed. If it was wrong at launch, you get Bordeaux Heritage. The menu marks the file "(can't be used)", and Settings leaves it out.
 
 A file has to be plain UTF-8 text, end in `.toml` and be no bigger than 64 KB. The first 100 in the folder are listed.
 

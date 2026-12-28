@@ -39,6 +39,8 @@ pub fn bind(cx: &mut App) {
     const SEARCH: Option<&str> = Some("SearchBar > Field");
     const VIEWS: Option<&str> = Some("ViewMenu");
     const FINDER: Option<&str> = Some("Finder > Field");
+    const S: Option<&str> = Some("Settings");
+    const FONTS: Option<&str> = Some("FontMenu");
     cx.bind_keys([
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
@@ -147,6 +149,23 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", ChooseView, VIEWS),
         KeyBinding::new("space", ChooseView, VIEWS),
         KeyBinding::new("escape", CloseViews, VIEWS),
+        KeyBinding::new("escape", CloseSettings, S),
+        KeyBinding::new(main_key!(","), OpenSettings, S),
+        KeyBinding::new(main_key!("="), ZoomIn, S),
+        KeyBinding::new(main_key!("+"), ZoomIn, S),
+        KeyBinding::new(main_key!("-"), ZoomOut, S),
+        KeyBinding::new(main_key!("0"), ZoomReset, S),
+        KeyBinding::new("tab", FocusNext, S),
+        KeyBinding::new("shift-tab", FocusPrevious, S),
+        KeyBinding::new("down", NextFont, FONTS),
+        KeyBinding::new("up", PreviousFont, FONTS),
+        KeyBinding::new("tab", NextFont, FONTS),
+        KeyBinding::new("shift-tab", PreviousFont, FONTS),
+        KeyBinding::new("pagedown", NextFonts, FONTS),
+        KeyBinding::new("pageup", PreviousFonts, FONTS),
+        KeyBinding::new("enter", ChooseFont, FONTS),
+        KeyBinding::new("space", ChooseFont, FONTS),
+        KeyBinding::new("escape", CloseFonts, FONTS),
         KeyBinding::new("enter", ConfirmLink, LINK),
         KeyBinding::new("escape", CloseLink, LINK),
         KeyBinding::new("tab", FocusNext, LINK),
@@ -360,9 +379,9 @@ fn theme_menu(themes: &Themes) -> Menu {
     let item = |entry: &crate::themes::Entry| {
         let alike = |other: &&crate::themes::Entry| other.name == entry.name;
         let name = if entry.is_broken() {
-            format!("{} (has a mistake)", entry.name)
+            format!("{} (can't be used)", entry.name)
         } else if !entry.is_built_in() && themes.entries().iter().filter(alike).count() > 1 {
-            format!("{} ({})", entry.name, entry.id)
+            format!("{} ({})", entry.name, entry.id.trim_end_matches(".toml"))
         } else {
             entry.name.clone()
         };
@@ -380,9 +399,8 @@ fn theme_menu(themes: &Themes) -> Menu {
     }
     items.extend([
         MenuItem::separator(),
-        MenuItem::action("Edit Theme\u{2026}", EditTheme),
-        MenuItem::action("Install Theme\u{2026}", InstallTheme),
-        MenuItem::action("Show Themes Folder", ShowThemes),
+        MenuItem::action("Add a Theme\u{2026}", InstallTheme),
+        MenuItem::action("Show Added Themes", ShowThemes),
     ]);
     Menu::new("Theme").items(items)
 }

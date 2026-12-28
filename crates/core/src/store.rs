@@ -143,11 +143,33 @@ pub enum LoadError {
     NotText,
 }
 
+/// What went wrong with a file, in words for someone who never saw an error code.
+pub fn why(error: &io::Error) -> String {
+    use io::ErrorKind::*;
+    match error.kind() {
+        PermissionDenied => "notanib isn't allowed to use that place".into(),
+        ReadOnlyFilesystem => "nothing can be saved in that place".into(),
+        NotFound => "it isn't there any more".into(),
+        AlreadyExists => "there is something with that name already".into(),
+        StorageFull | QuotaExceeded => "there is no room left on the disk".into(),
+        TimedOut | NotConnected | HostUnreachable | NetworkUnreachable | NetworkDown => {
+            "the place it is kept in doesn't answer".into()
+        }
+        _ => {
+            let text = error.to_string();
+            match text.split_once(" (os error") {
+                Some((words, _)) => words.to_owned(),
+                None => text,
+            }
+        }
+    }
+}
+
 impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(error) => error.fmt(f),
-            Self::NotText => write!(f, "it isn't UTF-8 text"),
+            Self::Io(error) => f.write_str(&why(error)),
+            Self::NotText => write!(f, "it isn't a text file"),
         }
     }
 }
@@ -180,8 +202,8 @@ pub enum SaveError {
 impl std::fmt::Display for SaveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(error) => error.fmt(f),
-            Self::Changed => write!(f, "it changed on disk"),
+            Self::Io(error) => f.write_str(&why(error)),
+            Self::Changed => write!(f, "another program changed it"),
             Self::Missing => write!(f, "it was moved or deleted"),
         }
     }

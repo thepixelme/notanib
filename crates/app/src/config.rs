@@ -1,5 +1,6 @@
-//! Settings the writer edits, and state the app remembers. They are separate
-//! files so the app never rewrites the one with the writer's own comments.
+//! The writer's settings, and state the app remembers. The settings screen
+//! writes the settings, a line at a time: whoever keeps the file by hand finds
+//! their own lines and comments as they left them.
 
 use gpui::{App, Font, FontFallbacks, Global, Pixels, font, px};
 use serde::{Deserialize, Serialize};
@@ -8,8 +9,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const TEMPLATE: &str = "\
-# notanib settings. Changes apply when you come back to the window.
-# Remove the # in front of a line to change it.
+# notanib settings. The settings screen in the app changes them here.
+# By hand: remove the # in front of a line. It applies when you come back.
 
 # font-family = \"Baskerville\"
 # font-size = 20
@@ -69,6 +70,89 @@ impl Settings {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.to_string()),
         }
+    }
+
+    /// Writes them into the file. One that can't be understood is set aside under
+    /// another name, and a new one takes its place.
+    pub fn save(&self, paths: &Paths) -> io::Result<()> {
+        // It may be a link to where someone keeps their settings.
+        let path = paths.settings.canonicalize();
+        let path = path.unwrap_or_else(|_| paths.settings.clone());
+        let text = match fs::read(&path) {
+            Ok(bytes) => String::from_utf8(bytes).ok(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(TEMPLATE.to_owned()),
+            Err(error) => return Err(error),
+        };
+        if let Some(text) = text.and_then(|text| self.written_into(&text)) {
+            return write(&path, &text);
+        }
+        let aside = (1..)
+            .map(|number| path.with_file_name(format!("settings before {number}.toml")))
+            .find(|aside| !aside.exists());
+        fs::copy(&path, aside.unwrap_or_default())?;
+        let text = self.written_into(TEMPLATE);
+        write(&path, &text.ok_or(io::ErrorKind::InvalidData)?)
+    }
+
+    /// The file's text with these settings in it, and nothing else changed.
+    fn written_into(&self, text: &str) -> Option<String> {
+        let before = Self::parse(text).ok()?;
+        let mut text = text.to_owned();
+        for ((key, old), (_, new)) in before.lines().into_iter().zip(self.lines()) {
+            if old != new {
+                text = with_line(&text, key, &new);
+            }
+        }
+        // Some ways to write TOML are beyond with_line.
+        (Self::parse(&text).ok()? == *self).then_some(text)
+    }
+
+    fn lines(&self) -> [(&'static str, String); 5] {
+        let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
+        [
+            ("font-family", quoted(&self.font_family)),
+            ("font-size", self.font_size.to_string()),
+            ("line-height", self.line_height.to_string()),
+            ("code-font-family", quoted(&self.code_font_family)),
+            ("line-length", self.line_length.to_string()),
+        ]
+    }
+}
+
+/// Changes the line for a setting. If there is none, a new one goes under the
+/// line that explains it, or at the end.
+fn with_line(text: &str, key: &str, value: &str) -> String {
+    let is_for = |line: &str| {
+        let rest = line.trim_start().strip_prefix(key);
+        rest.is_some_and(|rest| rest.trim_start().starts_with('='))
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let explained = |line: &&str| line.strip_prefix('#').is_some_and(is_for);
+    let mut new: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+    if let Some(at) = lines.iter().position(|line| is_for(line)) {
+        let (name, old) = lines[at].split_once('=').unwrap_or_default();
+        new[at] = format!("{name}= {value}{}", comment(old));
+    } else {
+        let at = lines.iter().position(explained);
+        new.insert(
+            at.map_or(lines.len(), |at| at + 1),
+            format!("{key} = {value}"),
+        );
+    }
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    new.join(ending) + ending
+}
+
+/// What the writer noted after a value, with the space before it.
+fn comment(value: &str) -> &str {
+    let start = value.trim_start();
+    let after = match start.chars().next() {
+        Some(quote @ ('"' | '\'')) => start[1..].split_once(quote).map_or("", |(_, after)| after),
+        _ => start,
+    };
+    match after.find('#') {
+        Some(at) => &after[after[..at].trim_end().len()..],
+        None => "",
     }
 }
 
@@ -250,14 +334,6 @@ impl Paths {
             recovery: data.join("recovery"),
         }
     }
-
-    /// The settings file, written with its explanations if it isn't there yet.
-    pub fn ensure_settings(&self) -> io::Result<&Path> {
-        if !self.settings.exists() {
-            write(&self.settings, TEMPLATE)?;
-        }
-        Ok(&self.settings)
-    }
 }
 
 #[cfg(test)]
@@ -282,6 +358,65 @@ mod tests {
         assert_eq!(settings.font_size, 8.0);
         assert_eq!(settings.line_height, 3.0);
         assert!(Settings::parse("font-sise = 12").is_err());
+    }
+
+    #[test]
+    fn changing_a_setting_keeps_everything_else_in_the_file() {
+        let own = "# mine\r\nfont-size = 18   # for the big screen\r\n\r\ncode-font-family = 'Mo#no' # code\r\n";
+        let mut settings = Settings::parse(own).unwrap();
+        settings.font_size = 21.0;
+        settings.line_height = 1.4;
+        settings.font_family = "Say \"hi\"".into();
+        settings.code_font_family = "Menlo".into();
+        let text = settings.written_into(own).unwrap();
+        assert_eq!(
+            text,
+            "# mine\r\nfont-size = 21   # for the big screen\r\n\r\ncode-font-family = \"Menlo\" # code\r\nfont-family = 'Say \"hi\"'\r\nline-height = 1.4\r\n"
+        );
+        assert_eq!(settings.written_into(&text).unwrap(), text);
+        // Under the line that explains it.
+        let text = settings.written_into(TEMPLATE).unwrap();
+        assert!(
+            text.contains("# font-size = 20\nfont-size = 21\n"),
+            "{text}"
+        );
+        assert!(text.starts_with("# notanib settings."));
+    }
+
+    #[test]
+    fn a_file_that_makes_no_sense_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path(), dir.path());
+        let settings = Settings {
+            font_size: 24.0,
+            ..Settings::default()
+        };
+        for (number, own) in ["oops", "\"font-size\" = 12", "a = \"\"\"\n"]
+            .iter()
+            .enumerate()
+        {
+            fs::write(&paths.settings, own).unwrap();
+            settings.save(&paths).unwrap();
+            assert_eq!(Settings::load(&paths).unwrap(), settings);
+            let aside = dir
+                .path()
+                .join(format!("settings before {}.toml", number + 1));
+            assert_eq!(fs::read_to_string(aside).unwrap(), *own);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_the_settings_stays_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("kept elsewhere.toml");
+        fs::write(&real, "font-size = 18\n").unwrap();
+        let paths = Paths::new(&dir.path().join("config"), dir.path());
+        fs::create_dir(dir.path().join("config")).unwrap();
+        std::os::unix::fs::symlink(&real, &paths.settings).unwrap();
+        Settings::default().save(&paths).unwrap();
+        assert!(paths.settings.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "font-size = 20\n");
     }
 
     #[test]
