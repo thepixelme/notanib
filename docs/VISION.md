@@ -6,6 +6,7 @@ Why notanib exists and what it should be. It changes rarely. How it looks is in 
 > The performance of a modern native Rust application.
 > The permanence of plain Markdown files.
 > The pleasure of writing with a fine fountain pen.
+> The software should be exceptionally fast. The experience should invite you to slow down.
 
 ## The name
 
