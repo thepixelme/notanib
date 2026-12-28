@@ -22,7 +22,7 @@ What it never had is carried into Phase 2: a real Vietnamese keyboard, VoiceOver
 
 - [x] [VISION](VISION.md), [DESIGN](DESIGN.md) and the [experience audit](EXPERIENCE-AUDIT.md)
 - [x] This plan and the roadmap in the new order
-- [ ] The owner agrees with the direction
+- [ ] The owner agrees with the direction. On 2026-12-28: go on, the look is a starting point
 
 ## Next: Phase 2, reliability and trust
 

@@ -17,7 +17,20 @@ use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
 const SIDE_MARGIN: Pixels = px(48.);
+const NARROW_MARGIN: Pixels = px(24.);
 const TOP_MARGIN: Pixels = px(72.);
+/// Text passes out of sight here, clear of the window's own buttons.
+pub const TOP_STRIP: Pixels = if cfg!(target_os = "macos") {
+    px(38.)
+} else {
+    px(0.)
+};
+/// Code next to the text around it. Its letters look larger at the same size.
+pub const CODE_SCALE: f32 = 0.88;
+/// How far the ground behind a block of code reaches past its text.
+const CODE_EDGE: Pixels = px(16.);
+/// Ordinary words, for measuring how wide a character is.
+const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
 const CARET_WIDTH: Pixels = px(2.);
 const SCROLLBAR_WIDTH: Pixels = px(4.);
 
@@ -200,13 +213,27 @@ impl Element for EditorElement {
         window.set_cursor_style(CursorStyle::IBeam, &prepaint.hitbox);
 
         let active = focus.is_focused(window) && window.is_window_active();
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        let mut shown = bounds;
+        if editor.mode == Mode::Note {
+            shown.origin.y += TOP_STRIP;
+            shown.size.height -= TOP_STRIP;
+        }
+        window.with_content_mask(Some(ContentMask { bounds: shown }), |window| {
             let color = if active {
                 theme.selection
             } else {
                 theme.selection_idle
             };
             let frame = &prepaint.frame;
+            for (top, line) in &frame.lines {
+                if line.setting.block {
+                    let ground = Bounds::new(
+                        point(frame.left - CODE_EDGE, *top),
+                        size(frame.width + CODE_EDGE * 2., line.height(frame.line_height)),
+                    );
+                    window.paint_quad(fill(ground, theme.sidebar));
+                }
+            }
             for bounds in &prepaint.selection {
                 window.paint_quad(fill(*bounds, color));
             }
@@ -316,12 +343,15 @@ impl Shaper {
             Mode::Note => {
                 let text = window.text_system();
                 let font = text.resolve_font(&typography.text);
-                let digit = text
-                    .ch_advance(font, typography.size)
-                    .unwrap_or(typography.size / 2.);
-                let longest = digit * typography.line_length;
+                let sample: Pixels = SAMPLE
+                    .chars()
+                    .map(|c| text.layout_width(font, typography.size, c))
+                    .fold(px(0.), |a, b| a + b);
+                let character = sample / SAMPLE.len() as f32;
+                let longest = character * typography.line_length;
+                let margin = (available / 12.).clamp(NARROW_MARGIN, SIDE_MARGIN);
                 (
-                    (available - SIDE_MARGIN * 2.).min(longest).max(digit * 8.),
+                    (available - margin * 2.).min(longest).max(character * 8.),
                     typography.line_height,
                     TOP_MARGIN,
                 )
@@ -465,16 +495,21 @@ impl Shaper {
 
 fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
     use markdown::Style as S;
-    let setting = Setting {
+    let mut setting = Setting {
         scale: 1.,
         block: false,
     };
     for style in styles {
         if style.has(S::BLOCK) {
             return Setting {
-                scale: 1.,
+                scale: CODE_SCALE,
                 block: true,
             };
+        }
+        for (level, scale) in [(S::LEVEL_1, 1.5), (S::LEVEL_2, 1.25), (S::LEVEL_3, 1.1)] {
+            if style.has(level) {
+                setting.scale = scale;
+            }
         }
     }
     setting

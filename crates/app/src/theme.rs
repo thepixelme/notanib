@@ -5,6 +5,7 @@ use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub paper: Hsla,
+    /// The list, and blocks of code.
     pub sidebar: Hsla,
     /// The note that is open, and a row under the pointer.
     pub row: Hsla,
@@ -34,35 +35,35 @@ impl Theme {
 
     pub fn light() -> Self {
         Self {
-            paper: rgb(0xfdfdfe).into(),
-            sidebar: rgb(0xf4f5f8).into(),
-            row: rgb(0xe4e7ef).into(),
-            row_hover: rgb(0xeceef3).into(),
-            ink: rgb(0x1b2230).into(),
-            ink_soft: rgb(0x545d70).into(),
-            ink_faint: rgb(0x767e90).into(),
-            accent: rgb(0x2b4c9b).into(),
-            selection: rgba(0x2b4c9b2e).into(),
-            selection_idle: rgba(0x545d7024).into(),
-            scrollbar: rgba(0x545d704d).into(),
-            notice: rgb(0xeef1f9).into(),
+            paper: rgb(0xfbfaf7).into(),
+            sidebar: rgb(0xf3f2ee).into(),
+            row: rgb(0xe5e5e3).into(),
+            row_hover: rgb(0xecebe7).into(),
+            ink: rgb(0x1a2233).into(),
+            ink_soft: rgb(0x4f586a).into(),
+            ink_faint: rgb(0x646c7b).into(),
+            accent: rgb(0x27457f).into(),
+            selection: rgba(0x27457f2e).into(),
+            selection_idle: rgba(0x4f586a24).into(),
+            scrollbar: rgba(0x4f586a4d).into(),
+            notice: rgb(0xeeefee).into(),
         }
     }
 
     pub fn dark() -> Self {
         Self {
-            paper: rgb(0x14171c).into(),
-            sidebar: rgb(0x101216).into(),
-            row: rgb(0x232833).into(),
-            row_hover: rgb(0x1a1e26).into(),
-            ink: rgb(0xd8dce3).into(),
-            ink_soft: rgb(0xa0a7b5).into(),
-            ink_faint: rgb(0x7f8797).into(),
-            accent: rgb(0x8facf2).into(),
-            selection: rgba(0x8facf242).into(),
-            selection_idle: rgba(0xa0a7b52e).into(),
-            scrollbar: rgba(0xa0a7b54d).into(),
-            notice: rgb(0x1c212b).into(),
+            paper: rgb(0x15181d).into(),
+            sidebar: rgb(0x111317).into(),
+            row: rgb(0x242932).into(),
+            row_hover: rgb(0x1b1f26).into(),
+            ink: rgb(0xd5d8dd).into(),
+            ink_soft: rgb(0xa3aab6).into(),
+            ink_faint: rgb(0x8a92a0).into(),
+            accent: rgb(0x94aee0).into(),
+            selection: rgba(0x94aee042).into(),
+            selection_idle: rgba(0xa3aab62e).into(),
+            scrollbar: rgba(0xa3aab64d).into(),
+            notice: rgb(0x1d222a).into(),
         }
     }
 
@@ -99,7 +100,9 @@ mod tests {
             for (text, ground, least) in [
                 (t.ink, t.paper, 7.0),
                 (t.ink_soft, t.paper, 4.5),
-                (t.ink_faint, t.paper, 3.9),
+                (t.ink_faint, t.paper, 4.5),
+                (t.ink_faint, t.sidebar, 4.5),
+                (t.ink, t.sidebar, 7.0),
                 (t.accent, t.paper, 4.5),
                 (t.accent, t.notice, 4.5),
                 (t.ink, t.row, 7.0),

@@ -441,6 +441,31 @@ fn a_marker_is_only_what_markdown_says() {
 }
 
 #[gpui::test]
+fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
+    let text = "# One\ntext\n\n## Two\n### Three\n#### Four\n```\na\n\nb\n```\nsome `code` here";
+    let (editor, cx) = note(text, cx);
+    drawn(&editor, cx, |frame| {
+        let settings: Vec<_> = frame.lines.iter().map(|(_, l)| l.setting).collect();
+        let scales: Vec<_> = settings.iter().map(|s| s.scale).collect();
+        let code = element::CODE_SCALE;
+        assert_eq!(
+            scales,
+            [1.5, 1., 1., 1.25, 1.1, 1., code, code, code, code, code, 1.]
+        );
+        assert_eq!(settings.iter().filter(|s| s.block).count(), 5);
+        // Lines follow each other with no gap, and a click finds each one.
+        for pair in frame.lines.windows(2) {
+            let bottom = pair[0].0 + pair[0].1.height(frame.line_height);
+            assert_eq!(bottom, pair[1].0);
+            for y in [pair[0].0 + px(1.), bottom - px(1.)] {
+                let (offset, _) = frame.offset_at(point(frame.left, y)).unwrap();
+                assert_eq!(offset, pair[0].1.start);
+            }
+        }
+    });
+}
+
+#[gpui::test]
 fn typing_keeps_paper_below_the_caret_without_jumping(cx: &mut TestAppContext) {
     let (editor, cx) = note("", cx);
     let view = drawn(&editor, cx, |frame| frame.bounds.size.height);

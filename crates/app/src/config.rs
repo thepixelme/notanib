@@ -16,8 +16,8 @@ const TEMPLATE: &str = "\
 # line-height = 1.6
 # code-font-family = \"Menlo\"
 
-# The longest line, in characters.
-# line-length = 68
+# The longest line, in characters of ordinary text.
+# line-length = 66
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -46,7 +46,7 @@ impl Default for Settings {
             font_size: 18.0,
             line_height: 1.6,
             code_font_family: code.into(),
-            line_length: 68.0,
+            line_length: 66.0,
         }
     }
 }

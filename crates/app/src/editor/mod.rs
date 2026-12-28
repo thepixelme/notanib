@@ -418,7 +418,7 @@ impl Editor {
             Motion::Rows(rows) => return self.move_rows(rows, window, cx),
             Motion::Page(pages) => {
                 let rows = self.frame.borrow().as_ref().map_or(20, |frame| {
-                    (frame.bounds.size.height / frame.line_height) as i32 - 2
+                    (frame.bounds.size.height / frame.line_height) as i32 - 3
                 });
                 return self.move_rows(pages * rows.max(1), window, cx);
             }
@@ -654,7 +654,7 @@ impl Editor {
             // The highest and lowest starts that keep the caret in view.
             let latest = Scroll {
                 line: number,
-                offset: top - room,
+                offset: top - room - element::TOP_STRIP,
             };
             let earliest = Scroll {
                 line: number,
@@ -676,7 +676,7 @@ impl Editor {
             line: last,
             offset: height(self, last) - view / 2.,
         };
-        let fits = last < (view / shaper.line_height) as usize && {
+        let fits = last < (view / (shaper.line_height * element::CODE_SCALE)) as usize && {
             let total: Pixels = (0..=last)
                 .map(|line| height(self, line))
                 .fold(px(0.), |a, b| a + b);

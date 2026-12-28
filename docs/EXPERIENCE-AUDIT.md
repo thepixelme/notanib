@@ -97,6 +97,8 @@ Each finding says how we know:
 
 ### 9. Lines are too long. High
 
+**Changed 2026-12-28.** 66 characters by an average over ordinary text. A day of writing is still to come.
+
 - **Now (seen):** 80 to 90 characters a line in a default window, though the setting says 68. It counts widths of "0", which is wide in Georgia.
 - **Why it matters:** this affects every minute of reading. The eye loses its place on the way back.
 - **Do:** count average characters, and aim for 66 ([DESIGN](DESIGN.md#type)).
@@ -106,12 +108,16 @@ Each finding says how we know:
 
 ### 10. You write along the bottom edge. High
 
+**Fixed 2026-12-28.** Typing keeps out of the bottom quarter. Clicking and scrolling leave the view alone. By tests.
+
 - **Now (seen):** at the end of a long note the caret stays on the window's last row.
 - **Why it matters:** that is where nearly all writing happens. It strains the neck and hides what comes after.
 - **Do:** keep the caret above the bottom quarter while typing. Leave the view alone when clicking or scrolling.
 - **Check:** write past the end at three window heights. Nothing jumps.
 
 ### 11. Text runs under the window's buttons. Medium
+
+**Fixed 2026-12-28.**
 
 - **Now (seen):** with the list hidden in a narrow window, scrolled text overlaps the red, yellow and green buttons. At any size, text is cut at the top edge.
 - **Do:** a strip in the paper colour that text passes behind.
@@ -121,17 +127,23 @@ Each finding says how we know:
 
 ### 12. Headings don't stand apart. Medium
 
+**Changed 2026-12-28.** Typing speed measured again, unchanged.
+
 - **Now (seen):** every level is bold at the size of the text. Only the number of `#` marks tells them apart.
 - **Do:** the small steps in [DESIGN](DESIGN.md#type).
 - **Check:** find a section in a 3,000-word note by scrolling. Typing speed is unchanged.
 
 ### 13. Lists lose their shape when they wrap. Medium
 
+**Fixed 2026-12-28.** Nested items are still set in only by their own spaces.
+
 - **Now (seen):** the second row returns to the margin, and nested items are set in by only a few pixels.
 - **Do:** line up wrapped rows under the item's first word.
 - **Check:** nested, numbered and task lists at three widths. Caret and clicks still land correctly.
 
 ### 14. Code looks too big. Low
+
+**Partly fixed 2026-12-28.** Blocks, yes. Code inside a sentence is still full size, because GPUI 0.3 sets a line in one size.
 
 - **Now (seen):** Menlo at the size of Georgia looks larger, both in a line and in a block. Blocks have nothing else to mark them.
 - **Do:** 0.88 of the text size and a quiet surface behind blocks.
@@ -146,6 +158,8 @@ Each finding says how we know:
 ![The smallest window](images/audit/smallest-dark.png)
 
 ### 16. The light paper is cool, and hints are faint. Low
+
+**Changed 2026-12-28.** The colours are in and every contrast is above 4.5. The day with each is still to come.
 
 - **Now:** near-pure white with a hint of blue (seen). Marks and hints have a contrast of 4.0, under the usual 4.5 (calculated).
 - **Do:** try the proposed colours. That warmer paper is more comfortable over hours is a guess.

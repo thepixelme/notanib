@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-The foundation works on macOS. Phase 1 (vision, design direction, audit) is written. The proposed look isn't in the app yet. **Phase 2 has started**, on macOS only: its list is in [docs/PLAN.md](docs/PLAN.md). Never tried: a real Vietnamese keyboard, VoiceOver, Windows, Linux.
+The foundation works on macOS. Phase 1 (vision, design direction, audit) is written. **The look went into the app on 2026-12-28 as a starting point**. **Phase 2 has started**, on macOS only: its list is in [docs/PLAN.md](docs/PLAN.md). Never tried: a real Vietnamese keyboard, VoiceOver, Windows, Linux.
 
 ## Decisions
 

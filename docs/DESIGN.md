@@ -5,10 +5,10 @@ How notanib should look and behave. The reasons behind it are in [VISION.md](VIS
 Values here have one of three standings:
 
 - **Now**: in the code today.
-- **Proposed**: a starting point, reasoned but not built or tried. Nobody has seen it on a screen yet.
+- **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
-A proposal becomes a decision only after someone has written with it. Update this page then.
+The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. They stay open until someone has written with them for a day.
 
 ## Principles
 
@@ -22,33 +22,33 @@ A proposal becomes a decision only after someone has written with it. Update thi
 
 ## Type
 
-| | Now | Proposed |
+| | Now | Before |
 | --- | --- | --- |
 | Writing | Georgia 18 (Mac, Windows), DejaVu Serif (Linux) | The same |
 | Line height | 1.6 | The same |
-| Line length | 68, counted in widths of "0". **Checked: 80 to 90 real characters** | 66 real characters, about 32 times the font size (576 px at 18) |
-| Headings | Same size as text, bold | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the same size as text. All bold |
-| Code | Menlo or Consolas or DejaVu Sans Mono, same size as text. **Checked: looks larger than Georgia** | 0.88 times the text |
+| Line length | 66 characters of ordinary lowercase text, 29 times the font size in Georgia (522 px at 18) | 68, counted in widths of "0": 80 to 90 real characters |
+| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the same size as text. All bold | Same size as text, bold |
+| Code | Menlo or Consolas or DejaVu Sans Mono. A block is 0.88 times the text, on the list's colour. Inside a sentence it is still full size, and looks large: GPUI 0.3 sets a line in one size | Same size as text |
 | Controls | System font 13 | The same; 11 to 12 for secondary details |
 
 **Why Georgia.** It is on every Mac and Windows machine, was drawn for screens, and has a sturdy regular weight. Checked on macOS: it sets stacked Vietnamese accents cleanly in roman, bold and italic, where Palatino, Charter and Iowan Old Style collide. Its numerals drop below the line, which suits prose and not tables. We bundle no fonts.
 
-**Why a shorter line.** Common typographic advice for continuous reading is 45 to 75 characters. Past that the eye loses its place on the way back. The setting should count what people think of as characters, so measure an average over ordinary lowercase text instead of "0", which is wide in Georgia.
+**Why a shorter line.** Common typographic advice for continuous reading is 45 to 75 characters. Past that the eye loses its place on the way back. The setting counts what people think of as characters: an average over ordinary lowercase text, not "0", which is wide in Georgia.
 
-**Why modest headings.** They should help you find your way in a long note, not shout. Today only the number of `#` marks tells one level from another. Rows of different heights affect scrolling, hit-testing and caret movement, so this needs care and a measurement.
+**Why modest headings.** They should help you find your way in a long note, not shout. Rows are as much taller as their text is larger.
 
 **International text.** Mixed scripts fall back to the system's fonts, checked for Chinese, Cyrillic, Greek and emoji. Line height has to fit the tallest accents a language stacks. Text direction is a known limit ([risks](PLAN.md#risks)).
 
 ## The writing surface
 
-| | Now | Proposed |
+| | Now | Before |
 | --- | --- | --- |
-| Side margin | 48 | 48, down to 24 in a narrow window |
+| Side margin | 48, down to 24 in a narrow window | 48 |
 | Top margin | 72 | 72 |
-| While scrolling | Text runs to the top edge, under the window buttons | A 38 px strip in the paper colour that text passes behind |
-| Writing at the end | The caret sits on the last row of the window | Keep the caret above the bottom quarter while typing |
-| Wrapped list items | Return to the margin | Line up under the item's first word |
-| Smallest window | 420 × 320 | The same, with the list hidden automatically when the text would have less than about 320 px |
+| While scrolling | A 38 px strip in the paper colour that text passes behind | Text ran to the top edge, under the window buttons |
+| Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The caret sat on the last row of the window |
+| Wrapped list items and quotes | Line up under the first word | Returned to the margin |
+| Smallest window | 420 × 320 | The same |
 
 The column is centred in the space it has. Blank lines in the file are the space between paragraphs: we show what is there and don't add space that isn't.
 
@@ -58,33 +58,33 @@ Markdown marks stay visible and quiet, in the faint colour. Making them step bac
 
 Ink on paper: dark text with a little blue in it, on a surface that is close to white without glare. In the dark, soft light text on a deep neutral, never white on black.
 
-| Role | Light, now | Light, proposed | Dark, now | Dark, proposed |
-| --- | --- | --- | --- | --- |
-| Paper | `#fdfdfe` | `#fbfaf7` | `#14171c` | `#15181d` |
-| List and code surface | `#f4f5f8` | `#f3f2ee` | `#101216` | `#111317` |
-| Selected row | `#e4e7ef` | `#e5e5e3` | `#232833` | `#242932` |
-| Ink | `#1b2230` | `#1a2233` | `#d8dce3` | `#d5d8dd` |
-| Soft ink: list, quotes, code | `#545d70` | `#4f586a` | `#a0a7b5` | `#a3aab6` |
-| Faint ink: marks, hints | `#767e90` | `#646c7b` | `#7f8797` | `#8a92a0` |
-| Accent | `#2b4c9b` | `#27457f` | `#8facf2` | `#94aee0` |
-| Text selection | accent, 18% | the same | accent, 26% | the same |
+| Role | Light | Dark |
+| --- | --- | --- |
+| Paper | `#fbfaf7` | `#15181d` |
+| List and code surface | `#f3f2ee` | `#111317` |
+| Selected row | `#e5e5e3` | `#242932` |
+| Ink | `#1a2233` | `#d5d8dd` |
+| Soft ink: list, quotes, code | `#4f586a` | `#a3aab6` |
+| Faint ink: marks, hints | `#646c7b` | `#8a92a0` |
+| Accent | `#27457f` | `#94aee0` |
+| Text selection | accent, 18% | accent, 26% |
 
 Contrast, calculated with the WCAG 2 formula:
 
-| | Light, now | Light, proposed | Dark, now | Dark, proposed |
-| --- | --- | --- | --- | --- |
-| Ink on paper | 15.7 | 15.2 | 13.1 | 12.5 |
-| Soft ink on paper | 6.5 | 6.9 | 7.4 | 7.6 |
-| Faint ink on paper | **4.0** | 5.1 | 5.0 | 5.7 |
-| Faint ink on the list | | 4.7 | | 5.9 |
-| Accent on paper | 7.9 | 9.0 | 8.0 | 8.0 |
-| Ink on selected text | | 11.2 | | 7.4 |
+| | Light | Dark |
+| --- | --- | --- |
+| Ink on paper | 15.2 | 12.5 |
+| Soft ink on paper | 6.9 | 7.6 |
+| Faint ink on paper | 5.1 | 5.7 |
+| Faint ink on the list | 4.7 | 5.9 |
+| Accent on paper | 9.0 | 8.0 |
+| Ink on selected text | 11.2 | 7.4 |
 
-**Why these.** Today's light paper is a cool, near-pure white. The proposal is slightly warm, by a few steps, so that a long session is easier and the blue in the ink shows. It must read as white, not cream. The accent becomes a deeper blue-black in place of a brighter interface blue. The faint ink rises above 4.5, the usual minimum for text, because marks and hints are text.
+**Why these.** The first light paper was a cool, near-pure white. This one is slightly warm, by a few steps, so that a long session is easier and the blue in the ink shows. It must read as white, not cream. The accent is a deeper blue-black in place of a brighter interface blue. The faint ink is above 4.5, the usual minimum for text, because marks and hints are text.
 
 **Rules.** Ink at least 7:1, all other text at least 4.5:1, on every surface it appears on. On a selected row, secondary text uses the soft ink, because faint ink there falls to 4.2. Colour is never the only sign of anything. Follow the system's appearance. No theme picker.
 
-**Other inks**, for the identity work in Phase 6, each at least 8:1 on the proposed paper: blue-black `#1f3a5f`, indigo `#3a3f8f`, midnight `#22305c`, dark teal `#1f5257`, graphite `#3d434d`. One will be chosen. They are not options for the reader to set.
+**Other inks**, for the identity work in Phase 6, each at least 8:1 on the paper: blue-black `#1f3a5f`, indigo `#3a3f8f`, midnight `#22305c`, dark teal `#1f5257`, graphite `#3d434d`. One will be chosen. They are not options for the reader to set.
 
 ## Layout
 
