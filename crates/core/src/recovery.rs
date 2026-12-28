@@ -2,6 +2,7 @@
 //!
 //! Each is a plain text file: the note's path on the first line, then its text.
 
+use crate::store;
 use crop::Rope;
 use std::fs;
 use std::io::{self, Write};
@@ -39,6 +40,40 @@ pub fn read(folder: &Path, note: &Path) -> Option<Rope> {
     (path == note.display().to_string()).then(|| Rope::from(text))
 }
 
+/// Every note with a copy, whatever became of its own file. A copy that says the
+/// same as its file has done its work, and is cleared instead.
+pub fn list(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut notes = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "txt") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some((note, _)) = text.split_once('\n') else {
+            continue;
+        };
+        let note = PathBuf::from(note);
+        let Some(copy) = read(folder, &note) else {
+            continue;
+        };
+        if store::load(&note).is_ok_and(|contents| contents.text == copy) {
+            clear(folder, &note);
+        } else {
+            notes.push(note);
+        }
+    }
+    notes.sort();
+    Ok(notes)
+}
+
 pub fn clear(folder: &Path, note: &Path) {
     let _ = fs::remove_file(file(folder, note));
 }
@@ -59,5 +94,25 @@ mod tests {
         assert_eq!(read(&folder, Path::new("/notes/other.md")), None);
         clear(&folder, note);
         assert_eq!(read(&folder, note), None);
+    }
+
+    #[test]
+    fn lists_what_no_file_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("recovery");
+        assert_eq!(list(&folder).unwrap(), Vec::<PathBuf>::new());
+        let gone = dir.path().join("Đã mất.md");
+        let differs = dir.path().join("differs.md");
+        let same = dir.path().join("same.md");
+        fs::write(&differs, "theirs").unwrap();
+        fs::write(&same, "words").unwrap();
+        for note in [&gone, &differs, &same] {
+            write(&folder, note, &Rope::from("words")).unwrap();
+        }
+        fs::write(folder.join("stray.txt"), "not one of ours").unwrap();
+        let mut expected = vec![gone, differs];
+        expected.sort();
+        assert_eq!(list(&folder).unwrap(), expected);
+        assert_eq!(read(&folder, &same), None);
     }
 }

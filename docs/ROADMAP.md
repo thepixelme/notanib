@@ -2,12 +2,12 @@
 
 The way to version 1.0. The current phase is in the [plan](PLAN.md), in detail. The later ones are direction: their order and "done when" are meant, and their contents will be settled when we get there. No dates.
 
-Performance goals, accessibility, all three platforms and never losing words apply in every phase, not only in the one that names them.
+Performance goals, accessibility, and never losing words apply in every phase, not only in the one that names them. Work is on macOS only for now. Windows and Linux come later (the owner, 2026-12-28).
 
 | Phase | | Done when |
 | --- | --- | --- |
 | 1 | Vision and foundations | The direction is written down and agreed |
-| 2 | [Reliability and trust](PLAN.md#next-phase-2-reliability-and-trust) | We tried to make it lose words on every platform, and couldn't |
+| 2 | [Reliability and trust](PLAN.md#next-phase-2-reliability-and-trust) | We tried to make it lose words on macOS, and couldn't |
 | 3 | Premium writing experience | People choose it for a long day of writing |
 | 4 | Everyday notebook | Any note is found in seconds, and the keyboard is enough |
 | 5 | Seamless Markdown editing | Someone who doesn't know Markdown can write a list and a heading |

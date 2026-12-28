@@ -26,24 +26,22 @@ What it never had is carried into Phase 2: a real Vietnamese keyboard, VoiceOver
 
 ## Next: Phase 2, reliability and trust
 
-**Done when** we have tried hard to make notanib lose words on every platform we claim, and it didn't, and a change that would break that is caught before it lands.
+**Done when** we have tried hard to make notanib lose words on macOS, and it didn't, and a change that would break that is caught before it lands.
 
-Not started. In this order:
+In this order. macOS only for now: Windows and Linux come later (the owner, 2026-12-28).
 
 1. - [ ] **CI on macOS, Windows and Linux.** Format, lint, test, build, and `cargo-deny`. *Every push shows all three.* First, because the other two systems may bring surprises.
-2. - [ ] **Offer every recovery copy at launch** ([audit 1](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). *The audit's steps bring the words back. A test that failed before.*
+2. - [x] **Offer every recovery copy at launch** ([audit 1](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). *The words come back when the file, or its whole folder, is gone.* Both launch messages were seen in the app. Saving from them is covered by tests, not yet by hand.
 3. - [ ] **Honest failures** (audit 2, 3). *A failed save is retried unprompted. No alarm without unsaved words. Each message clears when it is over.*
 4. - [ ] **Tests of things going wrong.** Full disk, read-only folder, no permission, file locked, symbolic link, folder renamed or unmounted, another program saving at the same moment. *Each ends with the words in the file or in recovery, and a message that is true.*
-5. - [ ] **Kill it while typing** (audit 6). A script types, kills and compares. *Never a damaged file. The most lost is written down, and the owner accepts it or we shorten it.*
+5. - [ ] **Kill it while typing** (audit 6). A script types, kills and compares. *Never a damaged file, and never more than five seconds lost,* which the owner accepts (2026-12-28).
 6. - [ ] **Outside changes in real folders.** iCloud Drive, one other sync service, git checkout, and another editor saving as we do. *Results written down, no silent loss.*
 7. - [ ] **Main thread and needless work** (audit 4, 5). Measure with a slow file layer, then move only what needs it. *No file operation holds a frame over 16 ms. Our own save causes no new listing.*
 8. - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used. Needs a person.
 9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.*
 10. - [ ] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.*
-11. - [ ] **The hand checks below on Windows and Linux.** Needs a machine for each.
+11. **Later: Windows and Linux.** CI and the hand checks below on each.
 12. - [ ] **A day of real writing** by someone other than the author, with problems filed.
-
-Items 2 to 5 need nothing from anyone and can start while item 1 is decided.
 
 ## Hand checks
 

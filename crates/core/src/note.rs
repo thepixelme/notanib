@@ -35,6 +35,15 @@ impl NoteFile {
         })
     }
 
+    /// A note whose file is gone or can't be read, for showing a recovery copy.
+    pub fn without_a_file(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            known: Contents::default(),
+            version: 0,
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

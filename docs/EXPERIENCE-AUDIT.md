@@ -32,6 +32,8 @@ Each finding says how we know:
 
 ### 1. Recovered words can become invisible. High
 
+**Fixed 2026-12-28.** Every copy is offered at launch.
+
 - **Now (seen):** the open note's file was deleted, more was typed, and the app was quit. The words were in the recovery folder. The next launch said only "Pick a note, or start one." A copy is offered only when a note at the same path is opened, and that note no longer exists.
 - **Why it matters:** the words are safe and the writer believes they are lost. For them that is the same thing.
 - **Do:** look through the recovery folder at launch and offer every copy, whatever became of its file.
@@ -66,6 +68,8 @@ Each finding says how we know:
 - **Check:** count listings per save in a test. The goal is none.
 
 ### 6. A crash can take up to five seconds of typing. Medium
+
+**Accepted by the owner, 2026-12-28.** The kill test is still to do.
 
 - **Now (read):** saving waits for a pause of one second, or five at most.
 - **Why it matters:** five seconds is a sentence.

@@ -292,3 +292,99 @@ async fn refuses_a_file_that_is_not_text(cx: &mut TestAppContext) {
     }));
     assert_eq!(fs::read(desk.path("bad.md")).unwrap(), [0xff, 0xfe, 0x00]);
 }
+
+/// "mine!" was typed after the note's file was deleted, then the app was quit.
+async fn orphan(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    fs::remove_file(desk.path("a.md")).unwrap();
+    cx.simulate_input("mine!");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    assert!(desk.workspace.update(cx, |this, cx| this.flush(cx)));
+    (desk, cx)
+}
+
+fn kept(desk: &Desk, cx: &mut VisualTestContext) -> Vec<PathBuf> {
+    desk.workspace.read_with(cx, |this, _| this.kept.clone())
+}
+
+#[gpui::test]
+async fn unsaved_text_comes_back_though_its_file_is_gone(cx: &mut TestAppContext) {
+    let (desk, cx) = orphan(cx).await;
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.text(cx), "mine!");
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Orphaned"));
+    // Looking at the disk or writing on changes nothing about that.
+    desk.look(cx);
+    cx.simulate_input("?");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Orphaned"));
+    assert!(!desk.path("a.md").exists());
+    let words = desk.text(cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore(window, cx));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), words);
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(kept(&desk, cx), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+async fn offers_unsaved_text_of_a_note_that_was_not_open(cx: &mut TestAppContext) {
+    let (desk, cx) = orphan(cx).await;
+    // Offered at once on leaving the note, and again at the next launch.
+    desk.show("b.md", cx);
+    assert_eq!(kept(&desk, cx), [desk.path("a.md")]);
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.text(cx), "b");
+    assert_eq!(kept(&desk, cx), [desk.path("a.md")]);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.show_kept(window, cx));
+    cx.run_until_parked();
+    assert_eq!(desk.text(cx), "mine!");
+    assert_eq!(kept(&desk, cx), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+async fn saving_kept_text_never_replaces_a_file(cx: &mut TestAppContext) {
+    let (desk, cx) = orphan(cx).await;
+    // Something unreadable now has the name.
+    fs::write(desk.path("a.md"), [0xff, 0xfe]).unwrap();
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Orphaned"));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore(window, cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read(desk.path("a.md")).unwrap(), [0xff, 0xfe]);
+    assert_eq!(desk.read("a (my version).md"), "mine!");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[gpui::test]
+async fn kept_text_from_a_folder_that_is_gone_asks_where_to_go(cx: &mut TestAppContext) {
+    let (desk, cx) = orphan(cx).await;
+    let dir = desk.dir;
+    fs::rename(dir.path().join("notes"), dir.path().join("moved")).unwrap();
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(kept(&desk, cx), [desk.path("a.md")]);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.show_kept(window, cx));
+    cx.run_until_parked();
+    assert_eq!(desk.text(cx), "mine!");
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore(window, cx));
+    let target = desk.dir.path().join("moved/found.md");
+    let chosen = target.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(target).unwrap(), "mine!");
+    assert_eq!(desk.trouble(cx), None);
+}

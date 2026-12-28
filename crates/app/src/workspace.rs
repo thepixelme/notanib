@@ -59,6 +59,8 @@ enum Trouble {
     Missing,
     /// Unsaved text from an earlier run, now on screen but not in the file.
     Recovered,
+    /// The same, and the file is gone or can't be read.
+    Orphaned,
     Failed(String),
 }
 
@@ -115,6 +117,8 @@ pub struct Workspace {
     places: HashMap<PathBuf, (Selection, Scroll)>,
     /// Something to say that isn't about saving the open note.
     message: Option<SharedString>,
+    /// Notes whose unsaved text is in the recovery folder and not on screen.
+    kept: Vec<PathBuf>,
     list: UniformListScrollHandle,
     focus: FocusHandle,
     watch: Option<watch::Watch>,
@@ -167,6 +171,7 @@ impl Workspace {
             renaming: None,
             places: HashMap::new(),
             message,
+            kept: Vec::new(),
             list: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
             watch: None,
@@ -184,11 +189,13 @@ impl Workspace {
         };
         if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
             // Show the note first. The list can follow a moment later.
-            if let Some(note) = note.filter(|note| note.is_file()) {
+            let kept = |note: &Path| recovery::read(&this.paths.recovery, note).is_some();
+            if let Some(note) = note.filter(|note| note.is_file() || kept(note)) {
                 this.open_note(&note, window, cx);
             }
             this.show_folder(folder, window, cx);
         }
+        this.find_kept(cx);
         this
     }
 
@@ -273,6 +280,55 @@ impl Workspace {
         .detach();
     }
 
+    // Unsaved writing from earlier.
+
+    /// Looks for recovery copies, so none is left for the writer to discover.
+    fn find_kept(&mut self, cx: &mut Context<Self>) {
+        let recovery = self.paths.recovery.clone();
+        let find = cx.background_spawn(async move { recovery::list(&recovery) });
+        cx.spawn(async move |this, cx| {
+            let found = find.await;
+            this.update(cx, |this, cx| {
+                match found {
+                    Ok(notes) => {
+                        let open = this.note.as_ref().map(|note| &note.path);
+                        this.kept = notes;
+                        this.kept.retain(|path| Some(path) != open);
+                    }
+                    Err(error) => {
+                        this.message = Some(
+                            format!("Can't look for unsaved writing from last time: {error}")
+                                .into(),
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn show_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.kept.first().cloned() {
+            self.open_note(&path, window, cx);
+        }
+    }
+
+    /// Puts unsaved text whose file is gone back into a file. It never replaces
+    /// one: a file that can't be read is still somebody's.
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = &self.note else { return };
+        if !note.path.parent().is_some_and(Path::is_dir) {
+            self.save_as(&SaveAs, window, cx);
+        } else if note.path.symlink_metadata().is_ok() {
+            self.keep_both(window, cx);
+        } else {
+            self.keep_mine(cx);
+            self.scan(cx);
+        }
+    }
+
     // Opening and closing a note.
 
     pub fn open_note(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
@@ -285,8 +341,14 @@ impl Workspace {
         if !self.close_note(cx) {
             return;
         }
+        let recovered = recovery::read(&self.paths.recovery, path);
+        let mut trouble = None;
         let file = match NoteFile::open(path) {
             Ok(file) => file,
+            Err(_) if recovered.is_some() => {
+                trouble = Some(Trouble::Orphaned);
+                NoteFile::without_a_file(path)
+            }
             Err(error) => {
                 let title = store::title(path);
                 self.message = Some(format!("Can't open \u{201c}{title}\u{201d}: {error}").into());
@@ -303,12 +365,11 @@ impl Workspace {
             }
             editor
         });
-        let recovered = recovery::read(&self.paths.recovery, path);
-        let mut trouble = None;
+        self.kept.retain(|kept| kept != path);
         match recovered {
             Some(text) if text != *file.text() => {
                 editor.update(cx, |editor, cx| editor.reload(&text, cx));
-                trouble = Some(Trouble::Recovered);
+                trouble.get_or_insert(Trouble::Recovered);
             }
             Some(_) => recovery::clear(&self.paths.recovery, path),
             None => {}
@@ -350,6 +411,9 @@ impl Workspace {
         }
         if let Some(note) = self.note.take() {
             let place = note.editor.read(cx).place();
+            if recovery::read(&self.paths.recovery, &note.path).is_some() {
+                self.kept.push(note.path.clone());
+            }
             self.places.insert(note.path, place);
         }
         true
@@ -527,6 +591,9 @@ impl Workspace {
                 }
                 self.save(cx);
             }
+            // Nothing new: there was no file to begin with.
+            Disk::Missing | Disk::Unreadable(_)
+                if matches!(note.trouble, Some(Trouble::Orphaned)) => {}
             Disk::Missing => {
                 note.trouble = Some(Trouble::Missing);
                 self.save(cx);
@@ -1029,12 +1096,25 @@ impl Workspace {
             Some(Trouble::Recovered) => {
                 "This is unsaved writing from last time. The file holds something else.".into()
             }
+            Some(Trouble::Orphaned) => {
+                "This is writing that was never saved. Its file is gone or can't be read.".into()
+            }
             Some(Trouble::Missing) => "This note's file was moved or deleted.".into(),
             Some(Trouble::Failed(error)) => {
                 format!("Not saved: {error}. Your writing is kept, and saving will be tried again.")
                     .into()
             }
-            None => self.message.clone()?,
+            None => match (&self.message, self.kept.as_slice()) {
+                (Some(message), _) => message.clone(),
+                (None, []) => return None,
+                (None, [path]) => {
+                    let title = store::title(path);
+                    format!("Unsaved writing from \u{201c}{title}\u{201d} was kept.").into()
+                }
+                (None, paths) => {
+                    format!("Unsaved writing from {} notes was kept.", paths.len()).into()
+                }
+            },
         };
         let mut buttons = Vec::new();
         match trouble {
@@ -1062,10 +1142,32 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
                 );
             }
+            Some(Trouble::Orphaned) => {
+                buttons.push(
+                    button("restore", "Save it", theme)
+                        .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
+                );
+                buttons.push(
+                    button("delete-kept", "Delete it", theme)
+                        .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
+                );
+            }
             Some(Trouble::Failed(_)) => buttons.push(
                 button("try-again", "Try now", theme)
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             ),
+            None if self.message.is_none() => {
+                buttons.push(
+                    button("show-kept", "Show it", theme)
+                        .on_click(cx.listener(|this, _, window, cx| this.show_kept(window, cx))),
+                );
+                buttons.push(button("later", "Later", theme).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.kept.clear();
+                        cx.notify();
+                    },
+                )));
+            }
             None => buttons.push(button("dismiss", "Dismiss", theme).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.message = None;
