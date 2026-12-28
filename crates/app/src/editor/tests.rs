@@ -1,6 +1,13 @@
 use super::*;
 use crate::config::Settings;
-use gpui::{Entity, EntityInputHandler, Modifiers, TestAppContext, VisualTestContext, point};
+use gpui::{
+    Bounds, DevicePixels, Entity, EntityInputHandler, Font, FontId, FontMetrics, FontRun, GlyphId,
+    LineLayout, Modifiers, PlatformTextSystem, RenderGlyphParams, ShapedGlyph, ShapedRun, Size,
+    TestAppContext, TestDispatcher, TextRenderingMode, VisualTestContext, point,
+};
+use std::borrow::Cow;
+use std::sync::Arc;
+use unicode_segmentation::UnicodeSegmentation;
 
 fn note<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut VisualTestContext) {
     cx.update(|cx| {
@@ -447,15 +454,22 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
     drawn(&editor, cx, |frame| {
         let settings: Vec<_> = frame.lines.iter().map(|(_, l)| l.setting).collect();
         let scales: Vec<_> = settings.iter().map(|s| s.scale).collect();
-        let code = element::CODE_SCALE;
+        let code = element::BLOCK_SCALE;
         assert_eq!(
             scales,
             [1.5, 1., 1., 1.25, 1.1, 1., code, code, code, code, code, 1.]
         );
         assert_eq!(settings.iter().filter(|s| s.block).count(), 5);
+        // Larger letters, but no more space between their rows.
+        let size = px(18.);
+        let space = frame.line_height - size;
+        for (_, line) in frame.lines.iter().filter(|(_, l)| !l.setting.block) {
+            let wanted = size * line.setting.scale + space;
+            assert!((line.row_height - wanted).abs() <= px(0.5));
+        }
         // Lines follow each other with no gap, and a click finds each one.
         for pair in frame.lines.windows(2) {
-            let bottom = pair[0].0 + pair[0].1.height(frame.line_height);
+            let bottom = pair[0].0 + pair[0].1.height();
             assert_eq!(bottom, pair[1].0);
             for y in [pair[0].0 + px(1.), bottom - px(1.)] {
                 let (offset, _) = frame.offset_at(point(frame.left, y)).unwrap();
@@ -520,4 +534,226 @@ fn a_screen_reader_can_move_the_caret(cx: &mut TestAppContext) {
     assert!(upstream);
     // A row that is no longer there changes nothing.
     assert_eq!(select(at(9, 0), at(9, 0), cx), (selection, true));
+}
+
+/// Two fonts with the proportions of Georgia and Menlo. The test platform's own
+/// draws every font alike.
+struct TwoFonts;
+
+impl TwoFonts {
+    const WORDS: FontId = FontId(0);
+    const CODE: FontId = FontId(1);
+}
+
+impl PlatformTextSystem for TwoFonts {
+    fn add_fonts(&self, _: Vec<Cow<'static, [u8]>>) -> gpui::Result<()> {
+        Ok(())
+    }
+
+    fn all_font_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn font_id(&self, font: &Font) -> gpui::Result<FontId> {
+        let code = font.family == Settings::default().code_font_family;
+        Ok(if code { Self::CODE } else { Self::WORDS })
+    }
+
+    fn font_metrics(&self, font: FontId) -> FontMetrics {
+        let (ascent, descent, x_height) = if font == Self::CODE {
+            (928., -236., 547.)
+        } else {
+            (917., -219., 481.)
+        };
+        FontMetrics {
+            units_per_em: 1000,
+            ascent,
+            descent,
+            line_gap: 0.,
+            underline_position: -95.,
+            underline_thickness: 60.,
+            cap_height: 700.,
+            x_height,
+            bounding_box: Bounds::default(),
+        }
+    }
+
+    fn typographic_bounds(&self, _: FontId, _: GlyphId) -> gpui::Result<Bounds<f32>> {
+        Ok(Bounds::default())
+    }
+
+    fn advance(&self, font: FontId, _: GlyphId) -> gpui::Result<Size<f32>> {
+        Ok(size(if font == Self::CODE { 602. } else { 439. }, 0.))
+    }
+
+    fn glyph_for_char(&self, _: FontId, _: char) -> Option<GlyphId> {
+        Some(GlyphId(1))
+    }
+
+    fn glyph_raster_bounds(&self, _: &RenderGlyphParams) -> gpui::Result<Bounds<DevicePixels>> {
+        Ok(Bounds::default())
+    }
+
+    fn rasterize_glyph(
+        &self,
+        _: &RenderGlyphParams,
+        bounds: Bounds<DevicePixels>,
+    ) -> gpui::Result<(Size<DevicePixels>, Vec<u8>)> {
+        Ok((bounds.size, Vec::new()))
+    }
+
+    /// One glyph for each character as a reader sees it, right to left in Hebrew.
+    fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
+        let mut layout = LineLayout {
+            font_size,
+            len: text.len(),
+            ..LineLayout::default()
+        };
+        let mut at = 0;
+        for run in runs {
+            let mut places: Vec<_> = text[at..at + run.len]
+                .grapheme_indices(true)
+                .map(|(ix, _)| at + ix)
+                .collect();
+            if text[at..].starts_with(|c| ('א'..='ת').contains(&c)) {
+                places.reverse();
+            }
+            let advance = self.advance(run.font_id, GlyphId(1)).unwrap().width;
+            let glyphs = places.into_iter().map(|index| {
+                let x = layout.width;
+                layout.width += font_size * advance / 1000.;
+                ShapedGlyph {
+                    id: GlyphId(1),
+                    position: point(x, px(0.)),
+                    index,
+                    is_emoji: false,
+                }
+            });
+            let glyphs = glyphs.collect();
+            layout.runs.push(ShapedRun {
+                font_id: run.font_id,
+                glyphs,
+            });
+            let metrics = self.font_metrics(run.font_id);
+            layout.ascent = layout.ascent.max(metrics.ascent(font_size));
+            layout.descent = layout.descent.max(-metrics.descent(font_size));
+            at += run.len;
+        }
+        layout
+    }
+
+    fn recommended_rendering_mode(&self, _: FontId, _: Pixels) -> TextRenderingMode {
+        TextRenderingMode::Grayscale
+    }
+}
+
+fn with_fonts(text: &str, check: impl FnOnce(&Entity<Editor>, &mut VisualTestContext)) {
+    let dispatcher = TestDispatcher::new(0);
+    let mut cx = TestAppContext::build_with_text_system(dispatcher, None, Arc::new(TwoFonts));
+    let (editor, window) = note(text, &mut cx);
+    check(&editor, window);
+    cx.quit();
+}
+
+#[test]
+fn inline_code_is_as_tall_as_the_words_around_it() {
+    let text = "xxxx `xxxx` xxxx\nxxxx xxxx xxxx\n# xxxx `xxxx`\n```\nxxxx";
+    with_fonts(text, |editor, cx| {
+        drawn(editor, cx, |frame| {
+            let wide = |line: usize, range: Range<usize>| {
+                let line = &frame.lines[line].1;
+                line.x_of(line.start + range.end, 0) - line.x_of(line.start + range.start, 0)
+            };
+            // Menlo is 0.602 of its size wide. Its x is 0.547 tall, Georgia's 0.481.
+            let inline = wide(0, 6..10) / 4. / 0.602;
+            assert!((inline / px(18.) - 0.88).abs() < 0.005, "{inline}");
+            let heading = wide(2, 8..12) / 4. / 0.602;
+            assert!((heading / px(27.) - 0.88).abs() < 0.005, "{heading}");
+            let block = wide(4, 0..4) / 4. / 0.602;
+            assert!((block / px(18.) - element::BLOCK_SCALE).abs() < 0.005);
+            // The words beside it are as they were, and so is the row.
+            assert_eq!(wide(0, 0..4), wide(1, 0..4));
+            assert_eq!(frame.lines[0].1.height(), frame.lines[1].1.height());
+        });
+    });
+}
+
+#[test]
+fn every_place_in_text_with_code_is_found_where_it_is_drawn() {
+    let words = "Chạy `Quyển_Một.md` rồi nhấn `Enter`; 日本語の`手紙`を書く, **bold `code`** \
+                 👩\u{200d}🚀 `👩\u{200d}🚀 e\u{301} Vie\u{302}\u{323}t` `cargo test --all-features` \
+                 `Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamten`, end. ";
+    for before in ["", "- ", "## ", "שלום "] {
+        let text = format!("{before}{}", words.repeat(3));
+        with_fonts(&text, |editor, cx| {
+            drawn(editor, cx, |frame| {
+                let line = &frame.lines[0].1;
+                assert!(line.rows.len() > 5);
+                let mut at = 0;
+                for (ix, row) in line.rows.iter().enumerate() {
+                    assert_eq!(row.range.start, at);
+                    at = row.range.end;
+                    let end = line.start + line.text[row.range.clone()].trim_end().len();
+                    let right = line.x_of(end + row.range.start, ix);
+                    assert!(
+                        right <= frame.width + px(0.1),
+                        "{before:?} row {ix}: {right}"
+                    );
+                }
+                assert_eq!(at, line.text.len());
+                if before == "שלום " {
+                    return; // The caret in text that runs right to left is not solved.
+                }
+                let mut last = (0, px(-1.));
+                for (offset, _) in line.text.grapheme_indices(true) {
+                    let caret = frame.caret_bounds(offset, false).unwrap();
+                    let row = line.row_of(offset, false);
+                    assert!((row, caret.left()) > last, "{offset} in {before:?}");
+                    last = (row, caret.left());
+                    let point = point(caret.left(), caret.center().y);
+                    assert_eq!(frame.offset_at(point).unwrap().0, offset);
+                }
+            });
+        });
+    }
+}
+
+#[test]
+fn letters_and_their_marks_measure_the_same_however_they_are_written() {
+    // The same words, with one code point for each letter and then with several.
+    let text = "Vi\u{1ebf}t Nguy\u{1ec5}n \u{1ed2}n \u{1ea8}m\n\
+                Vie\u{302}\u{301}t Nguye\u{302}\u{303}n O\u{302}\u{300}n A\u{302}\u{309}m";
+    with_fonts(text, |editor, cx| {
+        drawn(editor, cx, |frame| {
+            let stops = |line: usize| -> Vec<Pixels> {
+                let line = &frame.lines[line].1;
+                line.text
+                    .grapheme_indices(true)
+                    .map(|(ix, _)| line.x_of(line.start + ix, 0))
+                    .collect()
+            };
+            assert_eq!(stops(0).len(), stops(1).len());
+            for (a, b) in stops(0).into_iter().zip(stops(1)) {
+                assert!((a - b).abs() < px(0.1), "{a} {b}");
+            }
+        });
+    });
+}
+
+#[gpui::test]
+fn a_note_at_its_top_stays_there_as_the_window_grows(cx: &mut TestAppContext) {
+    let (editor, cx) = note(&"line\n".repeat(200), cx);
+    let above = |cx: &mut VisualTestContext| {
+        drawn(&editor, cx, |frame| frame.lines[0].0 - frame.bounds.top())
+    };
+    for (height, margin) in [(320., 56.), (800., 80.), (2000., 112.), (800., 80.)] {
+        cx.simulate_resize(gpui::size(px(700.), px(height)));
+        cx.run_until_parked();
+        assert_eq!(above(cx), px(margin));
+    }
+    // A little way down is not the top.
+    editor.update(cx, |e, cx| e.scroll_by(px(10.), cx));
+    cx.simulate_resize(gpui::size(px(700.), px(2000.)));
+    cx.run_until_parked();
+    assert_eq!(above(cx), px(70.));
 }

@@ -7,7 +7,8 @@
 //! A list item is shaped in two parts, its marker and its words, so that the
 //! rows it wraps to line up under the first word.
 
-use gpui::{Pixels, SharedString, WrappedLine, px};
+use super::part::Part;
+use gpui::{Pixels, SharedString, px};
 use smallvec::SmallVec;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -24,7 +25,7 @@ pub struct Row {
 /// How a line is set, from what it is in Markdown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setting {
-    /// Its size next to ordinary text. Its rows are as much taller.
+    /// Its size next to ordinary text.
     pub scale: f32,
     /// It is part of a block of code.
     pub block: bool,
@@ -36,11 +37,12 @@ pub struct Line {
     pub start: usize,
     pub text: SharedString,
     pub setting: Setting,
+    pub row_height: Pixels,
     /// A list marker or the space that indents the line, before the words.
-    pub marker: Option<WrappedLine>,
+    pub marker: Option<Part>,
     /// Where the words start, in every row.
     pub indent: Pixels,
-    pub words: WrappedLine,
+    pub words: Part,
     pub rows: SmallVec<[Row; 4]>,
 }
 
@@ -53,22 +55,20 @@ impl Line {
         start: usize,
         text: SharedString,
         setting: Setting,
-        marker: Option<WrappedLine>,
-        words: WrappedLine,
+        row_height: Pixels,
+        marker: Option<Part>,
+        words: Part,
     ) -> Self {
-        let skip = marker.as_ref().map_or(0, |marker| marker.len());
-        let indent = marker
-            .as_ref()
-            .map_or(px(0.), |marker| marker.unwrapped_layout.width);
+        let skip = marker.as_ref().map_or(0, |marker| marker.text.len());
+        let indent = marker.as_ref().map_or(px(0.), |marker| marker.layout.width);
         let mut rows = SmallVec::new();
         let mut from = (0, px(0.));
-        for boundary in words.wrap_boundaries() {
-            let glyph = &words.runs()[boundary.run_ix].glyphs[boundary.glyph_ix];
+        for (ix, x) in &words.breaks {
             rows.push(Row {
-                range: from.0..skip + glyph.index,
+                range: from.0..skip + ix,
                 x: from.1,
             });
-            from = (skip + glyph.index, glyph.position.x);
+            from = (skip + ix, *x);
         }
         rows.push(Row {
             range: from.0..text.len(),
@@ -79,6 +79,7 @@ impl Line {
             start,
             text,
             setting,
+            row_height,
             marker,
             indent,
             words,
@@ -90,13 +91,8 @@ impl Line {
         self.start + self.text.len()
     }
 
-    /// The height of one of its rows, where ordinary text has `line_height`.
-    pub fn row_height(&self, line_height: Pixels) -> Pixels {
-        (line_height * self.setting.scale).round()
-    }
-
-    pub fn height(&self, line_height: Pixels) -> Pixels {
-        self.row_height(line_height) * self.rows.len() as f32
+    pub fn height(&self) -> Pixels {
+        self.row_height * self.rows.len() as f32
     }
 
     /// The row holding `offset`. At a wrap, `upstream` picks the end of the
@@ -112,7 +108,7 @@ impl Line {
     /// The caret stops of a row, one for each grapheme and one for its end.
     fn stops(&self, row: usize) -> SmallVec<[Stop; 64]> {
         let Row { range, x } = &self.rows[row];
-        let skip = self.marker.as_ref().map_or(0, |marker| marker.len());
+        let skip = self.marker.as_ref().map_or(0, |marker| marker.text.len());
         let mut out = SmallVec::new();
         if row == 0
             && let Some(marker) = &self.marker
@@ -176,15 +172,16 @@ impl Line {
 }
 
 /// The caret stops of a part of `shaped` whose first glyph is at `x`.
-fn stops(shaped: &WrappedLine, range: Range<usize>, x: Pixels) -> SmallVec<[Stop; 64]> {
+fn stops(shaped: &Part, range: Range<usize>, x: Pixels) -> SmallVec<[Stop; 64]> {
     let mut glyphs = shaped
-        .runs()
+        .layout
+        .runs
         .iter()
         .flat_map(|run| run.glyphs.iter())
         .map(|glyph| (glyph.index, glyph.position.x))
         .skip_while(|(ix, _)| *ix < range.start)
         .peekable();
-    let end = (shaped.len(), shaped.unwrapped_layout.width);
+    let end = (shaped.text.len(), shaped.layout.width);
     let mut from = (range.start, x);
     let mut to = from;
     let mut stops = SmallVec::new();

@@ -4,6 +4,7 @@
 mod element;
 mod input;
 mod layout;
+mod part;
 #[cfg(test)]
 mod tests;
 
@@ -13,7 +14,7 @@ use element::{EditorElement, Frame, Shaper};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, MouseDownEvent,
     Pixels, Point, Render, Role, SharedString, Subscription, Task, Window, accesskit, actions, div,
-    prelude::*, px,
+    prelude::*, px, size,
 };
 use layout::Line;
 use notanib_core::markdown::{self, Highlights};
@@ -136,6 +137,8 @@ pub struct Editor {
     placeholder: SharedString,
     label: SharedString,
     scroll: Scroll,
+    /// Above the first line, in the last frame.
+    top_margin: Pixels,
     reveal: Option<Reveal>,
     /// The caret's lower edge in the last frame, from the top of the view.
     caret_bottom: Option<Pixels>,
@@ -198,6 +201,7 @@ impl Editor {
             placeholder: SharedString::default(),
             label: SharedString::default(),
             scroll: Scroll::default(),
+            top_margin: px(0.),
             reveal: None,
             caret_bottom: None,
             scrollbar_shown: false,
@@ -390,8 +394,10 @@ impl Editor {
     /// Shapes a line that may be off screen, as the last frame would have.
     fn line(&self, number: usize, window: &Window, cx: &App) -> Rc<Line> {
         let frame = self.frame.borrow();
-        let width = frame.as_ref().map_or(px(800.), |f| f.bounds.size.width);
-        Shaper::new(self, width, window, cx).line(self, number, window)
+        let view = frame
+            .as_ref()
+            .map_or(size(px(800.), px(600.)), |f| f.bounds.size);
+        Shaper::new(self, view, window, cx).line(self, number, window)
     }
 
     fn target(&self, motion: Motion, window: &Window, cx: &App) -> (usize, bool) {
@@ -655,14 +661,18 @@ impl Editor {
         let height = |this: &Self, line: usize| {
             this.line_height(line, shaper, window) // shaped once a frame, then cached
         };
-        self.scroll.offset = self.scroll.offset.max(px(-1e6));
+        // A note at its top stays there when the window, and so the margin, grows.
+        if self.scroll.line == 0 && self.scroll.offset <= -self.top_margin {
+            self.scroll.offset = px(-1e6);
+        }
+        self.top_margin = shaper.top_margin;
         self.scroll = self.settle(self.scroll, shaper.top_margin, &height);
 
         if let Some(reveal) = self.reveal.take() {
             let number = self.buffer.line_of(self.selection.head);
             let line = shaper.line(self, number, window);
             let row = line.row_of(self.selection.head, self.upstream);
-            let row_height = line.row_height(shaper.line_height);
+            let row_height = line.row_height;
             let top = row_height * row as f32;
             let bottom = top + row_height;
             let room = shaper.line_height.min(view / 4.);
@@ -699,7 +709,7 @@ impl Editor {
             line: last,
             offset: height(self, last) - view / 2.,
         };
-        let fits = last < (view / (shaper.line_height * element::CODE_SCALE)) as usize && {
+        let fits = last < (view / (shaper.line_height * element::BLOCK_SCALE)) as usize && {
             let total: Pixels = (0..=last)
                 .map(|line| height(self, line))
                 .fold(px(0.), |a, b| a + b);
@@ -719,7 +729,7 @@ impl Editor {
     }
 
     fn line_height(&self, line: usize, shaper: &Shaper, window: &Window) -> Pixels {
-        shaper.line(self, line, window).height(shaper.line_height)
+        shaper.line(self, line, window).height()
     }
 
     /// Rewrites a position so its offset falls inside its line.

@@ -13,11 +13,11 @@ const TEMPLATE: &str = "\
 
 # font-family = \"Baskerville\"
 # font-size = 18
-# line-height = 1.6
+# line-height = 1.65
 # code-font-family = \"Menlo\"
 
 # The longest line, in characters of ordinary text.
-# line-length = 66
+# line-length = 68
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -32,8 +32,9 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        // Georgia sets Vietnamese well. Palatino, Charter and Iowan Old Style
-        // have the letters but let stacked accents collide.
+        // Georgia has every Vietnamese letter, drawn whole. In Palatino, Charter
+        // and Iowan Old Style stacked accents run into the next letter, and the
+        // last two borrow ơ and ư from another font.
         let (text, code) = if cfg!(target_os = "macos") {
             ("Georgia", "Menlo")
         } else if cfg!(target_os = "windows") {
@@ -44,9 +45,9 @@ impl Default for Settings {
         Self {
             font_family: text.into(),
             font_size: 18.0,
-            line_height: 1.6,
+            line_height: 1.65,
             code_font_family: code.into(),
-            line_length: 66.0,
+            line_length: 68.0,
         }
     }
 }

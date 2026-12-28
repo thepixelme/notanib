@@ -1,6 +1,7 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
 use super::layout::{Line, Setting};
+use super::part::{Part, Sizes};
 use super::{Editor, Mode};
 use crate::config::Typography;
 use crate::theme::Theme;
@@ -8,7 +9,7 @@ use gpui::{
     A11ySubtreeBuilder, App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Role, ScrollEvent, SharedString, StrikethroughStyle, Style, TextAlign, TextRun,
+    Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun,
     UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
 };
 use notanib_core::markdown;
@@ -18,21 +19,34 @@ use std::ops::Range;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-const SIDE_MARGIN: Pixels = px(48.);
-const NARROW_MARGIN: Pixels = px(24.);
-const TOP_MARGIN: Pixels = px(72.);
+// How the page is set. The writer's own choices, the fonts, the size, the line
+// height and the line length, are in config.rs.
+
+/// Beside the text, when the window is too narrow for the longest line.
+const SIDE_MARGIN: Range<Pixels> = px(24.)..px(48.);
+/// Above the first line: a tenth of the window, within these.
+const TOP_MARGIN: Range<Pixels> = px(56.)..px(112.);
 /// Text passes out of sight here, clear of the window's own buttons.
 pub const TOP_STRIP: Pixels = if cfg!(target_os = "macos") {
     px(38.)
 } else {
     px(0.)
 };
-/// Code next to the text around it. Its letters look larger at the same size.
-pub const CODE_SCALE: f32 = 0.88;
+/// Headings next to ordinary text. Below the third level only weight tells.
+const HEADINGS: [(markdown::Style, f32); 3] = [
+    (markdown::Style::LEVEL_1, 1.5),
+    (markdown::Style::LEVEL_2, 1.25),
+    (markdown::Style::LEVEL_3, 1.1),
+];
+/// A block of code next to ordinary text, its rows as well as its letters.
+/// Inline code is not set by this: see code_scale.
+pub const BLOCK_SCALE: f32 = 0.88;
 /// How far the ground behind a block of code reaches past its text.
-const CODE_EDGE: Pixels = px(16.);
+const CODE_EDGE: Size<Pixels> = size(px(16.), px(4.));
 /// Ordinary words, for measuring how wide a character is.
 const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
+/// The caret next to the letters.
+const CARET_HEIGHT: f32 = 1.25;
 const CARET_WIDTH: Pixels = px(2.);
 const SCROLLBAR_WIDTH: Pixels = px(4.);
 
@@ -43,6 +57,8 @@ pub struct Frame {
     pub left: Pixels,
     pub width: Pixels,
     pub line_height: Pixels,
+    /// How far below the middle of its row ordinary text stands.
+    rise: Pixels,
     /// The lines on screen, each with its top edge in the window.
     pub lines: Vec<(Pixels, Rc<Line>)>,
     /// How a screen reader knows each row: its line's place above, and its own.
@@ -58,7 +74,7 @@ impl Frame {
             .rev()
             .find(|(top, _)| *top <= y)
             .or(self.lines.first())?;
-        let row = ((y - *top).max(px(0.)) / line.row_height(self.line_height)) as usize;
+        let row = ((y - *top).max(px(0.)) / line.row_height) as usize;
         Some((line, row.min(line.rows.len() - 1)))
     }
 
@@ -91,7 +107,7 @@ impl Frame {
             .iter()
             .find(|(_, line)| (line.start..=line.end()).contains(&offset))?;
         let row = line.row_of(offset, upstream);
-        let height = line.row_height(self.line_height);
+        let height = line.row_height;
         Some(Bounds::new(
             point(
                 self.left + line.x_of(offset, row),
@@ -159,7 +175,7 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> Prepaint {
         self.editor.update(cx, |editor, cx| {
-            let shaper = Shaper::new(editor, bounds.size.width, window, cx);
+            let shaper = Shaper::new(editor, bounds.size, window, cx);
             let margin = shaper.top_margin;
             let view = bounds.size.height;
             editor.place_scroll(&shaper, view, window);
@@ -172,7 +188,7 @@ impl Element for EditorElement {
                     break;
                 }
                 let line = shaper.line(editor, number, window);
-                let height = line.height(shaper.line_height);
+                let height = line.height();
                 lines.push((top, line));
                 top += height;
             }
@@ -181,6 +197,7 @@ impl Element for EditorElement {
                 left,
                 width: shaper.width,
                 line_height: shaper.line_height,
+                rise: shaper.rise,
                 lines,
                 nodes: RefCell::default(),
             });
@@ -246,8 +263,11 @@ impl Element for EditorElement {
             for (top, line) in &frame.lines {
                 if line.setting.block {
                     let ground = Bounds::new(
-                        point(frame.left - CODE_EDGE, *top),
-                        size(frame.width + CODE_EDGE * 2., line.height(frame.line_height)),
+                        point(frame.left - CODE_EDGE.width, *top - CODE_EDGE.height),
+                        size(
+                            frame.width + CODE_EDGE.width * 2.,
+                            line.height() + CODE_EDGE.height * 2.,
+                        ),
                     );
                     window.paint_quad(fill(ground, theme.sidebar));
                 }
@@ -257,10 +277,10 @@ impl Element for EditorElement {
             }
             if let Some(line) = &prepaint.placeholder {
                 let origin = point(frame.left, frame.lines.first().map_or(px(0.), |l| l.0));
-                paint_line(line, origin, frame.line_height, window, cx);
+                paint_line(line, origin, frame, window, cx);
             }
             for (top, line) in &frame.lines {
-                paint_line(line, point(frame.left, *top), frame.line_height, window, cx);
+                paint_line(line, point(frame.left, *top), frame, window, cx);
             }
             if let Some(caret) = prepaint.caret {
                 window.paint_quad(fill(caret, theme.accent).corner_radii(px(1.)));
@@ -277,18 +297,19 @@ impl Element for EditorElement {
 fn paint_line(
     line: &Line,
     origin: gpui::Point<Pixels>,
-    height: Pixels,
+    frame: &Frame,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let height = line.row_height(height);
-    let words = (point(origin.x + line.indent, origin.y), &line.words);
-    let marker = line.marker.as_ref().map(|marker| (origin, marker));
-    for (origin, part) in marker.into_iter().chain([words]) {
-        if let Err(error) = part.paint(origin, height, TextAlign::Left, None, window, cx) {
-            log::error!("couldn't draw a line: {error}");
-        }
+    let height = line.row_height;
+    // The font decides where letters stand in a row, not what is typed there,
+    // so no character can nudge the words beside it up or down.
+    let baseline = height / 2. + frame.rise * line.setting.scale;
+    if let Some(marker) = &line.marker {
+        marker.paint(origin, height, baseline, window, cx);
     }
+    let words = point(origin.x + line.indent, origin.y);
+    line.words.paint(words, height, baseline, window, cx);
 }
 
 impl EditorElement {
@@ -351,10 +372,15 @@ pub struct Shaper {
     pub width: Pixels,
     pub line_height: Pixels,
     pub top_margin: Pixels,
+    /// See Frame.
+    rise: Pixels,
+    /// Inline code next to the words around it.
+    code_scale: f32,
 }
 
 impl Shaper {
-    pub fn new(editor: &Editor, available: Pixels, window: &Window, cx: &App) -> Self {
+    pub fn new(editor: &Editor, view: Size<Pixels>, window: &Window, cx: &App) -> Self {
+        let available = view.width;
         let mut typography = Typography::get(cx);
         let theme = Theme::get(cx);
         let (width, line_height, top_margin) = match editor.mode {
@@ -367,11 +393,13 @@ impl Shaper {
                     .fold(px(0.), |a, b| a + b);
                 let character = sample / SAMPLE.len() as f32;
                 let longest = character * typography.line_length;
-                let margin = (available / 12.).clamp(NARROW_MARGIN, SIDE_MARGIN);
+                let margin = (available / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end);
                 (
                     (available - margin * 2.).min(longest).max(character * 8.),
                     typography.line_height,
-                    TOP_MARGIN,
+                    (view.height / 10.)
+                        .clamp(TOP_MARGIN.start, TOP_MARGIN.end)
+                        .round(),
                 )
             }
             Mode::Field => {
@@ -381,6 +409,12 @@ impl Shaper {
                 (available, window.line_height(), px(0.))
             }
         };
+        let text = window.text_system();
+        let font = text.resolve_font(&typography.text);
+        let code = text.resolve_font(&typography.code);
+        let size = typography.size;
+        let rise = (text.ascent(font, size) - text.descent(font, size).abs()) / 2.;
+        let code_scale = code_scale(text.x_height(font, size), text.x_height(code, size));
         Self {
             typography,
             theme,
@@ -388,6 +422,8 @@ impl Shaper {
             width,
             line_height,
             top_margin,
+            rise,
+            code_scale,
         }
     }
 
@@ -417,28 +453,48 @@ impl Shaper {
         marker: usize,
         window: &Window,
     ) -> Line {
-        let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
-            window
-                .text_system()
-                .shape_text(text, self.typography.size * setting.scale, runs, wrap, None)
-                .ok()
-                .and_then(|mut lines| lines.drain(..).next())
-                .unwrap_or_default()
+        let words = self.typography.size * setting.scale;
+        let sizes = Sizes {
+            words,
+            code: if setting.block {
+                words
+            } else {
+                words * self.code_scale
+            },
+            code_family: self.typography.code.family.clone(),
         };
+        let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
+            Part::shape(text, runs, &sizes, wrap, window)
+        };
+        // Larger text gets the same space between its rows, not more of it.
+        let row_height = if setting.block {
+            self.line_height * setting.scale
+        } else {
+            self.line_height + words - self.typography.size
+        };
+        let row_height = row_height.round();
         let wrap = (self.mode == Mode::Note).then_some(self.width);
         if marker > 0 {
             let (before, after) = split(runs, marker);
             let shaped = part(text[..marker].to_owned().into(), &before, None);
-            let indent = shaped.unwrapped_layout.width;
+            let indent = shaped.layout.width;
             // Deep in a narrow window, words need the room more.
             if indent <= self.width / 2. {
                 let words = text[marker..].to_owned().into();
                 let words = part(words, &after, Some(self.width - indent));
-                return Line::new(number, start, text, setting, Some(shaped), words);
+                return Line::new(
+                    number,
+                    start,
+                    text,
+                    setting,
+                    row_height,
+                    Some(shaped),
+                    words,
+                );
             }
         }
         let words = part(text.clone(), runs, wrap);
-        Line::new(number, start, text, setting, None, words)
+        Line::new(number, start, text, setting, row_height, None, words)
     }
 
     fn placeholder(&self, text: &SharedString, _: &App, window: &Window) -> Option<Line> {
@@ -511,6 +567,16 @@ impl Shaper {
     }
 }
 
+/// The size that makes code's small letters as tall as those of the words
+/// around it. Never larger than they are: a font drawn small is meant to be.
+fn code_scale(text: Pixels, code: Pixels) -> f32 {
+    if text > px(0.) && code > px(0.) {
+        (text / code).clamp(0.75, 1.)
+    } else {
+        1.
+    }
+}
+
 fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
     use markdown::Style as S;
     let mut setting = Setting {
@@ -520,11 +586,11 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
     for style in styles {
         if style.has(S::BLOCK) {
             return Setting {
-                scale: CODE_SCALE,
+                scale: BLOCK_SCALE,
                 block: true,
             };
         }
-        for (level, scale) in [(S::LEVEL_1, 1.5), (S::LEVEL_2, 1.25), (S::LEVEL_3, 1.1)] {
+        for (level, scale) in HEADINGS {
             if style.has(level) {
                 setting.scale = scale;
             }
@@ -620,7 +686,8 @@ fn underline(
 
 /// A caret as tall as the letters, not as tall as the line spacing.
 fn trim_caret(caret: Bounds<Pixels>, shaper: &Shaper) -> Bounds<Pixels> {
-    let height = caret.size.height * (shaper.typography.size * 1.25 / shaper.line_height).min(1.);
+    let height =
+        caret.size.height * (shaper.typography.size * CARET_HEIGHT / shaper.line_height).min(1.);
     let mut caret = caret;
     caret.origin.y += (caret.size.height - height) / 2.;
     caret.origin.x -= px(1.);
@@ -638,7 +705,7 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
         if range.start > line.end() || range.end < line.start {
             continue;
         }
-        let height = line.row_height(frame.line_height);
+        let height = line.row_height;
         for row in 0..line.rows.len() {
             let Some(span) = line.span_in_row(&range, row) else {
                 continue;
@@ -674,7 +741,7 @@ fn scrollbar(
     }
     let total = editor.buffer.line_count() as f32;
     let first = frame.lines.first()?;
-    let into = ((frame.bounds.top() - first.0) / first.1.height(frame.line_height)).clamp(0., 1.);
+    let into = ((frame.bounds.top() - first.0) / first.1.height()).clamp(0., 1.);
     let shown = frame.lines.len() as f32;
     if editor.scroll.line == 0 && shown >= total && editor.scroll.offset <= -margin {
         return None;
@@ -701,7 +768,7 @@ pub fn describe(
     let mut anchor = None;
     let mut focus = None;
     for (place, (top, line)) in frame.lines.iter().enumerate() {
-        let height = line.row_height(frame.line_height);
+        let height = line.row_height;
         for (ix, row) in line.rows.iter().enumerate() {
             let last = ix + 1 == line.rows.len();
             let id = builder.synthetic_node_id((line.number, ix));

@@ -56,16 +56,22 @@ pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
 }
 
 /// Types a keystroke every 25 ms into the open note, then prints how long
-/// each took to reach the screen, and quits.
+/// each took to reach the screen, and quits. With `NOTANIB_BENCH_PAGES` set it
+/// turns pages instead, so that every frame draws lines not seen before.
 pub async fn type_into(window: AnyWindowHandle, keys: usize, cx: &mut AsyncApp) {
     cx.background_executor().timer(Duration::from_secs(1)).await;
     if keys == 0 {
         return;
     }
     let echo = std::env::var_os("NOTANIB_BENCH_ECHO").is_some();
+    let pages = std::env::var_os("NOTANIB_BENCH_PAGES").is_some();
     let mut handled = Vec::with_capacity(keys);
     for index in 0..keys {
-        let key = ["n", "o", "t", "a", "space"][index % 5];
+        let key = if pages {
+            "pagedown"
+        } else {
+            ["n", "o", "t", "a", "space"][index % 5]
+        };
         let key = Keystroke::parse(key).expect("a plain key");
         let started = Instant::now();
         let sent = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
