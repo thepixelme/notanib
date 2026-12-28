@@ -29,6 +29,8 @@ In parts. 3.1, typography and the writing surface, is [done](PLAN.md#done-phase-
 
 ## Phase 4: everyday notebook
 
+[Done](PLAN.md#done-phase-4-the-everyday-notebook) on macOS, 2026-12-28.
+
 Find in a note, search across notes, quick open, the system trash, remembering caret and scroll, restoring the window as it was, managing notes and moving between them by keyboard.
 
 - Search answers in under 50 ms over 10,000 notes. "dep" finds "đẹp".

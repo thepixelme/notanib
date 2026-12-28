@@ -176,11 +176,25 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 | Names | The writing typeface at 14, on the same left edge as the folder's name at 17 | The same |
 | Row | 32 high, one line, cut with "…" | The same |
 | Open note | A band across the whole list with a 3 px stroke of the accent at its left edge, and ink in place of soft ink | The same |
-| Order | Newest change first. Moves as soon as a note saves | Newest first, but the note you are writing holds its place until you leave it |
+| Order | Newest change first, but the note you are writing holds its place until you leave it | The same |
 | Making a note | The word "New" in the accent colour | The same until Phase 6 |
-| Keyboard | ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page | The same |
+| Keyboard | ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page. Home, End and Page Up and Down work too | The same |
+| A folder or tag | Its name in place of the folder's. A click on the name, or ⇧⌘O, chooses another. Without folders or tags the name does nothing | The same |
 
 Names, the open note and the folder were redrawn in Phase 3.3. The list was a system sidebar with a rounded pill, which is what made the app look like Apple's Notes.
+
+## Finding
+
+Settled in Phase 4. All of it is **now**.
+
+- One panel, near the top and in the middle, for notes, folders and tags. It is there only while it is used. A click outside or Esc closes it and changes nothing.
+- Before a word is typed it lists the notes used last, the one before this first, so ⌘P and Return go back and forth.
+- Each note found shows its name, its folder, its age in plain words ("3 years ago") and the line it was found in, with the words in bold.
+- Old results stay until the new ones are there, so nothing flickers. Return pressed too early waits for them.
+- Opening a note goes to the words and selects them.
+- Find in a note is a strip above the text, in the same place as a notice.
+
+![Finding a note](images/search.png)
 
 ## Empty screens
 

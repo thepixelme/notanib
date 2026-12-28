@@ -1,0 +1,634 @@
+//! Finding notes and words, and moving notes about: the parts of the window
+//! that stay out of sight until they are asked for.
+
+use super::*;
+use crate::config::Shown;
+use crate::finder::{Finder, FinderEvent, Kind};
+use notanib_core::fold::Query;
+use notanib_core::library::Hit;
+use notanib_core::trash;
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+/// Reading every note waits this long, so that it isn't in the way of starting.
+const READ_AFTER: Duration = Duration::from_millis(400);
+/// How long the offer to put a note back stays on screen.
+const OFFER_FOR: Duration = Duration::from_secs(12);
+/// How many notes are listed before a word is typed.
+const RECENT: usize = 50;
+
+/// The bar for finding words in the open note.
+pub(super) struct FindBar {
+    pub field: Entity<Editor>,
+    _edits: Subscription,
+}
+
+pub(super) struct OpenFinder {
+    pub finder: Entity<Finder>,
+    /// The keyboard was in the list, and goes back there.
+    from_list: bool,
+    _events: Subscription,
+}
+
+/// A note in the trash, and where it was.
+pub(super) struct Trashed {
+    now: PathBuf,
+    was: PathBuf,
+}
+
+impl Workspace {
+    // Everything the notes say.
+
+    /// Reads the notes that changed. Soon rather than now when nothing waits.
+    pub(super) fn read_notes(&mut self, cx: &mut Context<Self>) {
+        // The list needs them now if it is to show a tag.
+        let waited_for = self.finder.is_some() || matches!(self.state.shown, Shown::Tag(_));
+        let wait = if !waited_for && !self.library_read {
+            READ_AFTER
+        } else {
+            Duration::ZERO
+        };
+        let notes = self.notes.clone();
+        let library = self.library.clone();
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let read = cx.background_spawn(async move { library.refreshed(&notes) });
+            let library = read.await;
+            this.update(cx, |this, cx| {
+                this.library = library.clone();
+                this.library_read = true;
+                this.relist();
+                if this.listed.is_empty() && this.state.shown != Shown::All {
+                    // The last note left that folder, or lost that tag.
+                    this.show_only(Shown::All, cx);
+                }
+                if let Some(open) = &this.finder {
+                    let set = |finder: &mut Finder, cx: &mut Context<Finder>| {
+                        finder.set_library(library, cx);
+                    };
+                    open.finder.update(cx, set);
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The newest first, but the note being written in stays where it is.
+    pub(super) fn sort(&mut self) {
+        let open = self.note.as_ref().map(|note| &note.path);
+        let entry = self.notes.iter_mut().find(|it| Some(&it.path) == open);
+        let Some(entry) = entry else {
+            return store::sort(&mut self.notes);
+        };
+        let now = entry.modified;
+        let (path, date) = match self.held.take() {
+            Some(held) if held.0 == entry.path => held,
+            _ => (entry.path.clone(), now),
+        };
+        entry.modified = date;
+        store::sort(&mut self.notes);
+        if let Some(entry) = self.notes.iter_mut().find(|it| it.path == path) {
+            entry.modified = now;
+        }
+        self.held = Some((path, date));
+    }
+
+    /// Works out which notes the list shows.
+    pub(super) fn relist(&mut self) {
+        let all = 0..self.notes.len();
+        self.listed = match &self.state.shown {
+            Shown::All => all.collect(),
+            Shown::Folder(folder) => all
+                .filter(|ix| is_inside(&self.notes[*ix].folder, folder))
+                .collect(),
+            Shown::Tag(tag) => {
+                let tagged: std::collections::HashSet<_> =
+                    self.library.tagged(tag).into_iter().collect();
+                all.filter(|ix| tagged.contains(&self.notes[*ix].path))
+                    .collect()
+            }
+        };
+        self.organised =
+            self.library.has_tags() || self.notes.iter().any(|entry| !entry.folder.is_empty());
+    }
+
+    /// Where a note is in the list.
+    pub(super) fn place_in_list(&self, path: &Path) -> Option<usize> {
+        self.listed
+            .iter()
+            .position(|ix| self.notes[*ix].path == path)
+    }
+
+    pub(super) fn show_only(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        self.state.shown = shown;
+        self.relist();
+        let open = self.current().and_then(|path| self.place_in_list(path));
+        self.list
+            .scroll_to_item(open.unwrap_or(0), ScrollStrategy::Nearest);
+        self.remember();
+        cx.notify();
+    }
+
+    /// Every folder with a note in it or under it.
+    fn folders(&self) -> Vec<String> {
+        let mut folders = BTreeSet::new();
+        for entry in &self.notes {
+            let mut folder = entry.folder.as_str();
+            while !folder.is_empty() && folders.insert(folder.to_owned()) {
+                folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
+            }
+        }
+        folders.into_iter().collect()
+    }
+
+    // The finder.
+
+    pub(super) fn find_note(&mut self, _: &FindNote, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder.is_none() {
+            return;
+        }
+        let open = self.note.as_ref().map(|note| note.path.as_path());
+        let hit = |entry: &NoteEntry| Hit {
+            path: entry.path.clone(),
+            title: entry.title.clone(),
+            folder: entry.folder.clone(),
+            modified: entry.modified,
+            in_title: Vec::new(),
+            snippet: None,
+        };
+        // The one before this first, so that the shortcut and Return go back
+        // and forth between two notes.
+        let by_path: HashMap<&Path, &NoteEntry> = self
+            .notes
+            .iter()
+            .map(|entry| (entry.path.as_path(), entry))
+            .collect();
+        let before = self.state.places.iter().map(|place| place.note.as_path());
+        let before: Vec<&NoteEntry> = before
+            .filter(|path| Some(*path) != open)
+            .filter_map(|path| by_path.get(path).copied())
+            .take(RECENT)
+            .collect();
+        let known: std::collections::HashSet<&Path> =
+            before.iter().map(|entry| entry.path.as_path()).collect();
+        let rest = self.notes.iter().filter(|entry| {
+            !known.contains(entry.path.as_path()) && Some(entry.path.as_path()) != open
+        });
+        let recent = before.iter().copied().chain(rest).take(RECENT).map(hit);
+        let recent = recent.collect();
+        self.open_finder(Kind::Notes(recent), window, cx);
+    }
+
+    pub(super) fn show_place(
+        &mut self,
+        _: &ShowFolderOrTag,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.folder.is_none() {
+            return;
+        }
+        let mut all = vec![(Shown::All, self.notes.len())];
+        all.extend(self.folders().into_iter().map(|folder| {
+            let inside = |entry: &&NoteEntry| is_inside(&entry.folder, &folder);
+            let count = self.notes.iter().filter(inside).count();
+            (Shown::Folder(folder), count)
+        }));
+        let tags = self.library.tags().into_iter();
+        all.extend(tags.map(|(tag, count)| (Shown::Tag(tag), count)));
+        self.open_finder(Kind::Shown(all), window, cx);
+    }
+
+    pub(super) fn move_note(&mut self, _: &MoveNote, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = &self.note else { return };
+        let title = store::title(&note.path);
+        let here = self
+            .notes
+            .iter()
+            .find(|entry| entry.path == note.path)
+            .map(|entry| entry.folder.clone());
+        let mut folders = self.folders();
+        folders.insert(0, String::new());
+        folders.retain(|folder| Some(folder) != here.as_ref());
+        self.open_finder(Kind::Move { title, folders }, window, cx);
+    }
+
+    fn open_finder(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.finder {
+            let again = open.finder.read(cx).kind().is_like(&kind);
+            if again {
+                return self.close_finder(window, cx);
+            }
+        }
+        // A name being changed is settled first, as a click elsewhere would.
+        self.finish_renaming(window, cx);
+        let from_list = match &self.finder {
+            Some(open) => open.from_list,
+            None => self.list_focus.is_focused(window),
+        };
+        let ahead = self
+            .note
+            .as_ref()
+            .filter(|note| note.dirty(cx))
+            .map(|note| {
+                let text = note.editor.read(cx).text().to_string();
+                (note.path.clone(), text)
+            });
+        let library = self.library_read.then(|| self.library.clone());
+        let finder = cx.new(|cx| Finder::new(kind, library, ahead, window, cx));
+        window.focus(&finder.focus_handle(cx), cx);
+        let events = cx.subscribe_in(&finder, window, Self::finder_said);
+        self.finder = Some(OpenFinder {
+            finder,
+            from_list,
+            _events: events,
+        });
+        self.read_notes(cx);
+        cx.notify();
+    }
+
+    /// For measuring: whether the finder is still looking, and what is selected.
+    #[cfg(feature = "profiler")]
+    pub fn is_looking(&self, cx: &App) -> bool {
+        let open = self.finder.as_ref();
+        open.is_some_and(|open| open.finder.read(cx).is_waiting(cx))
+    }
+
+    #[cfg(feature = "profiler")]
+    pub fn selected(&self, cx: &App) -> Option<(PathBuf, String)> {
+        let note = self.note.as_ref()?;
+        let editor = note.editor.read(cx);
+        let range = editor.place().0.range();
+        Some((
+            note.path.clone(),
+            editor.text().to_string().get(range)?.to_owned(),
+        ))
+    }
+
+    fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = self.finder.take() {
+            if open.from_list && self.list_shown() {
+                window.focus(&self.list_focus.clone(), cx);
+            } else {
+                self.focus_note(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn finder_said(
+        &mut self,
+        _: &Entity<Finder>,
+        event: &FinderEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_finder(window, cx);
+        match event {
+            FinderEvent::Note(path, found) => {
+                if self.place_in_list(path).is_none() {
+                    self.show_only(Shown::All, cx);
+                }
+                if let Some(ix) = self.place_in_list(path) {
+                    self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
+                }
+                self.open_note(path, window, cx);
+                if let Some((words, place)) = found {
+                    self.words = words.clone();
+                    match &mut self.opening {
+                        Some(opening) => opening.found = Some(place.clone()),
+                        None => self.go_to_place(place, cx),
+                    }
+                }
+            }
+            FinderEvent::Shown(shown) => {
+                self.show_only(shown.clone(), cx);
+                self.go_to_list(&GoToList, window, cx);
+            }
+            FinderEvent::Move(folder) => self.move_to(folder.clone(), window, cx),
+            FinderEvent::Closed => {}
+        }
+    }
+
+    pub(super) fn go_to_place(&mut self, place: &Range<usize>, cx: &mut Context<Self>) {
+        if let Some(note) = &self.note {
+            note.editor.update(cx, |editor, cx| {
+                editor.go_to_place(place);
+                cx.notify();
+            });
+        }
+    }
+
+    // Finding in the open note.
+
+    pub(super) fn find_in_note(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_find_bar(true, window, cx);
+        if let Some(bar) = &self.find_bar {
+            let field = bar.field.clone();
+            field.update(cx, |field, cx| field.select_everything(window, cx));
+            window.focus(&field.focus_handle(cx), cx);
+        }
+    }
+
+    /// Shows the bar with the words last looked for. With `go`, selects the
+    /// first of them from the caret on.
+    fn show_find_bar(&mut self, go: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = &self.note else { return };
+        if self.find_bar.is_some() {
+            return;
+        }
+        let from = note.editor.read(cx).place().0.range().start;
+        let query = Query::new(&self.words);
+        note.editor
+            .update(cx, |editor, cx| editor.find(query, go.then_some(from), cx));
+        let words = self.words.clone();
+        let field = cx.new(|cx| {
+            let mut field = Editor::field(&words, window, cx);
+            field.set_placeholder("Find in this note");
+            field.set_label("Find in this note");
+            field
+        });
+        let edits = cx.subscribe(&field, |this, field, event, cx| {
+            if matches!(event, EditorEvent::Edited) {
+                this.words = field.read(cx).text().to_string();
+                let query = Query::new(&this.words);
+                if let Some(note) = &this.note {
+                    note.editor.update(cx, |editor, cx| {
+                        let from = editor.place().0.range().start;
+                        editor.find(query, Some(from), cx);
+                    });
+                }
+            }
+        });
+        self.find_bar = Some(FindBar {
+            field,
+            _edits: edits,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn find_again(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.words.trim().is_empty() {
+            return self.find_in_note(&Find, window, cx);
+        }
+        self.show_find_bar(false, window, cx);
+        if let Some(note) = &self.note {
+            note.editor.update(cx, |editor, cx| {
+                editor.go_to_found(forward, window, cx);
+            });
+        }
+    }
+
+    pub(super) fn find_selection(
+        &mut self,
+        _: &FindSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let words = self
+            .note
+            .as_ref()
+            .and_then(|note| note.editor.read(cx).selected_words());
+        if let Some(words) = words {
+            self.words = words;
+            self.find_bar = None;
+            self.show_find_bar(false, window, cx);
+        }
+    }
+
+    pub(super) fn close_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bar) = self.find_bar.take() else {
+            return;
+        };
+        if let Some(note) = &self.note {
+            note.editor.update(cx, |editor, cx| editor.stop_finding(cx));
+        }
+        if bar.field.focus_handle(cx).is_focused(window) {
+            self.focus_note(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// One line above the note, in the same place as a notice.
+    pub(super) fn find_bar(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let bar = self.find_bar.as_ref()?;
+        let found = self.note.as_ref()?.editor.read(cx).found();
+        let says: SharedString = match found {
+            _ if self.words.trim().is_empty() => "".into(),
+            Some((_, 0)) => "Not found".into(),
+            Some((0, 1)) => "1 place".into(),
+            Some((0, all)) => format!("{all} places").into(),
+            Some((at, all)) => format!("{at} of {all}").into(),
+            None => "".into(),
+        };
+        Some(
+            div()
+                .id("find-bar")
+                .key_context("FindBar")
+                .role(Role::Group)
+                .aria_label("Find in this note")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .h(px(TITLEBAR_HEIGHT))
+                .pl(px(self.notice_margin()))
+                .pr(px(14.))
+                .bg(theme.notice)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(20.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .child(bar.field.clone()),
+                )
+                .child(
+                    div()
+                        .id("found-count")
+                        .role(Role::Status)
+                        .aria_label(says.clone())
+                        .flex_none()
+                        .px(px(8.))
+                        .text_color(theme.soft)
+                        .child(says),
+                )
+                .child(button("find-previous", "Previous", theme).on_click(
+                    cx.listener(|this, _, window, cx| this.find_again(false, window, cx)),
+                ))
+                .child(
+                    button("find-next", "Next", theme).on_click(
+                        cx.listener(|this, _, window, cx| this.find_again(true, window, cx)),
+                    ),
+                )
+                .child(
+                    button("find-done", "Done", theme).on_click(
+                        cx.listener(|this, _, window, cx| this.close_find_bar(window, cx)),
+                    ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    // Moving and throwing away.
+
+    fn move_to(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(note), Some(root)) = (&self.note, self.folder.clone()) else {
+            return;
+        };
+        let path = note.path.clone();
+        let place = Change::Folder { root, folder };
+        self.change_place(path, place, window, cx);
+    }
+
+    /// Puts the open note in the system's trash, once its words are in its file.
+    pub(super) fn trash_note(
+        &mut self,
+        _: &TrashNote,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Not while looking for another one, and not one that is on its way.
+        if self.finder.is_some() || self.opening.is_some() || self.renaming.is_some() {
+            return;
+        }
+        let Some(note) = &self.note else { return };
+        let file = note.file.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if !Self::put_away(&this, cx).await {
+                return;
+            }
+            let ready = this.update(cx, |this, cx| {
+                let Some(note) = this.open_file(&file) else {
+                    return false;
+                };
+                // Words that are only in the recovery folder would be left behind,
+                // or thrown away without a choice.
+                if note.dirty(cx) || note.trouble.is_some() {
+                    note.aside = Some("It wasn't moved to the trash.".to_owned());
+                    cx.notify();
+                    return false;
+                }
+                true
+            });
+            if !ready.unwrap_or(false) {
+                return;
+            }
+            let thrown = cx.background_spawn({
+                let file = file.clone();
+                // Held to the end, so a save can't come between.
+                async move {
+                    let file = lock(&file);
+                    trash::throw_away(file.path()).map(|now| (now, file.path().to_owned()))
+                }
+            });
+            let thrown = thrown.await;
+            this.update_in(cx, |this, window, cx| match thrown {
+                Ok((now, was)) => this.thrown_away(&file, now, was, window, cx),
+                Err(error) => {
+                    this.say(format!("Couldn't move it to the trash: {error}"));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn thrown_away(
+        &mut self,
+        file: &Arc<Mutex<NoteFile>>,
+        now: Option<PathBuf>,
+        was: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = self.place_in_list(&was).unwrap_or(0);
+        self.notes.retain(|entry| entry.path != was);
+        self.relist();
+        let title = store::title(&was);
+        self.message = Some((
+            About::Trash,
+            format!("\u{201c}{title}\u{201d} is in the trash.").into(),
+        ));
+        self.trashed = now.map(|now| Trashed { now, was });
+        self.offer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(OFFER_FOR).await;
+            this.update(cx, |this, cx| {
+                this.over(About::Trash);
+                cx.notify();
+            })
+            .ok();
+        }));
+        if self.open_file(file).is_some_and(|note| note.dirty(cx)) {
+            // Written in the moment it took. Those words have no file now, and
+            // the note says so and stays.
+            self.look_at_note(cx);
+        } else if self.open_file(file).is_some() {
+            let on_page = self
+                .note
+                .as_ref()
+                .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
+            self.let_go(cx);
+            self.path_changed(window);
+            let next = next.min(self.listed.len().saturating_sub(1));
+            match self.listed.get(next).map(|ix| self.notes[*ix].path.clone()) {
+                Some(path) => self.go_to(&path, on_page, window, cx),
+                None => window.focus(&self.focus, cx),
+            }
+        }
+        self.scan(cx);
+        cx.notify();
+    }
+
+    pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Trashed { now, was }) = self.trashed.take() else {
+            return;
+        };
+        let work = cx.background_spawn(async move {
+            let result = store::put_back(&now, &was);
+            (result, now, was)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (result, now, was) = work.await;
+            this.update_in(cx, |this, window, cx| {
+                this.over(About::Trash);
+                match result {
+                    Ok(()) => {
+                        this.open_note(&was, window, cx);
+                        this.scan(cx);
+                    }
+                    Err(error) => {
+                        this.say(format!(
+                            "Couldn't put it back: {error}. It is still in the trash"
+                        ));
+                        this.trashed = Some(Trashed { now, was });
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn can_put_back(&self) -> bool {
+        self.trashed.is_some()
+    }
+}
+
+/// Whether a folder is another one or somewhere in it.
+fn is_inside(folder: &str, outer: &str) -> bool {
+    folder
+        .strip_prefix(outer)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}

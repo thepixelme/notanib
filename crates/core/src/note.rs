@@ -5,7 +5,6 @@ use crate::store::{self, Contents, LoadError, SaveError, Stamp};
 use crop::Rope;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 #[derive(Debug)]
 pub struct NoteFile {
@@ -86,9 +85,9 @@ impl NoteFile {
         Ok(())
     }
 
-    /// When this app last wrote the file, if it did.
-    pub fn written(&self) -> Option<SystemTime> {
-        self.written.map(|stamp| stamp.modified)
+    /// The file as this app last wrote it, if it did.
+    pub fn written(&self) -> Option<Stamp> {
+        self.written
     }
 
     /// Whether the file is still the one this app wrote, going by its date, size
@@ -144,6 +143,12 @@ impl NoteFile {
 
     pub fn rename(&mut self, title: &str) -> io::Result<()> {
         self.path = store::rename(&self.path, title)?;
+        Ok(())
+    }
+
+    /// Moves the file to a folder inside `root`.
+    pub fn move_to(&mut self, root: &Path, folder: &str) -> io::Result<()> {
+        self.path = store::move_to(&self.path, root, folder)?;
         Ok(())
     }
 }

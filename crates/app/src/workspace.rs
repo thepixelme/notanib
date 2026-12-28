@@ -1,7 +1,7 @@
 //! The window: a list of notes, the note being written, and the rules for
 //! keeping what is on screen and what is on disk the same.
 
-use crate::config::{Paths, Settings, State, Typography};
+use crate::config::{Paths, Place, Settings, Shown, State, Typography};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::keys;
 use crate::theme::Theme;
@@ -14,13 +14,18 @@ use gpui::{
     Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px,
     uniform_list,
 };
+use notanib_core::fold::Query;
+use notanib_core::library::Library;
 use notanib_core::note::{Disk, NoteFile};
-use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError};
+use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
 use notanib_core::{Rope, Selection, recovery, watch};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
+
+mod organise;
 
 actions!(
     notanib,
@@ -47,6 +52,20 @@ actions!(
         ShowThemes,
         ConfirmName,
         CancelName,
+        FindNote,
+        Find,
+        FindNext,
+        FindPrevious,
+        FindSelection,
+        CloseFind,
+        ShowFolderOrTag,
+        MoveNote,
+        TrashNote,
+        PutBack,
+        FirstNote,
+        LastNote,
+        NextNotes,
+        PreviousNotes,
     ]
 );
 
@@ -109,8 +128,8 @@ struct Outcome {
     trouble: Option<Trouble>,
     /// Why it isn't in the recovery folder either: it is only in memory.
     unkept: Option<String>,
-    /// The date the file has now.
-    written: Option<SystemTime>,
+    /// The file as it is now.
+    written: Option<Stamp>,
 }
 
 /// A note read from disk, with any unsaved text kept from earlier.
@@ -124,6 +143,8 @@ struct Opening {
     path: PathBuf,
     /// The keyboard goes to the page with it.
     to_page: bool,
+    /// What to select in it.
+    found: Option<Range<usize>>,
     _task: Task<()>,
 }
 
@@ -132,6 +153,7 @@ enum About {
     Folder,
     Settings,
     Theme,
+    Trash,
     Other,
 }
 
@@ -180,6 +202,16 @@ struct Renaming {
     _blur: Subscription,
 }
 
+/// Where a note's file goes.
+enum Change {
+    Title(String),
+    /// A folder inside the opened one.
+    Folder {
+        root: PathBuf,
+        folder: String,
+    },
+}
+
 pub struct Workspace {
     paths: Paths,
     settings: Settings,
@@ -187,6 +219,21 @@ pub struct Workspace {
     state: State,
     folder: Option<PathBuf>,
     notes: Vec<NoteEntry>,
+    /// Which of them the list shows, in its order.
+    listed: Vec<usize>,
+    /// The open note and the date it had when it was opened. It keeps its
+    /// place in the list until it is left.
+    held: Option<(PathBuf, SystemTime)>,
+    /// There are folders or tags, so the list's name leads to them.
+    organised: bool,
+    library: Library,
+    library_read: bool,
+    finder: Option<organise::OpenFinder>,
+    find_bar: Option<organise::FindBar>,
+    /// What was last looked for, in any note.
+    words: String,
+    trashed: Option<organise::Trashed>,
+    offer: Option<Task<()>>,
     note: Option<OpenNote>,
     opening: Option<Opening>,
     renaming: Option<Renaming>,
@@ -194,8 +241,6 @@ pub struct Workspace {
     narrow: bool,
     /// The writer asked for the list anyway.
     list_over: bool,
-    /// Where the writer was in notes opened earlier.
-    places: HashMap<PathBuf, (Selection, Scroll)>,
     /// Something to say that isn't about saving the open note.
     message: Option<(About, SharedString)>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
@@ -210,6 +255,7 @@ pub struct Workspace {
     in_notice: Option<SharedString>,
     watching: Option<Task<()>>,
     scanning: Option<Task<()>>,
+    reading: Option<Task<()>>,
     #[cfg(test)]
     scans: usize,
     _subscriptions: Vec<Subscription>,
@@ -242,6 +288,8 @@ impl Workspace {
                     this.look_at_disk(cx);
                 } else {
                     this.save(cx);
+                    this.keep_place(cx);
+                    this.remember();
                 }
             }),
             cx.on_app_quit(|this, cx| {
@@ -260,12 +308,21 @@ impl Workspace {
             themes,
             folder: None,
             notes: Vec::new(),
+            listed: Vec::new(),
+            held: None,
+            organised: false,
+            library: Library::default(),
+            library_read: false,
+            finder: None,
+            find_bar: None,
+            words: String::new(),
+            trashed: None,
+            offer: None,
             note: None,
             opening: None,
             renaming: None,
             narrow: false,
             list_over: false,
-            places: HashMap::new(),
             message,
             kept: Vec::new(),
             list: UniformListScrollHandle::new(),
@@ -276,6 +333,7 @@ impl Workspace {
             in_notice: None,
             watching: None,
             scanning: None,
+            reading: None,
             #[cfg(test)]
             scans: 0,
             state,
@@ -376,7 +434,15 @@ impl Workspace {
                         if notes == this.notes && !over {
                             return;
                         }
+                        let first = this.notes.is_empty();
                         this.notes = notes;
+                        this.sort();
+                        this.relist();
+                        let open = this.current().and_then(|path| this.place_in_list(path));
+                        if let Some(open) = open.filter(|_| first) {
+                            this.list.scroll_to_item(open, ScrollStrategy::Center);
+                        }
+                        this.read_notes(cx);
                     }
                     Err(error) => {
                         let text = format!("Can't read the folder: {error}");
@@ -410,6 +476,10 @@ impl Workspace {
                 this.opening = None;
                 this.let_go(cx);
                 this.notes.clear();
+                this.library = Library::default();
+                this.library_read = false;
+                this.state.shown = Shown::All;
+                this.relist();
                 this.show_folder(folder, window, cx);
                 window.focus(&this.focus, cx);
                 cx.notify();
@@ -541,6 +611,7 @@ impl Workspace {
         self.opening = Some(Opening {
             path: path.to_owned(),
             to_page,
+            found: None,
             _task: task,
         });
         cx.notify();
@@ -578,6 +649,7 @@ impl Workspace {
                 self.opening = Some(Opening {
                     path,
                     to_page: true,
+                    found: None,
                     _task: task,
                 });
             }
@@ -585,7 +657,9 @@ impl Workspace {
     }
 
     fn show(&mut self, path: &Path, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
-        let to_page = self.opening.take().is_none_or(|opening| opening.to_page);
+        let opening = self.opening.take();
+        let found = opening.as_ref().and_then(|opening| opening.found.clone());
+        let to_page = opening.is_none_or(|opening| opening.to_page);
         let Loaded { file, recovered } = loaded;
         let mut trouble = None;
         let file = match file {
@@ -606,13 +680,15 @@ impl Workspace {
                 .note
                 .as_ref()
                 .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
+        // The finder keeps the keyboard, and gives it to the page when it closes.
+        let to_page = to_page && self.finder.is_none();
         self.let_go(cx);
         self.over(About::Other);
         let editor = cx.new(|cx| {
             let mut editor = Editor::note(file.text().clone(), window, cx);
             editor.set_placeholder("Start writing");
-            if let Some(place) = self.places.get(path) {
-                editor.restore_place(*place);
+            if let Some(place) = self.state.place(path) {
+                editor.restore_place(as_kept(place));
             }
             editor
         });
@@ -627,7 +703,15 @@ impl Workspace {
         }
         let edits = cx.subscribe(&editor, |this, _, event, cx| match event {
             EditorEvent::Edited => this.schedule_save(cx),
+            EditorEvent::Found => cx.notify(),
         });
+        if let Some(place) = &found {
+            editor.update(cx, |editor, _| editor.go_to_place(place));
+        }
+        if self.find_bar.is_some() {
+            let query = Query::new(&self.words);
+            editor.update(cx, |editor, cx| editor.find(query, None, cx));
+        }
         if to_page {
             window.focus(&editor.focus_handle(cx), cx);
         }
@@ -645,6 +729,12 @@ impl Workspace {
             tries: 0,
             _edits: edits,
         });
+        // The note before it goes to where its date puts it.
+        self.sort();
+        self.relist();
+        if let Some(ix) = self.place_in_list(path) {
+            self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
         self.path_changed(window);
         cx.notify();
     }
@@ -663,12 +753,17 @@ impl Workspace {
     /// Takes the note off the screen, once its words are safe.
     fn let_go(&mut self, cx: &mut Context<Self>) {
         if let Some(note) = self.note.take() {
-            let place = note.editor.read(cx).place();
+            self.state.keep_place(kept(&note, cx));
             if note.dirty(cx) {
                 // In the recovery folder, and not in the file.
-                self.kept.push(note.path.clone());
+                self.kept.push(note.path);
             }
-            self.places.insert(note.path, place);
+        }
+    }
+
+    fn keep_place(&mut self, cx: &App) {
+        if let Some(note) = &self.note {
+            self.state.keep_place(kept(note, cx));
         }
     }
 
@@ -782,15 +877,17 @@ impl Workspace {
     }
 
     /// Moves the note in the list after a save, which needs no look at the disk.
-    fn redate(&mut self, file: &Arc<Mutex<NoteFile>>, written: Option<SystemTime>) {
+    fn redate(&mut self, file: &Arc<Mutex<NoteFile>>, written: Option<Stamp>) {
         let Some(path) = self.open_file(file).map(|note| note.path.clone()) else {
             return;
         };
         if let Some(written) = written
             && let Some(entry) = self.notes.iter_mut().find(|entry| entry.path == path)
         {
-            entry.modified = written;
-            store::sort(&mut self.notes);
+            entry.modified = written.modified;
+            entry.len = written.len;
+            self.sort();
+            self.relist();
         }
     }
 
@@ -1165,6 +1262,15 @@ impl Workspace {
             self.open_folder(&OpenFolder, window, cx);
             return;
         };
+        // Where the writer is looking, or at the top.
+        let folder = match &self.state.shown {
+            Shown::Folder(inside) => folder.join(inside),
+            _ => folder,
+        };
+        if matches!(self.state.shown, Shown::Tag(_)) {
+            // It has no tag yet, so it wouldn't be in the list.
+            self.show_only(Shown::All, cx);
+        }
         let make = cx.background_spawn(async move { store::create(&folder) });
         cx.spawn_in(window, async move |this, cx| {
             let made = make.await;
@@ -1199,7 +1305,10 @@ impl Workspace {
         let blur = cx.on_blur(&focus, window, |this, window, cx| {
             this.finish_renaming(window, cx);
         });
-        if let Some(ix) = self.notes.iter().position(|entry| entry.path == path) {
+        if self.place_in_list(&path).is_none() {
+            self.show_only(Shown::All, cx);
+        }
+        if let Some(ix) = self.place_in_list(&path) {
             self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
         self.renaming = Some(Renaming {
@@ -1214,12 +1323,26 @@ impl Workspace {
         let Some(Renaming { path, editor, .. }) = self.renaming.take() else {
             return;
         };
-        self.focus_note(window, cx);
+        if self.finder.is_none() {
+            self.focus_note(window, cx);
+        }
         cx.notify();
         let title = editor.read(cx).text().to_string();
         if title.trim() == store::title(&path) {
             return;
         }
+        self.change_place(path, Change::Title(title), window, cx);
+    }
+
+    /// Gives a note another name or folder, and takes along everything that goes
+    /// by its path.
+    fn change_place(
+        &mut self,
+        path: PathBuf,
+        change: Change,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let file = self
             .note
             .as_ref()
@@ -1231,16 +1354,23 @@ impl Workspace {
             async move {
                 // Held to the end, so a save can't come between.
                 let mut file = file.as_deref().map(lock);
-                let renamed = match &mut file {
-                    Some(file) => file.rename(&title).map(|()| file.path().to_owned())?,
-                    None => store::rename(&path, &title)?,
+                let renamed = match (&mut file, &change) {
+                    (Some(file), Change::Title(title)) => {
+                        file.rename(title).map(|()| file.path().to_owned())
+                    }
+                    (Some(file), Change::Folder { root, folder }) => {
+                        file.move_to(root, folder).map(|()| file.path().to_owned())
+                    }
+                    (None, Change::Title(title)) => store::rename(&path, title),
+                    (None, Change::Folder { root, folder }) => store::move_to(&path, root, folder),
                 };
+                let renamed = renamed.map_err(|error| explain(&error, &change))?;
                 if let Some(text) = recovery::read(&recovery, &path)
                     && recovery::write(&recovery, &renamed, &text).is_ok()
                 {
                     recovery::clear(&recovery, &path);
                 }
-                Ok::<_, std::io::Error>(renamed)
+                Ok::<_, String>(renamed)
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -1248,9 +1378,24 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok(renamed) => {
+                        if let Some(held) = this.held.as_mut().filter(|held| held.0 == path) {
+                            held.0.clone_from(&renamed);
+                        }
                         if let Some(entry) = this.notes.iter_mut().find(|e| e.path == path) {
                             entry.path = renamed.clone();
                             entry.title = store::title(&renamed);
+                            let folder = this.folder.as_deref();
+                            if let (Some(root), Some(folder)) = (folder, renamed.parent())
+                                && let Ok(folder) = folder.strip_prefix(root)
+                            {
+                                entry.folder = folder.to_string_lossy().into_owned();
+                            }
+                            this.relist();
+                        }
+                        for place in &mut this.state.places {
+                            if place.note == path {
+                                place.note.clone_from(&renamed);
+                            }
                         }
                         if let Some(file) = &file
                             && let Some(note) = this.open_file(file)
@@ -1260,7 +1405,7 @@ impl Workspace {
                         }
                         this.scan(cx);
                     }
-                    Err(error) => this.say(format!("Couldn't rename: {error}")),
+                    Err(error) => this.say(error),
                 }
                 cx.notify();
             })
@@ -1296,20 +1441,17 @@ impl Workspace {
     }
 
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.notes.is_empty() {
+        let Some(last) = self.listed.len().checked_sub(1) else {
             return;
-        }
-        let current = self
-            .current()
-            .and_then(|path| self.notes.iter().position(|entry| entry.path == path));
+        };
+        let current = self.current().and_then(|path| self.place_in_list(path));
         let next = match current {
-            Some(ix) => ix
-                .saturating_add_signed(by)
-                .min(self.notes.len().saturating_sub(1)),
+            Some(ix) => ix.saturating_add_signed(by).min(last),
+            None if by == isize::MAX => last,
             None => 0,
         };
         self.list.scroll_to_item(next, ScrollStrategy::Nearest);
-        let path = self.notes[next].path.clone();
+        let path = self.notes[self.listed[next]].path.clone();
         let from_list = self.list_focus.is_focused(window);
         self.go_to(&path, !from_list, window, cx);
     }
@@ -1328,6 +1470,9 @@ impl Workspace {
     }
 
     fn go_to_page(&mut self, _: &GoToPage, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.list_focus.is_focused(window) {
+            self.close_find_bar(window, cx);
+        }
         if self.note.is_none() && self.list_focus.is_focused(window) {
             // Return on a list with nothing chosen yet.
             self.step(0, window, cx);
@@ -1520,6 +1665,7 @@ impl Workspace {
 
     /// For the window's own close button.
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.keep_place(cx);
         let bounds = window.window_bounds().get_bounds();
         self.state.window = Some([
             bounds.origin.x.into(),
@@ -1600,6 +1746,43 @@ fn write(
     }
 }
 
+/// Why a note couldn't be renamed or moved, as a sentence.
+fn explain(error: &std::io::Error, change: &Change) -> String {
+    let taken = error.kind() == std::io::ErrorKind::AlreadyExists;
+    match change {
+        Change::Title(_) if taken => "Couldn't rename: there is a note with that name.".into(),
+        Change::Title(_) => format!("Couldn't rename: {error}"),
+        Change::Folder { .. } if taken => {
+            "Couldn't move it: there is a note with the same name there.".into()
+        }
+        Change::Folder { .. } => format!("Couldn't move it: {error}"),
+    }
+}
+
+/// Where the writer is in a note, to be remembered.
+fn kept(note: &OpenNote, cx: &App) -> Place {
+    let (selection, scroll) = note.editor.read(cx).place();
+    Place {
+        note: note.path.clone(),
+        anchor: selection.anchor,
+        head: selection.head,
+        line: scroll.line,
+        offset: scroll.offset.into(),
+    }
+}
+
+fn as_kept(place: &Place) -> (Selection, Scroll) {
+    let selection = Selection {
+        anchor: place.anchor,
+        head: place.head,
+    };
+    let scroll = Scroll {
+        line: place.line,
+        offset: px(place.offset),
+    };
+    (selection, scroll)
+}
+
 fn settings_error(error: &str) -> SharedString {
     format!("The settings file has a mistake, so it isn't in use: {error}").into()
 }
@@ -1642,6 +1825,32 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &PreviousNote, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &NextNote, window, cx| this.step(1, window, cx)))
+            .on_action(cx.listener(|this, _: &FirstNote, window, cx| {
+                this.step(isize::MIN, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &LastNote, window, cx| {
+                this.step(isize::MAX, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextNotes, window, cx| this.step(10, window, cx)))
+            .on_action(cx.listener(|this, _: &PreviousNotes, window, cx| {
+                this.step(-10, window, cx);
+            }))
+            .on_action(cx.listener(Self::find_note))
+            .on_action(cx.listener(Self::find_in_note))
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
+                this.find_again(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find_again(false, window, cx);
+            }))
+            .on_action(cx.listener(Self::find_selection))
+            .on_action(cx.listener(|this, _: &CloseFind, window, cx| {
+                this.close_find_bar(window, cx);
+            }))
+            .on_action(cx.listener(Self::show_place))
+            .on_action(cx.listener(Self::move_note))
+            .on_action(cx.listener(Self::trash_note))
+            .on_action(cx.listener(Self::put_back))
             .on_action(cx.listener(Self::go_to_list))
             .on_action(cx.listener(Self::go_to_page))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
@@ -1662,6 +1871,7 @@ impl Render for Workspace {
                 this.zoom(this.state.zoom - 1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom(0, window, cx)))
+            .relative()
             .flex()
             .size_full()
             .bg(theme.paper)
@@ -1679,12 +1889,14 @@ impl Render for Workspace {
                     .min_w_0()
                     .h_full()
                     .children(notice.map(|(_, notice)| notice))
+                    .children(self.find_bar(theme, cx))
                     .child(div().flex_1().min_h_0().child(match &self.note {
                         Some(note) => note.editor.clone().into_any_element(),
                         None if self.opening.is_some() => div().into_any_element(),
                         None => self.empty(theme, window, cx),
                     })),
             )
+            .children(self.finder.as_ref().map(|open| open.finder.clone()))
     }
 }
 
@@ -1705,6 +1917,10 @@ impl Workspace {
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let name = match &self.state.shown {
+            Shown::All => name,
+            shown => shown.name(),
+        };
         let titlebar = if cfg!(target_os = "macos") {
             TITLEBAR_HEIGHT
         } else {
@@ -1712,7 +1928,7 @@ impl Workspace {
         };
         let chosen = self
             .current()
-            .is_some_and(|path| self.notes.iter().any(|entry| entry.path == path));
+            .is_some_and(|path| self.place_in_list(path).is_some());
         let ring = if chosen { 0. } else { RING };
         div()
             .id("sidebar")
@@ -1734,13 +1950,28 @@ impl Workspace {
                     .pr(px(10.))
                     .child(
                         div()
+                            .id("list-name")
+                            .flex_1()
+                            .min_w_0()
                             .truncate()
                             .font(Typography::get(cx).text)
                             .text_size(px(17.))
                             .line_height(px(24.))
                             .text_color(theme.heading)
+                            .when(self.organised, |el| {
+                                el.cursor_pointer()
+                                    .hover(|el| el.text_color(theme.accent))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.show_place(&ShowFolderOrTag, window, cx);
+                                    }))
+                            })
                             .child(name),
                     )
+                    .child(button("find-note", "Find", theme).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.find_note(&FindNote, window, cx);
+                        },
+                    )))
                     .child(
                         button("new-note", "New", theme)
                             .aria_label("New note")
@@ -1756,7 +1987,7 @@ impl Workspace {
                     .track_focus(&self.list_focus)
                     .role(Role::ListBox)
                     .aria_label("Notes")
-                    .aria_size_of_set(self.notes.len())
+                    .aria_size_of_set(self.listed.len())
                     .flex()
                     .flex_1()
                     .min_h_0()
@@ -1765,7 +1996,7 @@ impl Workspace {
                     .child(
                         uniform_list(
                             "notes",
-                            self.notes.len(),
+                            self.listed.len(),
                             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                                 range
                                     .filter_map(|ix| this.row(ix, ring, theme, window, cx))
@@ -1787,7 +2018,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let entry = self.notes.get(ix)?;
+        let entry = self.notes.get(*self.listed.get(ix)?)?;
         let open = self.current() == Some(entry.path.as_path());
         let row = div()
             .id(("note", ix))
@@ -1816,7 +2047,7 @@ impl Workspace {
             .role(Role::ListBoxOption)
             .aria_label(entry.title.clone())
             .aria_position_in_set(ix + 1)
-            .aria_size_of_set(self.notes.len())
+            .aria_size_of_set(self.listed.len())
             .aria_selected(open)
             .when(!entry.folder.is_empty(), |el| {
                 el.aria_description(format!("in {}", entry.folder))
@@ -1834,7 +2065,9 @@ impl Workspace {
                 // A name of only spaces would leave nothing to click.
                 SharedString::from(entry.title.clone()),
             ));
-        if !entry.folder.is_empty() {
+        // Not the folder the whole list is of.
+        let known = matches!(&self.state.shown, Shown::Folder(it) if *it == entry.folder);
+        if !entry.folder.is_empty() && !known {
             row = row.child(
                 div()
                     .min_w_0()
@@ -1969,6 +2202,11 @@ impl Workspace {
                     },
                 )));
             }
+            None if self.can_put_back() && matches!(self.message, Some((About::Trash, _))) => {
+                buttons.push(button("put-back", "Put it back", theme).on_click(
+                    cx.listener(|this, _, window, cx| this.put_back(&PutBack, window, cx)),
+                ));
+            }
             None => buttons.push(button("dismiss", "Dismiss", theme).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.message = None;
@@ -1976,12 +2214,6 @@ impl Workspace {
                 },
             ))),
         }
-        // Clear of the window's own buttons when the sidebar is away.
-        let left = if cfg!(target_os = "macos") && !self.list_shown() {
-            84.
-        } else {
-            24.
-        };
         // On an alarm a button is a shape as well, since its colour is the text's.
         let buttons = buttons
             .into_iter()
@@ -1999,7 +2231,7 @@ impl Workspace {
                 .gap(px(4.))
                 .min_h(px(TITLEBAR_HEIGHT))
                 .py(px(6.))
-                .pl(px(left))
+                .pl(px(self.notice_margin()))
                 .pr(px(14.))
                 .bg(if alarm { quiet.alarm } else { quiet.notice })
                 .text_color(if alarm { quiet.on_alarm } else { quiet.ink })
@@ -2008,6 +2240,15 @@ impl Workspace {
                 .children(buttons)
                 .into_any_element(),
         ))
+    }
+
+    /// Clear of the window's own buttons when the list is away.
+    fn notice_margin(&self) -> f32 {
+        if cfg!(target_os = "macos") && !self.list_shown() {
+            84.
+        } else {
+            24.
+        }
     }
 
     /// What the page says when no note is on it, set where a note would be.
@@ -2127,3 +2368,7 @@ fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace/organise_tests.rs"]
+mod organise_tests;

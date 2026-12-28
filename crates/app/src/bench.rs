@@ -57,6 +57,79 @@ pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update(crate::quit);
 }
 
+/// Looks for a phrase in all the notes, as `NOTANIB_BENCH_FIND` has it, and
+/// prints how long each letter took to find what it finds.
+pub async fn find(
+    workspace: gpui::Entity<crate::workspace::Workspace>,
+    window: AnyWindowHandle,
+    phrase: &str,
+    cx: &mut AsyncApp,
+) {
+    cx.background_executor().timer(Duration::from_secs(3)).await;
+    let press = |key: &str, cx: &mut AsyncApp| {
+        // GPUI wants names that live forever.
+        let key = Keystroke::parse(key.to_owned().leak()).expect("a key");
+        let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+    };
+    press("cmd-p", cx);
+    cx.background_executor()
+        .timer(Duration::from_millis(300))
+        .await;
+    let mut took = Vec::new();
+    for letter in phrase.chars() {
+        let key = if letter == ' ' {
+            "space".into()
+        } else {
+            letter.to_string()
+        };
+        let started = Instant::now();
+        press(&key, cx);
+        while workspace.read_with(cx, |workspace, cx| workspace.is_looking(cx)) {
+            cx.background_executor()
+                .timer(Duration::from_micros(200))
+                .await;
+        }
+        took.push(started.elapsed());
+        cx.background_executor()
+            .timer(Duration::from_millis(60))
+            .await;
+    }
+    took.sort();
+    let at = |part: usize| took[(took.len() - 1) * part / 100].as_secs_f64() * 1e3;
+    let _ = window.update(cx, |_, window, _| {
+        let frames = window.frame_duration_snapshot();
+        let shown = &frames.dirty_to_present_histogram;
+        println!(
+            "find letters={} found p50={:.1} max={:.1} | frames={} present p50={:.1} p99={:.1} ms",
+            took.len(),
+            at(50),
+            at(100),
+            shown.len(),
+            shown.value_at_quantile(0.5) as f64 / 1e6,
+            shown.value_at_quantile(0.99) as f64 / 1e6,
+        );
+    });
+    press("enter", cx);
+    cx.background_executor().timer(Duration::from_secs(1)).await;
+    println!(
+        "opened {:?}",
+        workspace.read_with(cx, |workspace, cx| workspace.selected(cx))
+    );
+    cx.update(crate::quit);
+}
+
+/// Presses these shortcuts two seconds apart, for trying the app where nobody
+/// can press them. `NOTANIB_BENCH_PRESS` has them, with spaces between.
+pub async fn press(window: AnyWindowHandle, keys: &str, cx: &mut AsyncApp) {
+    for key in keys.split_whitespace() {
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+        let key = Keystroke::parse(key.to_owned().leak()).expect("a key");
+        let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+    }
+    cx.background_executor().timer(Duration::from_secs(2)).await;
+    cx.update(crate::quit);
+}
+
 /// Types a keystroke every 25 ms into the open note, then prints how long
 /// each took to reach the screen, and quits. `NOTANIB_BENCH_DO` picks something
 /// else to do: `pages` turns pages, so that every frame draws lines not seen

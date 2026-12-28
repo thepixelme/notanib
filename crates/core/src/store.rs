@@ -20,6 +20,9 @@ pub struct NoteEntry {
     /// The folder it is in, relative to the opened one. Empty at the top.
     pub folder: String,
     pub modified: SystemTime,
+    pub len: u64,
+    /// A sync service has only its name here. Reading it would download it.
+    pub elsewhere: bool,
 }
 
 pub fn is_note(path: &Path) -> bool {
@@ -72,6 +75,8 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
                     title: title(&path),
                     folder: relative.to_string_lossy().into_owned(),
                     modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    len: metadata.len(),
+                    elsewhere: is_elsewhere(&metadata),
                     path,
                 });
             }
@@ -79,6 +84,20 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
     }
     sort(&mut notes);
     Ok(notes)
+}
+
+fn is_elsewhere(metadata: &fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        /// SF_DATALESS, from sys/stat.h.
+        const DATALESS: u32 = 0x4000_0000;
+        std::os::darwin::fs::MetadataExt::st_flags(metadata) & DATALESS != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = metadata;
+        false
+    }
 }
 
 /// The order of the list: most recently changed first.
@@ -172,7 +191,7 @@ impl std::fmt::Display for SaveError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
     pub modified: SystemTime,
-    len: u64,
+    pub len: u64,
     #[cfg(unix)]
     id: u64,
 }
@@ -416,6 +435,43 @@ pub fn rename(path: &Path, title: &str) -> io::Result<PathBuf> {
     Ok(target)
 }
 
+/// Moves a note to a folder inside `root`, made if it isn't there, and given
+/// as in `NoteEntry::folder`. Never replaces another file.
+pub fn move_to(path: &Path, root: &Path, folder: &str) -> io::Result<PathBuf> {
+    slow::wait("move");
+    let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidInput, message);
+    let mut target = root.to_owned();
+    for name in folder.split('/').filter(|name| !name.is_empty()) {
+        check_title(name).map_err(|_| invalid("that can't be a folder's name"))?;
+        target.push(name);
+    }
+    if fs::symlink_metadata(path)?.is_symlink() {
+        // A link can say where its file is from here, and would lose it.
+        return Err(invalid("it is a link to a file somewhere else"));
+    }
+    let name = path.file_name().ok_or_else(|| invalid("it has no name"))?;
+    if path.parent() == Some(&target) {
+        return Ok(path.to_owned());
+    }
+    fs::create_dir_all(&target)?;
+    target.push(name);
+    rename_without_replacing(path, &target)?;
+    sync_folder(&target);
+    sync_folder(path);
+    Ok(target)
+}
+
+/// Takes a note back out of the trash. Never replaces another file.
+pub fn put_back(trashed: &Path, path: &Path) -> io::Result<()> {
+    slow::wait("put back");
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    rename_without_replacing(trashed, path)?;
+    sync_folder(path);
+    Ok(())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -461,7 +517,7 @@ fn check_title(title: &str) -> Result<(), &'static str> {
 
 /// Pretends the disk is slow, to find out what waits for it. Only in builds
 /// with the `slow-disk` feature, and for `NOTANIB_SLOW_DISK` milliseconds.
-mod slow {
+pub(crate) mod slow {
     #[cfg(feature = "slow-disk")]
     pub fn wait(what: &str) {
         let slow = std::env::var("NOTANIB_SLOW_DISK").ok();
@@ -602,6 +658,51 @@ mod tests {
             assert!(rename(&renamed, bad).is_err(), "{bad:?}");
         }
         assert_eq!(names(dir.path()), ["Bút máy.md", "untitled 2.md"]);
+    }
+
+    #[test]
+    fn moves_without_replacing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("a.md"), "top").unwrap();
+        let moved = move_to(&root.join("a.md"), root, "work/ideas").unwrap();
+        assert_eq!(moved, root.join("work/ideas/a.md"));
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "top");
+        assert_eq!(move_to(&moved, root, "work/ideas").unwrap(), moved);
+
+        fs::write(root.join("a.md"), "another").unwrap();
+        let error = move_to(&moved, root, "").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "another");
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "top");
+        for bad in ["..", "a/../../b", ".hidden", "a:b"] {
+            assert!(move_to(&moved, root, bad).is_err(), "{bad:?}");
+        }
+        assert!(moved.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_not_moved_away_from_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("real.txt"), "words").unwrap();
+        let link = dir.path().join("link.md");
+        std::os::unix::fs::symlink("real.txt", &link).unwrap();
+        assert!(move_to(&link, dir.path(), "work").is_err());
+        assert_eq!(fs::read_to_string(&link).unwrap(), "words");
+    }
+
+    #[test]
+    fn puts_back_without_replacing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (trashed, path) = (dir.path().join("t.md"), dir.path().join("gone/a.md"));
+        fs::write(&trashed, "mine").unwrap();
+        put_back(&trashed, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        fs::write(&trashed, "again").unwrap();
+        assert!(put_back(&trashed, &path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(&trashed).unwrap(), "again");
     }
 
     #[test]

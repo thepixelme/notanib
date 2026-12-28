@@ -4,6 +4,7 @@
 mod element;
 #[cfg(test)]
 mod feel_tests;
+mod find;
 mod input;
 mod layout;
 mod part;
@@ -105,6 +106,8 @@ pub enum Mode {
 
 pub enum EditorEvent {
     Edited,
+    /// Where the words being looked for are, or which of them is selected.
+    Found,
 }
 
 /// The top of the view: a line, and how far down that line the view starts.
@@ -163,6 +166,8 @@ impl Global for Killed {}
 enum Reveal {
     Moved,
     Typed,
+    /// Goes to the middle of the window, if it is out of view.
+    Found,
 }
 
 #[derive(Clone, Copy)]
@@ -237,6 +242,7 @@ pub struct Editor {
     setting: Option<(Pixels, Typography)>,
     /// The note's version after a kill. Another right after adds to it.
     killed: Option<u64>,
+    finding: Option<find::Find>,
     frame: Rc<RefCell<Option<Rc<Frame>>>>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -314,10 +320,16 @@ impl Editor {
             hold: None,
             setting: None,
             killed: None,
+            finding: None,
             frame: Rc::default(),
             focus,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// What a screen reader calls it.
+    pub fn set_label(&mut self, text: impl Into<SharedString>) {
+        self.label = text.into();
     }
 
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
@@ -395,6 +407,7 @@ impl Editor {
         self.hold = None;
         self.highlights.apply(edit);
         self.parse(cx);
+        self.found_moved(edit, cx);
         cx.emit(EditorEvent::Edited);
         cx.notify();
     }
@@ -1024,7 +1037,7 @@ impl Editor {
             let below = match (reveal, self.caret_bottom) {
                 (Reveal::Typed, Some(was)) => (view - was.max(view * 0.75)).max(room),
                 (Reveal::Typed, None) => view / 4.,
-                (Reveal::Moved, _) => room,
+                (Reveal::Moved | Reveal::Found, _) => room,
             };
             // The highest and lowest starts that keep the caret in view.
             let latest = Scroll {
@@ -1038,7 +1051,15 @@ impl Editor {
             let latest = self.settle(latest, shaper.top_margin, &height);
             let earliest = self.settle(earliest, shaper.top_margin, &height);
             let position = |scroll: Scroll| (scroll.line, scroll.offset);
-            if position(self.scroll) > position(latest) {
+            let out = position(self.scroll) > position(latest)
+                || position(self.scroll) < position(earliest);
+            if out && reveal == Reveal::Found {
+                let middle = Scroll {
+                    line: number,
+                    offset: top - (view - line.row_height) / 2.,
+                };
+                self.scroll = self.settle(middle, shaper.top_margin, &height);
+            } else if position(self.scroll) > position(latest) {
                 self.scroll = latest;
             } else if position(self.scroll) < position(earliest) {
                 self.scroll = earliest;

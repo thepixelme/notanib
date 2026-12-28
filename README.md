@@ -17,6 +17,10 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 ## What it does
 
 - Lists the notes in a folder, newest first. Creates, renames and saves them.
+- Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
+- Opens each note where you left it.
+- Moves notes between folders and to the system's trash, and puts them back.
+- Shows one folder, or one `#tag` written in the text, when you ask for it.
 - Edits Markdown source, with headings, emphasis, code, links and quotes styled as you type.
 - Moves by character as you see it, so accents, Vietnamese and emoji behave.
 - Saves by itself a second after you pause, and when you leave the note or the window.
@@ -24,6 +28,8 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Keeps a recovery copy whenever a note can't be saved.
 - Follows the system's light and dark appearance.
 - Comes with four themes, and takes your own: a theme is a small text file you can edit and share.
+
+![Finding a note by a phrase](docs/images/search.png)
 
 It has no telemetry and never uses the network.
 
@@ -36,7 +42,14 @@ It has no telemetry and never uses the network.
 | `⌘N` | New note |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
+| `⌘P`, `⇧⌘F` | Find a note by its name or its words |
+| `⌘F` | Find in the note |
+| `⌘G`, `⇧⌘G` | Next, previous place found |
+| `⌘E` | Find the selected words |
+| `⇧⌘O` | Show a folder or a tag |
 | `F2`, `⇧⌘R` (Mac) | Rename |
+| `⇧⌘M` | Move to a folder, or a new one |
+| `⇧⌘⌫`, or `⌘⌫` in the list | Move to the trash. `⌘Z` in the list puts it back |
 | `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
 | `⌘1`, `Esc` | Go to the list, back to the page |
 | `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |

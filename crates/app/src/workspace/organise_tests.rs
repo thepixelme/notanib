@@ -1,0 +1,318 @@
+use super::tests::Desk;
+use super::*;
+use gpui::{TestAppContext, VisualTestContext};
+use std::fs;
+
+impl Desk {
+    /// Waits for the notes to be read and the finder to catch up.
+    fn read_all(cx: &mut VisualTestContext) {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+
+    fn press(keys: &str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    }
+
+    fn open_name(&self, cx: &mut VisualTestContext) -> Option<String> {
+        self.workspace.read_with(cx, |this, _| {
+            let path = &this.note.as_ref()?.path;
+            let root = this.folder.as_ref()?;
+            Some(path.strip_prefix(root).ok()?.to_string_lossy().into_owned())
+        })
+    }
+
+    fn selected(&self, cx: &mut VisualTestContext) -> Option<String> {
+        self.workspace.read_with(cx, |this, cx| {
+            this.note.as_ref()?.editor.read(cx).selected_words()
+        })
+    }
+
+    fn listed(&self, cx: &mut VisualTestContext) -> Vec<String> {
+        self.workspace.read_with(cx, |this, _| {
+            let titles = this.listed.iter().map(|ix| this.notes[*ix].title.clone());
+            let mut titles: Vec<_> = titles.collect();
+            titles.sort();
+            titles
+        })
+    }
+
+    fn message(&self, cx: &mut VisualTestContext) -> String {
+        self.workspace.read_with(cx, |this, _| {
+            this.message
+                .as_ref()
+                .map(|(_, text)| text.to_string())
+                .unwrap_or_default()
+        })
+    }
+
+    fn page_has_the_keyboard(&self, cx: &mut VisualTestContext) -> bool {
+        self.workspace.update_in(cx, |this, window, cx| {
+            let note = this.note.as_ref().unwrap();
+            note.editor.focus_handle(cx).is_focused(window)
+        })
+    }
+}
+
+#[gpui::test]
+async fn a_remembered_phrase_opens_its_note_there(cx: &mut TestAppContext) {
+    let long = format!(
+        "{}\nMột chiếc *thuyền* giấy\n{}",
+        "x\n".repeat(200),
+        "y\n".repeat(99)
+    );
+    let (desk, cx) = Desk::open(&[("a.md", "first"), ("b.md", &long)], cx);
+    desk.show("a.md", cx);
+    // Faster than the notes are read, and with Return right behind.
+    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_input("thuyen giay");
+    cx.simulate_keystrokes("enter");
+    Desk::read_all(cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    assert_eq!(desk.selected(cx).unwrap(), "thuyền* giấy");
+    assert!(desk.page_has_the_keyboard(cx));
+    let line = desk.workspace.read_with(cx, |this, cx| {
+        this.note.as_ref().unwrap().editor.read(cx).place().1.line
+    });
+    assert!((150..=201).contains(&line), "{line}");
+}
+
+#[gpui::test]
+async fn the_finder_goes_back_and_forth(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", ""), ("c.md", "")], cx);
+    desk.show("a.md", cx);
+    desk.show("b.md", cx);
+    Desk::press("cmd-p enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "a.md");
+    Desk::press("cmd-p enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    Desk::press("cmd-p down enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "c.md");
+    // Escape changes nothing, and typing goes to the page again.
+    Desk::press("cmd-p", cx);
+    cx.simulate_input("a");
+    Desk::press("escape", cx);
+    cx.simulate_input("words");
+    assert_eq!(desk.open_name(cx).unwrap(), "c.md");
+    assert_eq!(desk.text(cx), "words");
+}
+
+#[gpui::test]
+async fn unsaved_words_are_found(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "")], cx);
+    desk.show("a.md", cx);
+    Desk::read_all(cx);
+    cx.simulate_input("just written");
+    Desk::press("cmd-p", cx);
+    cx.simulate_input("written");
+    Desk::press("enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "a.md");
+    assert_eq!(desk.selected(cx).unwrap(), "written");
+}
+
+#[gpui::test]
+async fn finds_in_a_note(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "đẹp one dep two Đẹp"), ("b.md", "dep")], cx);
+    desk.show("a.md", cx);
+    Desk::press("cmd-f", cx);
+    cx.simulate_input("dep");
+    let count = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, cx| {
+            this.note.as_ref().unwrap().editor.read(cx).found()
+        })
+    };
+    assert_eq!(count(cx), Some((1, 3)));
+    Desk::press("enter", cx);
+    assert_eq!(desk.selected(cx).unwrap(), "dep");
+    Desk::press("shift-enter shift-enter", cx);
+    assert_eq!(count(cx), Some((3, 3)));
+    Desk::press("cmd-g", cx);
+    assert_eq!(count(cx), Some((1, 3)));
+    // Back to the page with the words selected, where typing replaces them.
+    Desk::press("escape", cx);
+    assert_eq!(count(cx), None);
+    cx.simulate_input("x");
+    assert_eq!(desk.text(cx), "x one dep two Đẹp");
+    // Without the bar the shortcut goes on, and marks follow what is written.
+    Desk::press("cmd-g", cx);
+    assert_eq!(count(cx), Some((1, 2)));
+    cx.simulate_input("dep dep");
+    assert_eq!(count(cx).unwrap().1, 3);
+    // And they go along to the next note.
+    desk.show("b.md", cx);
+    assert_eq!(count(cx).unwrap().1, 1);
+    Desk::press("escape", cx);
+    assert_eq!(count(cx), None);
+}
+
+#[gpui::test]
+async fn comes_back_to_the_same_place(cx: &mut TestAppContext) {
+    let long = "line\n".repeat(300);
+    let (desk, cx) = Desk::open(&[("a.md", &long), ("b.md", &long)], cx);
+    let place = |desk: &Desk, cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, cx| {
+            this.note.as_ref().unwrap().editor.read(cx).place()
+        })
+    };
+    desk.show("b.md", cx);
+    Desk::press("cmd-down up up", cx);
+    let in_b = place(&desk, cx);
+    desk.show("a.md", cx);
+    Desk::press("cmd-down up up up up", cx);
+    let in_a = place(&desk, cx);
+    assert!(in_a.1.line > 200 && in_a != in_b);
+    desk.workspace
+        .update_in(cx, |this, window, cx| assert!(this.closing(window, cx)));
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.open_name(cx).unwrap(), "a.md");
+    assert_eq!(place(&desk, cx), in_a);
+    desk.show("b.md", cx);
+    assert_eq!(place(&desk, cx), in_b);
+}
+
+#[gpui::test]
+async fn moves_a_note_with_everything_it_holds(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "old"), ("b.md", "")], cx);
+    desk.show("a.md", cx);
+    Desk::press("cmd-down", cx);
+    cx.simulate_input(" new");
+    // To a folder that isn't there yet, before the words were saved.
+    Desk::press("cmd-shift-m", cx);
+    cx.simulate_input("work/ideas");
+    Desk::press("enter", cx);
+    desk.wait(cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "work/ideas/a.md");
+    assert_eq!(desk.read("work/ideas/a.md"), "old new");
+    assert!(!desk.path("a.md").exists());
+    cx.simulate_input("er");
+    desk.wait(cx);
+    assert_eq!(desk.read("work/ideas/a.md"), "old newer");
+    // It never takes the place of another note.
+    fs::write(desk.path("a.md"), "another").unwrap();
+    Desk::press("cmd-shift-m", cx);
+    cx.simulate_input("top");
+    Desk::press("enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "work/ideas/a.md");
+    assert!(
+        desk.message(cx).contains("same name"),
+        "{}",
+        desk.message(cx)
+    );
+    assert_eq!(desk.read("a.md"), "another");
+}
+
+#[gpui::test]
+async fn the_list_shows_a_folder_or_a_tag(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "#nhật-ký words"), ("b.md", "plain")], cx);
+    fs::create_dir_all(desk.path("work/deep")).unwrap();
+    fs::write(desk.path("work/c.md"), "").unwrap();
+    fs::write(desk.path("work/deep/d.md"), "").unwrap();
+    fs::create_dir_all(desk.path("workshop")).unwrap();
+    fs::write(desk.path("workshop/e.md"), "").unwrap();
+    desk.look(cx);
+    Desk::read_all(cx);
+    assert_eq!(desk.listed(cx).len(), 5);
+    Desk::press("cmd-shift-o", cx);
+    cx.simulate_input("work");
+    Desk::press("enter", cx);
+    assert_eq!(desk.listed(cx), ["c", "d"]);
+    // A new note goes where the writer is looking.
+    Desk::press("cmd-n", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "work/Untitled.md");
+    Desk::press("cmd-shift-o", cx);
+    cx.simulate_input("nhat ky");
+    Desk::press("enter", cx);
+    assert_eq!(desk.listed(cx), ["a"]);
+    // Opening what isn't in the list brings the whole list back.
+    Desk::press("cmd-p", cx);
+    cx.simulate_input("plain");
+    Desk::press("enter", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    assert_eq!(desk.listed(cx).len(), 6);
+    // So does the last note leaving the folder.
+    Desk::press("cmd-shift-o", cx);
+    cx.simulate_input("workshop");
+    Desk::press("enter", cx);
+    assert_eq!(desk.listed(cx), ["e"]);
+    fs::rename(desk.path("workshop/e.md"), desk.path("e.md")).unwrap();
+    desk.look(cx);
+    Desk::read_all(cx);
+    assert_eq!(desk.listed(cx).len(), 6);
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn a_note_goes_to_the_trash_and_comes_back(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("notanib test a.md", "old"), ("b.md", "b")], cx);
+    desk.show("notanib test a.md", cx);
+    Desk::press("cmd-down", cx);
+    cx.simulate_input(" new");
+    Desk::press("cmd-shift-backspace", cx);
+    assert!(!desk.path("notanib test a.md").exists());
+    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    assert!(desk.message(cx).contains("in the trash"));
+    cx.dispatch_action(PutBack);
+    cx.run_until_parked();
+    assert_eq!(desk.open_name(cx).unwrap(), "notanib test a.md");
+    // With the last words written before it went.
+    assert_eq!(desk.read("notanib test a.md"), "old new");
+}
+
+#[gpui::test]
+async fn a_note_in_trouble_is_not_thrown_away(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "old")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("mine ");
+    fs::write(desk.path("a.md"), "theirs").unwrap();
+    Desk::press("cmd-shift-backspace", cx);
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(desk.text(cx), "mine old");
+    assert_eq!(desk.trouble(cx).unwrap(), "Changed");
+}
+
+#[gpui::test]
+async fn the_note_being_written_keeps_its_place(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", ""), ("c.md", "")], cx);
+    let day = Duration::from_secs(86400);
+    for (days, name) in [(1, "a.md"), (2, "b.md"), (3, "c.md")] {
+        let file = fs::File::options().write(true).open(desk.path(name));
+        file.unwrap()
+            .set_modified(SystemTime::now() - day * days)
+            .unwrap();
+    }
+    desk.look(cx);
+    let at = |name: &str, cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| this.place_in_list(&desk.path(name)))
+    };
+    desk.show("c.md", cx);
+    cx.simulate_input("words");
+    desk.wait(cx);
+    desk.look(cx);
+    assert_eq!(desk.read("c.md"), "words");
+    assert_eq!(at("c.md", cx), Some(2));
+    // Left, it is the newest.
+    Desk::press("alt-cmd-up", cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    assert_eq!(at("c.md", cx), Some(0));
+}
+
+#[gpui::test]
+async fn the_list_goes_to_its_ends(cx: &mut TestAppContext) {
+    let names: Vec<String> = (10..40).map(|n| format!("{n}.md")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "")).collect();
+    let (desk, cx) = Desk::open(&files, cx);
+    let at = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| this.place_in_list(this.current().unwrap()))
+    };
+    Desk::press("cmd-1 end", cx);
+    assert_eq!(at(cx), Some(29));
+    Desk::press("pageup", cx);
+    assert_eq!(at(cx), Some(19));
+    Desk::press("home", cx);
+    assert_eq!(at(cx), Some(0));
+}

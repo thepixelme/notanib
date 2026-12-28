@@ -15,7 +15,7 @@ MacBook Pro with Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1, built-in display a
 | CPU at rest | < 0.5% | 0.00% | Over 10 s, once the caret stops blinking. About 0.7% while it blinks |
 | Typing to frame | < 16 ms | 5.8 ms typical, 10.2 ms at worst | Handling plus drawing, 200 keys, 10 KB note |
 | Open an ordinary note | < 50 ms | Not timed to the frame | Reading and styling 128 KB takes about 1 ms, see [Files](#files) |
-| Search 10,000 notes | < 50 ms | Not built | A probe took 151 ms, see [Files](#files) |
+| Search 10,000 notes | < 50 ms | 4–25 ms | For each letter typed, see [After Phase 4](#after-phase-4) |
 | Download | < 30 MB | 3.6 MB | Zipped macOS app for Apple silicon |
 
 Typing in larger notes, in milliseconds:
@@ -116,6 +116,38 @@ No difference beyond what two runs of the same program show. The phase changed w
 | Key presses that differ from Apple's text view, of 363 | 96 | 0 |
 | A space typed at the end of a full row | The word before it jumps to the next row | Nothing moves |
 | Half-typed `#`, `-` or a fence | Text around it changes size | Text past the next blank line stays |
+
+## After Phase 4
+
+2026-12-28, 10,000 made-up notes, 29.4 MB, English and Vietnamese, in folders, dated over five years. Same Mac, files already in memory.
+
+| In the running app, for each letter, until the results are ready | Median | Worst |
+| --- | --- | --- |
+| "never learned to swim" | 7.6 ms | 14.0 ms |
+| "con thuyen giay troi" | 4.8 ms | 11.8 ms |
+| "xin loi" | 11.8 ms | 14.2 ms |
+| "light", in 3,543 notes | 8.7 ms | 11.5 ms |
+| "e", the most there can be | 24.4 ms | |
+
+Drawing the results isn't in these: the screen was locked, and macOS gives a locked screen no frames. The slowest single search in the core alone took 26.2 ms.
+
+| Ways to do it, in the core | |
+| --- | --- |
+| Read every file for each search, on several threads | 94 ms, too slow |
+| Read them once, keep them in memory | 94 ms once, in the background |
+| Look for changed files again | 2.2 ms |
+
+| Memory at rest, footprint | Before | After |
+| --- | --- | --- |
+| A folder of 10 notes | 38 MB | 46 MB |
+| 10,000 notes | 45 MB | 96 MB |
+
+One run each, with the screen locked, so compare them with each other and not with the figures above. **Not measured again:** start, typing and scrolling to the frame, for the same reason.
+
+```sh
+NOTANIB_HOME=$(mktemp -d) NOTANIB_BENCH_FIND="some words" target/release/notanib some-folder/note.md
+cargo run --release -p notanib-core --example search -- some-folder some words
+```
 
 ## Files
 

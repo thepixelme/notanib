@@ -5,6 +5,7 @@ mod bench;
 mod config;
 mod contrast;
 mod editor;
+mod finder;
 mod keys;
 mod theme;
 mod themes;
@@ -71,7 +72,13 @@ fn main() {
                     // tell a screen reader, which then never hears of it.
                     let _ = window.update(cx, |_, window, _| window.activate_window());
                     #[cfg(feature = "profiler")]
-                    if std::env::var_os("NOTANIB_BENCH_WALK").is_some() {
+                    if let Ok(phrase) = std::env::var("NOTANIB_BENCH_FIND") {
+                        if let Ok(workspace) = window.entity(cx) {
+                            bench::find(workspace, window.into(), &phrase, cx).await;
+                        }
+                    } else if let Ok(keys) = std::env::var("NOTANIB_BENCH_PRESS") {
+                        bench::press(window.into(), &keys, cx).await;
+                    } else if std::env::var_os("NOTANIB_BENCH_WALK").is_some() {
                         bench::walk(window.into(), cx).await;
                     } else if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {
                         bench::type_into(window.into(), keys.parse().unwrap_or(0), cx).await;

@@ -179,11 +179,15 @@ Each finding says how we know:
 
 ### 17. A note doesn't open where you left it. High, phase 4
 
+**Fixed 2026-12-28**, in Phase 4.
+
 - **Now (seen):** the caret is at the start of the note after a relaunch.
 - **Do:** remember the caret and scroll for recent notes, outside the note files.
 - **Check:** quit in the middle of a long note, reopen and type.
 
 ### 18. There is no way to find anything. High, phase 4
+
+**Fixed 2026-12-28**, in Phase 4.
 
 - **Now (seen):** no search, in a note or across them.
 - **Do:** find in the note first. Then measure a plain search of the files before building an index. A first probe read and searched 10,000 small notes in 151 ms on one thread, against a goal of 50.
@@ -191,12 +195,16 @@ Each finding says how we know:
 
 ### 19. The list moves while you write. Medium, phase 4
 
+**Fixed 2026-12-28**, in Phase 4.
+
 - **Now (seen):** an autosave sends the note from sixth place to first, a second after you begin.
 - **Why it matters:** the place your hand remembers changes, and so does what "next note" means.
 - **Do:** hold its place until you leave the note.
 - **Check:** edit a note low in the list and use next and previous.
 
 ### 20. Notes can't be deleted. Medium, phase 4
+
+**Fixed 2026-12-28**, in Phase 4.
 
 - **Now (seen):** there is no command. **Do:** move to the system's trash. **Check:** delete, then put it back from the trash.
 

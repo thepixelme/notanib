@@ -105,6 +105,42 @@ impl Typography {
     }
 }
 
+/// Which notes the list shows.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shown {
+    #[default]
+    All,
+    /// A folder and those inside it, as in `NoteEntry::folder`.
+    Folder(String),
+    Tag(String),
+}
+
+impl Shown {
+    pub fn name(&self) -> String {
+        match self {
+            Self::All => "All notes".to_owned(),
+            Self::Folder(folder) => folder.clone(),
+            Self::Tag(tag) => format!("#{tag}"),
+        }
+    }
+}
+
+/// Where the writer was in a note.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Place {
+    pub note: PathBuf,
+    pub anchor: usize,
+    pub head: usize,
+    /// The line at the top of the window, and how far down it that is.
+    pub line: usize,
+    pub offset: f32,
+}
+
+/// Places in more notes than anyone has on the go.
+const PLACES: usize = 200;
+
 /// What to put back at the next launch.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -117,6 +153,9 @@ pub struct State {
     pub theme: Option<String>,
     /// x, y, width, height.
     pub window: Option<[f32; 4]>,
+    pub shown: Shown,
+    /// The notes last open, and where the writer was in them. The latest first.
+    pub places: Vec<Place>,
 }
 
 impl State {
@@ -126,6 +165,16 @@ impl State {
             .ok()
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default()
+    }
+
+    pub fn place(&self, note: &Path) -> Option<&Place> {
+        self.places.iter().find(|place| place.note == note)
+    }
+
+    pub fn keep_place(&mut self, place: Place) {
+        self.places.retain(|other| other.note != place.note);
+        self.places.insert(0, place);
+        self.places.truncate(PLACES);
     }
 
     pub fn save(&self, paths: &Paths) -> io::Result<()> {

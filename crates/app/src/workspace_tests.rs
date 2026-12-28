@@ -2,14 +2,14 @@ use super::*;
 use gpui::{TestAppContext, VisualTestContext};
 use std::fs;
 
-struct Desk {
-    dir: tempfile::TempDir,
-    workspace: Entity<Workspace>,
+pub(super) struct Desk {
+    pub dir: tempfile::TempDir,
+    pub workspace: Entity<Workspace>,
 }
 
 impl Desk {
     /// A folder of notes in a window, with nothing else the app remembers.
-    fn open<'a>(
+    pub(super) fn open<'a>(
         files: &[(&str, &str)],
         cx: &'a mut TestAppContext,
     ) -> (Self, &'a mut VisualTestContext) {
@@ -21,7 +21,10 @@ impl Desk {
         Self::reopen(dir, cx)
     }
 
-    fn reopen(dir: tempfile::TempDir, cx: &mut TestAppContext) -> (Self, &mut VisualTestContext) {
+    pub(super) fn reopen(
+        dir: tempfile::TempDir,
+        cx: &mut TestAppContext,
+    ) -> (Self, &mut VisualTestContext) {
         cx.executor().allow_parking();
         let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
         let mut state = State::load(&paths);
@@ -50,41 +53,41 @@ impl Desk {
         (Self { dir, workspace }, cx)
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join("notes").join(name)
     }
 
-    fn read(&self, name: &str) -> String {
+    pub(super) fn read(&self, name: &str) -> String {
         fs::read_to_string(self.path(name)).unwrap()
     }
 
-    fn show(&self, name: &str, cx: &mut VisualTestContext) {
+    pub(super) fn show(&self, name: &str, cx: &mut VisualTestContext) {
         let path = self.path(name);
         self.workspace
             .update_in(cx, |this, window, cx| this.open_note(&path, window, cx));
         cx.run_until_parked();
     }
 
-    fn look(&self, cx: &mut VisualTestContext) {
+    pub(super) fn look(&self, cx: &mut VisualTestContext) {
         self.workspace.update(cx, |this, cx| this.look_at_disk(cx));
         cx.run_until_parked();
         cx.executor().advance_clock(SETTLE * 2);
         cx.run_until_parked();
     }
 
-    fn wait(&self, cx: &mut VisualTestContext) {
+    pub(super) fn wait(&self, cx: &mut VisualTestContext) {
         cx.executor().advance_clock(SAVE_AFTER * 2);
         cx.run_until_parked();
     }
 
-    fn text(&self, cx: &mut VisualTestContext) -> String {
+    pub(super) fn text(&self, cx: &mut VisualTestContext) -> String {
         self.workspace.read_with(cx, |this, cx| {
             let note = this.note.as_ref().unwrap();
             note.editor.read(cx).text().to_string()
         })
     }
 
-    fn trouble(&self, cx: &mut VisualTestContext) -> Option<String> {
+    pub(super) fn trouble(&self, cx: &mut VisualTestContext) -> Option<String> {
         self.workspace.read_with(cx, |this, _| {
             let trouble = this.note.as_ref()?.trouble.as_ref()?;
             Some(format!("{trouble:?}"))
@@ -897,18 +900,15 @@ async fn a_note_stays_while_its_words_are_nowhere_else(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-async fn our_own_save_lists_nothing_and_moves_the_note_up(cx: &mut TestAppContext) {
+async fn our_own_save_lists_nothing(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "")], cx);
-    let first = |cx: &mut VisualTestContext| {
-        desk.workspace
-            .read_with(cx, |this, _| (this.notes[0].path.clone(), this.scans))
-    };
+    let scans = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |this, _| this.scans);
     let last = desk
         .workspace
         .read_with(cx, |this, _| this.notes[1].path.clone());
     let name = last.file_name().unwrap().to_str().unwrap();
     desk.show(name, cx);
-    let before = first(cx).1;
+    let before = scans(cx);
     cx.simulate_input("words");
     desk.wait(cx);
     let changed = |path: &Path, cx: &mut VisualTestContext| {
@@ -918,14 +918,14 @@ async fn our_own_save_lists_nothing_and_moves_the_note_up(cx: &mut TestAppContex
         cx.run_until_parked();
     };
     changed(&last, cx);
-    assert_eq!(first(cx), (last.clone(), before));
+    assert_eq!(scans(cx), before);
     // Another program's change to the same note is news, and so is another note.
     fs::write(&last, "theirs").unwrap();
     changed(&last, cx);
-    assert_eq!(first(cx).1, before + 1);
+    assert_eq!(scans(cx), before + 1);
     assert_eq!(desk.text(cx), "theirs");
     changed(&desk.path("a.md"), cx);
-    assert_eq!(first(cx).1, before + 2);
+    assert_eq!(scans(cx), before + 2);
 }
 
 /// Real programs, each of which replaces files in its own way.

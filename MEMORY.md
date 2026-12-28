@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) 3.3 (Markdown on the page, the list, empty screens, increased contrast) and 3.4 (the feel of writing) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing) and 4 (search, places, folders, tags, the trash) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -26,7 +26,12 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) 3
 - **Keys follow Apple's own text view, measured** (2026-12-28). `scripts/appkit-keys.swift` asks a real one what 363 key presses do, and a test holds the editor to its answers. When unsure what a key should do, add a row there rather than guess.
 - **Three small departures from Markdown while typing** (2026-12-28), so half-typed marks don't move the page: see [EDITOR](docs/EDITOR.md#markdown).
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
-- **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
+- **Notes are deleted only into the system's trash** (2026-12-28), and only once their words are in the file. A note with an open choice can't be thrown away.
+- **No search index and no search engine** (2026-12-28). Measured first: a copy of all the text with accents and case removed, kept in memory and read on several threads, answers in 1 to 25 ms over 10,000 notes. Reading the files for each search took 94 ms. Nothing is written to disk, so nothing can go stale. Think again if someone has far more than 30 MB of notes.
+- **One panel for names and words** (2026-12-28), since people don't remember which of the two they remember. ⌘P and ⇧⌘F open the same one.
+- **Folders are folders, and tags are words in the text** (2026-12-28). There is no list of tags anywhere but in the notes.
+- **Where the writer was is in `state.toml`** (2026-12-28), for the last 200 notes, never in the notes.
+- **The open note keeps its place in the list until it is left** (2026-12-28), so "next note" means the same thing while you write.
 
 - **A writing instrument, with a fountain pen's standards** (the owner, 2026-12-28). The pen is a measure of quality, never a decoration: [VISION](docs/VISION.md).
 - **New phase numbers** (the owner, 2026-12-28). Ten phases to 1.0, trust before features. Notes from before that call the foundation "Phase 1".
@@ -41,7 +46,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) 3
 - A covered window gets no frames on macOS, so screenshots of it show old content and typing can't be timed there.
 - Building GPUI's shaders ahead of time needs Xcode's separate Metal Toolchain. We use `runtime_shaders` instead, which compiles them at launch. Start time meets its goal anyway.
 - Right after drawing, macOS counts about 110 MB more graphics memory for the app, and lets go of it within seconds. Measure memory at rest.
-- SQLite's `remove_diacritics 2` finds "viết" for "viet" but not "đẹp" for "dep" (tried on 3.54.1). Search will need its own folding of đ.
+- SQLite's `remove_diacritics 2` finds "viết" for "viet" but not "đẹp" for "dep" (tried on 3.54.1). Search has its own folding (`fold.rs`).
 - GPUI draws a line in one size and keeps its rules for wrapping to itself. `editor/part.rs` gets round both. In rows narrower than a word the two can differ by a space.
 - GPUI centres a line by its tallest font, so a borrowed letter could shift the words. We place the baseline ourselves.
 - GPUI's test fonts are all alike, so tests of mixed sizes use a made-up pair (`TwoFonts` in `editor/tests.rs`). The same tests passed with the Mac's own fonts, through `gpui_platform_apple::AppleTextSystem`, in a copy outside the repository.
@@ -54,4 +59,5 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) 3
 - The app's accessibility tree is empty until something asks for it, and needs a drawn frame. With the Mac's screen locked it can't be read at all, and the app appears to contain itself.
 - Don't retry a failed save on folder events. The failed attempt can touch the folder itself, and it would never stop. Use the timer.
 - GPUI doesn't say when the system wants more contrast, and macOS reports the ordinary appearance either way. `contrast.rs` asks AppKit itself, at launch and when the window comes to the front.
+- macOS lets only the app that trashed a file take it out of the Trash again. A shell gets "Operation not permitted". A test of the trash has to clean up in the same process.
 - `accesskit` measures in physical pixels, not points. Forgetting it put everything a screen reader pointed at in the wrong place on a Retina display, and the text it read out was still right, so nobody noticed. Found 2026-12-28 when a click sent through accessibility landed on the wrong line.

@@ -18,6 +18,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `markdown` | Styled spans over the source |
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
+| `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
+| `library` | What every note says, in memory: searching, ranking, tags |
+| `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `watch` | Telling us the folder changed |
 
@@ -27,6 +30,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | --- | --- |
 | `main` | Start, window, quit |
 | `workspace` | The open folder and note, saving, conflicts, the list |
+| `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
+| `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `config` | Settings (read only) and state (ours) |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
@@ -77,6 +82,16 @@ People share themes, so a theme file is treated like anything from the internet.
 
 It draws native windows on the GPU from Rust, on macOS, Windows and Linux, with input method and accessibility support built in, and it runs a serious editor every day in Zed. The costs are real: it is pre-1.0, and everything about text editing beyond laying out a line is ours to write. We found nothing that rules it out. The risks are in [PLAN.md](PLAN.md#risks).
 
-## Later: search
+## Search
 
-Files stay the truth, and an index is a cache that can be deleted. The likely choice is SQLite with FTS5: one file, one C library, and more than enough for tens of thousands of notes. Tantivy is a faster engine but a bigger one, with an index to manage. Both would need đ folded to d before indexing. Measure a plain scan of the files first. A probe on 2026-12-28 took 151 ms for 10,000 notes of about 2 KB, on one thread with the files already in memory. Using several threads may be enough.
+There is no index. `Library` keeps a folded copy of every note in memory: no case, no accents, `đ` as `d`, one space for a line break, no emphasis marks. A search reads all of it on several threads. Nothing is written to disk, so there is nothing to repair or delete.
+
+- It is read in the background, 0.4 s after the notes are listed, or at once if the finder is opened. Later only files whose date or size changed are read again.
+- What is found is ranked: the name, then the whole phrase, then all the words close together, then all of them somewhere. The newest comes first within each. Typed accents count first: "đẹp" puts "đẹp" before "dep".
+- The open note is searched as it is on screen, saved or not.
+- A file that is in the cloud and not on this Mac is found by its name only, and isn't downloaded.
+- It takes about 50 MB for 10,000 notes of 3 KB ([PERFORMANCE](PERFORMANCE.md#after-phase-4)). If someone needs far more than that, SQLite with FTS5 is the likely next step, as a cache that can be deleted.
+
+## Moving and trashing
+
+Both hold the file's lock from start to end, so a save can't fall between. A move never replaces a file, makes the folder if it is new, and takes the recovery copy and the remembered place along. Before a note goes to the trash its words are saved. If that fails, or the note has a choice open, it stays. "Put it back" is offered for the last note trashed, until the app quits; after that the file is in the system's trash like any other. On Windows and Linux the trash isn't built, and the app says so.

@@ -1,0 +1,589 @@
+//! The panel for getting somewhere by typing: to a note by its name or by what
+//! it says, to a folder or a tag, or to the folder a note should move to.
+
+use crate::config::{Shown, Typography};
+use crate::editor::{Editor, EditorEvent};
+use crate::theme::Theme;
+use gpui::{
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    HighlightStyle, Pixels, Render, Role, ScrollStrategy, SharedString, StyledText, Subscription,
+    Task, UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list,
+};
+use notanib_core::fold::{Accents, Query, fold};
+use notanib_core::library::{Found, Hit, Library};
+use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+actions!(
+    finder,
+    [
+        ChooseNext,
+        ChoosePrevious,
+        ChooseNextPage,
+        ChoosePreviousPage,
+        Choose,
+        CloseFinder
+    ]
+);
+
+/// More than anyone reads through. Another word finds it sooner.
+const MOST: usize = 50;
+const WIDTH: Pixels = px(580.);
+const TOP: Pixels = px(64.);
+const FIELD_HEIGHT: Pixels = px(52.);
+const FOOT_HEIGHT: Pixels = px(30.);
+/// A row with one line, and one with what the note says under its name.
+const SHORT_ROW: Pixels = px(34.);
+const TALL_ROW: Pixels = px(54.);
+const MARGIN: Pixels = px(18.);
+/// How many rows are in view at most, short ones and tall ones.
+const ROWS: (usize, usize) = (10, 7);
+
+pub enum Kind {
+    /// Any note. Before a word is typed, these.
+    Notes(Vec<Hit>),
+    /// Everything, a folder or a tag, and how many notes are in it.
+    Shown(Vec<(Shown, usize)>),
+    /// Where to move the note with this title, of these folders.
+    Move { title: String, folders: Vec<String> },
+}
+
+impl Kind {
+    pub fn is_like(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
+pub enum FinderEvent {
+    /// The words that found it, and where they are in it.
+    Note(PathBuf, Option<(String, Range<usize>)>),
+    Shown(Shown),
+    Move(String),
+    Closed,
+}
+
+enum Row {
+    Note(Hit),
+    Shown(Shown, usize),
+    Folder(String),
+    NewFolder(String),
+}
+
+pub struct Finder {
+    kind: Kind,
+    /// None until the notes have been read.
+    library: Option<Library>,
+    /// The note on screen, when its text is ahead of its file.
+    open: Option<(PathBuf, Arc<str>)>,
+    field: Entity<Editor>,
+    rows: Vec<Row>,
+    total: usize,
+    chosen: usize,
+    searching: Option<Task<()>>,
+    /// Return was pressed before the search was over.
+    choose_when_found: bool,
+    list: UniformListScrollHandle,
+    _edits: Subscription,
+}
+
+impl EventEmitter<FinderEvent> for Finder {}
+
+impl Focusable for Finder {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.focus_handle(cx)
+    }
+}
+
+impl Finder {
+    pub fn new(
+        kind: Kind,
+        library: Option<Library>,
+        open: Option<(PathBuf, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let hint: SharedString = match &kind {
+            Kind::Notes(_) => "Find a note by its name or its words".into(),
+            Kind::Shown(_) => "Show a folder or a tag".into(),
+            Kind::Move { title, .. } => format!("Move \u{201c}{title}\u{201d} to\u{2026}").into(),
+        };
+        let field = cx.new(|cx| {
+            let mut field = Editor::field("", window, cx);
+            field.set_placeholder(hint.clone());
+            field.set_label(hint);
+            field
+        });
+        let edits = cx.subscribe(&field, |this, _, event, cx| {
+            if matches!(event, EditorEvent::Edited) {
+                this.chosen = 0;
+                this.look(cx);
+            }
+        });
+        let open = open.map(|(path, text)| (path, Arc::from(text)));
+        let mut this = Self {
+            kind,
+            library,
+            open,
+            field,
+            rows: Vec::new(),
+            total: 0,
+            chosen: 0,
+            searching: None,
+            choose_when_found: false,
+            list: UniformListScrollHandle::new(),
+            _edits: edits,
+        };
+        this.look(cx);
+        this
+    }
+
+    pub fn kind(&self) -> &Kind {
+        &self.kind
+    }
+
+    /// The notes have been read, or read again.
+    pub fn set_library(&mut self, library: Library, cx: &mut Context<Self>) {
+        self.library = Some(library);
+        if matches!(self.kind, Kind::Notes(_)) {
+            self.look(cx);
+        }
+    }
+
+    fn typed(&self, cx: &App) -> String {
+        self.field.read(cx).text().to_string()
+    }
+
+    fn look(&mut self, cx: &mut Context<Self>) {
+        let typed = self.typed(cx);
+        let query = Query::new(&typed);
+        match &self.kind {
+            Kind::Notes(recent) if query.is_empty() => {
+                let rows = recent.iter().cloned().map(Row::Note).collect();
+                self.show(rows, recent.len(), cx);
+            }
+            Kind::Notes(_) => {
+                let library = self.library.clone().unwrap_or_default();
+                let open = self.open.clone();
+                let search = cx.background_spawn(async move {
+                    match &open {
+                        Some((path, text)) => library.with(path, text).search(
+                            &query,
+                            MOST,
+                            Some((path.as_path(), text)),
+                        ),
+                        None => library.search(&query, MOST, None),
+                    }
+                });
+                // What was found before stays until then, so nothing flickers.
+                self.searching = Some(cx.spawn(async move |this, cx| {
+                    let Found { hits, total } = search.await;
+                    this.update(cx, |this, cx| {
+                        this.show(hits.into_iter().map(Row::Note).collect(), total, cx);
+                    })
+                    .ok();
+                }));
+            }
+            Kind::Shown(all) => {
+                let rows = matching(all, &query, |(shown, _)| shown.name())
+                    .into_iter()
+                    .map(|(shown, count)| Row::Shown(shown.clone(), *count))
+                    .collect::<Vec<_>>();
+                let total = rows.len();
+                self.show(rows, total, cx);
+            }
+            Kind::Move { folders, .. } => {
+                let mut rows = matching(folders, &query, |folder| folder_name(folder))
+                    .into_iter()
+                    .map(|folder| Row::Folder(folder.clone()))
+                    .collect::<Vec<_>>();
+                let new = typed.split('/').map(str::trim);
+                let new = new.filter(|name| !name.is_empty()).collect::<Vec<_>>();
+                let new = new.join("/");
+                if !new.is_empty() && !folders.iter().any(|folder| same(folder, &new)) {
+                    rows.push(Row::NewFolder(new));
+                }
+                let total = rows.len();
+                self.show(rows, total, cx);
+            }
+        }
+    }
+
+    fn show(&mut self, rows: Vec<Row>, total: usize, cx: &mut Context<Self>) {
+        self.searching = None;
+        self.rows = rows;
+        self.total = total;
+        self.choose(self.chosen, cx);
+        if !self.is_waiting(cx) && std::mem::take(&mut self.choose_when_found) {
+            self.take(self.chosen, cx);
+        }
+    }
+
+    /// Whether what is listed isn't yet the answer to what is typed.
+    pub fn is_waiting(&self, cx: &App) -> bool {
+        let unread = self.library.is_none() && matches!(self.kind, Kind::Notes(_));
+        self.searching.is_some() || unread && !self.typed(cx).trim().is_empty()
+    }
+
+    fn choose(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.chosen = ix.min(self.rows.len().saturating_sub(1));
+        self.list
+            .scroll_to_item(self.chosen, ScrollStrategy::Nearest);
+        // The keyboard stays in the field, so that is where a screen reader is.
+        let says = match self.rows.get(self.chosen) {
+            Some(row) => format!("{}, {} of {}", row.name(), self.chosen + 1, self.total),
+            None => "Nothing found".to_owned(),
+        };
+        self.field.update(cx, |field, _| field.set_label(says));
+        cx.notify();
+    }
+
+    /// Up from the first is the last, and the other way round.
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let last = self.rows.len().saturating_sub(1);
+        let next = match self.chosen.checked_add_signed(by) {
+            Some(next) if next <= last => next,
+            Some(_) if by == 1 => 0,
+            Some(_) => last,
+            None if by == -1 => last,
+            None => 0,
+        };
+        self.choose(next, cx);
+    }
+
+    fn take(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.is_waiting(cx) {
+            self.choose_when_found = true;
+            return;
+        }
+        let event = match self.rows.get(ix) {
+            Some(Row::Note(hit)) => {
+                let found = hit.snippet.as_ref().map(|snippet| snippet.at.clone());
+                FinderEvent::Note(hit.path.clone(), found.map(|at| (self.typed(cx), at)))
+            }
+            Some(Row::Shown(shown, _)) => FinderEvent::Shown(shown.clone()),
+            Some(Row::Folder(folder) | Row::NewFolder(folder)) => FinderEvent::Move(folder.clone()),
+            None => return,
+        };
+        cx.emit(event);
+    }
+
+    fn row(&self, ix: usize, height: Pixels, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let row = &self.rows[ix];
+        let chosen = ix == self.chosen;
+        let bold = |ranges: &[Range<usize>], color| {
+            let style = HighlightStyle {
+                font_weight: Some(FontWeight::BOLD),
+                color,
+                ..HighlightStyle::default()
+            };
+            ranges
+                .iter()
+                .map(move |range| (range.clone(), style))
+                .collect::<Vec<_>>()
+        };
+        let (name, marks, beside, right, under) = match row {
+            Row::Note(hit) => (
+                SharedString::from(hit.title.clone()),
+                bold(&hit.in_title, None),
+                hit.folder.clone(),
+                age(hit.modified),
+                hit.snippet.as_ref(),
+            ),
+            Row::Shown(shown, count) => (
+                row.name().into(),
+                Vec::new(),
+                match shown {
+                    Shown::All => String::new(),
+                    Shown::Folder(_) => "folder".to_owned(),
+                    Shown::Tag(_) => "tag".to_owned(),
+                },
+                count.to_string(),
+                None,
+            ),
+            Row::Folder(_) | Row::NewFolder(_) => (
+                row.name().into(),
+                Vec::new(),
+                String::new(),
+                String::new(),
+                None,
+            ),
+        };
+        let small = |text: String| {
+            div()
+                .text_size(px(11.))
+                .text_color(theme.soft)
+                .child(SharedString::from(text))
+        };
+        div()
+            .id(("found", ix))
+            .role(Role::ListBoxOption)
+            .aria_label(name.clone())
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(self.rows.len())
+            .aria_selected(chosen)
+            .relative()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .w_full()
+            .h(height)
+            .px(MARGIN)
+            .cursor_pointer()
+            .when(chosen, |el| {
+                el.bg(theme.row).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .w(px(3.))
+                        .h_full()
+                        .bg(theme.accent),
+                )
+            })
+            .when(!chosen, |el| el.hover(|el| el.bg(theme.hover)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font(Typography::get(cx).text)
+                            .text_size(px(15.))
+                            .line_height(px(22.))
+                            .child(StyledText::new(name).with_highlights(marks)),
+                    )
+                    .child(small(beside).min_w_0().flex_1().truncate())
+                    .child(small(right).flex_none()),
+            )
+            .children(under.map(|snippet| {
+                let text = SharedString::from(snippet.text.clone());
+                let marks = bold(&snippet.found, Some(theme.accent));
+                div()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .line_height(px(18.))
+                    .text_color(theme.soft)
+                    .child(StyledText::new(text).with_highlights(marks))
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.take(ix, cx)))
+            .into_any_element()
+    }
+
+    /// The line under the list, when there is something the list doesn't say.
+    fn foot(&self, cx: &App) -> Option<String> {
+        let typed = self.typed(cx);
+        let unread = self.library.as_ref().map_or(0, Library::unread);
+        let notes = matches!(self.kind, Kind::Notes(_)) && !typed.trim().is_empty();
+        let mut says = Vec::new();
+        if self.library.is_none() && notes {
+            says.push("Reading the notes\u{2026}".to_owned());
+        } else if self.rows.is_empty() && self.searching.is_none() {
+            says.push(match self.kind {
+                Kind::Notes(_) if !notes => "There are no notes here yet.".to_owned(),
+                _ => "Nothing found.".to_owned(),
+            });
+        } else if self.total > self.rows.len() {
+            says.push(format!("The best {} of {}.", self.rows.len(), self.total));
+        }
+        if notes && unread > 0 {
+            says.push(match unread {
+                1 => "1 note isn't on this computer or can't be read, so only its name was searched.".to_owned(),
+                _ => format!("{unread} notes aren't on this computer or can't be read, so only their names were searched."),
+            });
+        }
+        (!says.is_empty()).then(|| says.join(" "))
+    }
+}
+
+impl Row {
+    fn name(&self) -> String {
+        match self {
+            Self::Note(hit) => hit.title.clone(),
+            Self::Shown(shown, _) => shown.name(),
+            Self::Folder(folder) => folder_name(folder),
+            Self::NewFolder(folder) => format!("New folder \u{201c}{folder}\u{201d}"),
+        }
+    }
+}
+
+/// The top folder has a name of its own, but not one that says what it is.
+fn folder_name(folder: &str) -> String {
+    match folder {
+        "" => "Top folder".to_owned(),
+        folder => folder.to_owned(),
+    }
+}
+
+/// Whether a disk that ignores case would say these are one folder.
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// What has all the words, and first what starts with them.
+fn matching<'a, T>(all: &'a [T], query: &Query, name: impl Fn(&T) -> String) -> Vec<&'a T> {
+    let wanted = fold(query.raw(), Accents::Ignored);
+    let mut found: Vec<(bool, &T)> = all
+        .iter()
+        .filter_map(|it| {
+            let name = fold(&name(it), Accents::Ignored);
+            let all = wanted.split(' ').all(|word| name.contains(word));
+            let name = name.trim_start_matches('#');
+            all.then(|| (!name.starts_with(wanted.trim_start_matches('#')), it))
+        })
+        .collect();
+    found.sort_by_key(|(later, _)| *later);
+    found.into_iter().map(|(_, it)| it).collect()
+}
+
+/// How long ago, in the words someone would remember it by.
+fn age(then: SystemTime) -> String {
+    let hours = then.elapsed().unwrap_or_default().as_secs() / 3600;
+    let days = hours / 24;
+    let (count, unit) = match (days, hours) {
+        (0, 0) => return "just now".to_owned(),
+        (0, hours) => (hours, "hour"),
+        (1..14, _) => (days, "day"),
+        (14..61, _) => (days / 7, "week"),
+        (61..730, _) => (days * 10 / 304, "month"),
+        _ => (days / 365, "year"),
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{s} ago")
+}
+
+impl Render for Finder {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::get(cx);
+        let tall = self
+            .rows
+            .iter()
+            .any(|row| matches!(row, Row::Note(hit) if hit.snippet.is_some()));
+        let (height, most) = if tall {
+            (TALL_ROW, ROWS.1)
+        } else {
+            (SHORT_ROW, ROWS.0)
+        };
+        let view = window.viewport_size();
+        let room = view.height - TOP - FIELD_HEIGHT - FOOT_HEIGHT - px(24.);
+        let shown = ((room / height) as usize).clamp(1, most);
+        let page = shown.saturating_sub(1).max(1) as isize;
+        let foot = self.foot(cx);
+        div()
+            .id("finder")
+            .key_context("Finder")
+            .role(Role::Dialog)
+            .aria_label("Find")
+            .occlude()
+            .absolute()
+            .top(TOP)
+            .left(((view.width - WIDTH) / 2.).max(px(16.)))
+            .w(WIDTH.min(view.width - px(32.)))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(10.))
+            .bg(theme.paper)
+            .border_1()
+            .border_color(theme.edge.unwrap_or(theme.soft.opacity(0.35)))
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(FinderEvent::Closed)))
+            .on_action(cx.listener(|this, _: &ChooseNext, _, cx| this.step(1, cx)))
+            .on_action(cx.listener(|this, _: &ChoosePrevious, _, cx| this.step(-1, cx)))
+            .on_action(cx.listener(move |this, _: &ChooseNextPage, _, cx| this.step(page, cx)))
+            .on_action(cx.listener(move |this, _: &ChoosePreviousPage, _, cx| {
+                this.step(-page, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Choose, _, cx| this.take(this.chosen, cx)))
+            .on_action(cx.listener(|_, _: &CloseFinder, _, cx| cx.emit(FinderEvent::Closed)))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(FIELD_HEIGHT)
+                    .px(MARGIN)
+                    .font(Typography::get(cx).text)
+                    .text_size(px(18.))
+                    .line_height(px(26.))
+                    .child(div().flex_1().h(px(26.)).child(self.field.clone())),
+            )
+            .when(!self.rows.is_empty(), |el| {
+                el.child(
+                    div()
+                        .id("found")
+                        .role(Role::ListBox)
+                        .aria_label("Found")
+                        .aria_size_of_set(self.rows.len())
+                        .flex_none()
+                        .h(height * self.rows.len().min(shown) as f32)
+                        .mb(px(6.))
+                        .child(
+                            uniform_list(
+                                "found-rows",
+                                self.rows.len(),
+                                cx.processor(move |this, range: Range<usize>, _, cx| {
+                                    range
+                                        .filter(|ix| *ix < this.rows.len())
+                                        .map(|ix| this.row(ix, height, theme, cx))
+                                        .collect::<Vec<_>>()
+                                }),
+                            )
+                            .track_scroll(&self.list)
+                            .size_full(),
+                        ),
+                )
+            })
+            .children(foot.map(|foot| {
+                div()
+                    .flex_none()
+                    .min_h(FOOT_HEIGHT)
+                    .px(MARGIN)
+                    .pt(px(2.))
+                    .pb(px(10.))
+                    .text_size(px(12.))
+                    .text_color(theme.soft)
+                    .child(foot)
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn ages_read_as_people_say_them() {
+        let ago = |days: f64| {
+            let then = Duration::from_secs_f64(days * 86400.);
+            age(SystemTime::now() - then)
+        };
+        assert_eq!(ago(0.), "just now");
+        assert_eq!(ago(0.05), "1 hour ago");
+        assert_eq!(ago(1.5), "1 day ago");
+        assert_eq!(ago(15.), "2 weeks ago");
+        assert_eq!(ago(62.), "2 months ago");
+        assert_eq!(ago(729.), "23 months ago");
+        assert_eq!(ago(3. * 365.3), "3 years ago");
+        // A clock that was wrong when the note was written.
+        let ahead = SystemTime::now() + Duration::from_secs(9000);
+        assert_eq!(age(ahead), "just now");
+    }
+
+    #[test]
+    fn places_match_without_accents() {
+        let all = ["work/nhật ký", "nhật ký", "Recipes"].map(str::to_owned);
+        let names = |query: &str| {
+            let found = matching(&all, &Query::new(query), Clone::clone);
+            found.into_iter().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(names("nhat"), ["nhật ký", "work/nhật ký"]);
+        assert_eq!(names("").len(), 3);
+        assert!(names("zz").is_empty());
+    }
+}

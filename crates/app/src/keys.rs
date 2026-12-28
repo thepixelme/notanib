@@ -1,6 +1,7 @@
 //! Shortcuts and menus, following each platform's own habits.
 
 use crate::editor::*;
+use crate::finder::*;
 use crate::themes::Themes;
 use crate::workspace::*;
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
@@ -32,6 +33,8 @@ pub fn bind(cx: &mut App) {
     const W: Option<&str> = Some("Workspace");
     const NAME: Option<&str> = Some("Field");
     const LIST: Option<&str> = Some("List");
+    const FIND: Option<&str> = Some("FindBar > Field");
+    const FINDER: Option<&str> = Some("Finder > Field");
     cx.bind_keys([
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
@@ -86,6 +89,35 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("up", PreviousNote, LIST),
         KeyBinding::new("down", NextNote, LIST),
         KeyBinding::new("enter", GoToPage, LIST),
+        KeyBinding::new("home", FirstNote, LIST),
+        KeyBinding::new("end", LastNote, LIST),
+        KeyBinding::new("pageup", PreviousNotes, LIST),
+        KeyBinding::new("pagedown", NextNotes, LIST),
+        KeyBinding::new(main_key!("backspace"), TrashNote, LIST),
+        KeyBinding::new(main_key!("z"), PutBack, LIST),
+        KeyBinding::new(main_key!("shift-backspace"), TrashNote, W),
+        KeyBinding::new(main_key!("shift-m"), MoveNote, W),
+        KeyBinding::new(main_key!("shift-o"), ShowFolderOrTag, W),
+        KeyBinding::new(main_key!("shift-f"), FindNote, W),
+        KeyBinding::new(main_key!("p"), FindNote, W),
+        KeyBinding::new(main_key!("f"), Find, W),
+        KeyBinding::new(main_key!("e"), FindSelection, W),
+        KeyBinding::new(main_key!("g"), FindNext, W),
+        KeyBinding::new(main_key!("shift-g"), FindPrevious, W),
+        // Fields of their own, so after what every field does with these.
+        KeyBinding::new("enter", FindNext, FIND),
+        KeyBinding::new("shift-enter", FindPrevious, FIND),
+        KeyBinding::new("escape", CloseFind, FIND),
+        KeyBinding::new("tab", FocusNext, FIND),
+        KeyBinding::new("shift-tab", FocusPrevious, FIND),
+        KeyBinding::new("enter", Choose, FINDER),
+        KeyBinding::new("escape", CloseFinder, FINDER),
+        KeyBinding::new("down", ChooseNext, FINDER),
+        KeyBinding::new("up", ChoosePrevious, FINDER),
+        KeyBinding::new("tab", ChooseNext, FINDER),
+        KeyBinding::new("shift-tab", ChoosePrevious, FINDER),
+        KeyBinding::new("pagedown", ChooseNextPage, FINDER),
+        KeyBinding::new("pageup", ChoosePreviousPage, FINDER),
     ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([
@@ -145,6 +177,12 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-d", Delete, E),
             KeyBinding::new("ctrl-k", Kill, E),
             KeyBinding::new("cmd-shift-r", RenameNote, W),
+            KeyBinding::new("ctrl-n", ChooseNext, FINDER),
+            KeyBinding::new("ctrl-p", ChoosePrevious, FINDER),
+            KeyBinding::new("pagedown", ChooseNextPage, FINDER),
+            KeyBinding::new("pageup", ChoosePreviousPage, FINDER),
+            KeyBinding::new("cmd-up", FirstNote, LIST),
+            KeyBinding::new("cmd-down", LastNote, LIST),
             KeyBinding::new("cmd-h", Hide, None),
             KeyBinding::new("cmd-alt-h", HideOthers, None),
         ]);
@@ -199,6 +237,9 @@ pub fn menus(themes: &Themes) -> Vec<Menu> {
             MenuItem::action("Save", Save),
             MenuItem::action("Save As\u{2026}", SaveAs),
             MenuItem::action("Rename\u{2026}", RenameNote),
+            MenuItem::action("Move to Folder\u{2026}", MoveNote),
+            MenuItem::action("Move to Trash", TrashNote),
+            MenuItem::action("Put Back from Trash", PutBack),
             MenuItem::separator(),
             MenuItem::action(
                 if cfg!(target_os = "macos") {
@@ -218,10 +259,17 @@ pub fn menus(themes: &Themes) -> Vec<Menu> {
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
             MenuItem::separator(),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Find in Note\u{2026}", Find),
+            MenuItem::action("Find Next", FindNext),
+            MenuItem::action("Find Previous", FindPrevious),
+            MenuItem::action("Find Selected Words", FindSelection),
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
             MenuItem::action("Go to Notes", GoToList),
+            MenuItem::action("Find a Note\u{2026}", FindNote),
+            MenuItem::action("Show Folder or Tag\u{2026}", ShowFolderOrTag),
             MenuItem::separator(),
             MenuItem::action("Previous Note", PreviousNote),
             MenuItem::action("Next Note", NextNote),

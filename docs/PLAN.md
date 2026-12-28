@@ -100,7 +100,23 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** a real trackpad's momentum, a real drag at the screen's edge, and VoiceOver. Scrolling was tested with the events a trackpad sends.
 
-**Next, once the owner approves it.** Nothing after 3.4 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
+## Done: Phase 4, the everyday notebook
+
+2026-12-28. How it works is in [ARCHITECTURE](ARCHITECTURE.md#search), how it looks in [DESIGN](DESIGN.md#finding), and the figures are in [PERFORMANCE](PERFORMANCE.md#after-phase-4).
+
+- [x] Measured before choosing: no index, no database, no new dependency
+- [x] **Search** in every note by name or words, without accents, across line breaks and emphasis. 4 to 25 ms for a letter over 10,000 notes
+- [x] **One phrase** written three years ago found among 10,000 notes by keyboard alone, in English and in Vietnamese typed without accents
+- [x] **Find in a note**, next, previous, and the selected words
+- [x] **Places**: caret and scroll for the last 200 notes, and the folder or tag shown, after a restart too
+- [x] **Keyboard**: every part of it, with the list's Home, End and pages
+- [x] **Moving and the trash**, with putting back. Tried in a real app bundle with throwaway notes
+- [x] **Folders and tags**, unseen until used
+- [x] Looked at in the app's own drawing, off screen, in light and dark
+
+**Not seen or tried:** putting a note back with Finder's own command, VoiceOver, notes that are only in iCloud, and a first search on a slow or cold disk. Replacing words isn't there; it wasn't asked for.
+
+**Next, once the owner approves it.** Nothing after Phase 4 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
 
 ## Final product testing
 

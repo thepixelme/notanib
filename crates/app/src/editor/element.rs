@@ -176,6 +176,8 @@ pub struct Prepaint {
     frame: Rc<Frame>,
     hitbox: Hitbox,
     selection: Vec<Bounds<Pixels>>,
+    /// Words that were looked for, and whether they are the selected ones.
+    found: Vec<(Vec<Bounds<Pixels>>, bool)>,
     caret: Option<Bounds<Pixels>>,
     placeholder: Option<Line>,
 }
@@ -254,7 +256,13 @@ impl Element for EditorElement {
                 nodes: RefCell::default(),
             });
 
-            let selection = selection_bounds(editor, &frame);
+            let found = found_bounds(editor, &frame);
+            // A selected place has its own look, with or without the keyboard.
+            let selection = if found.iter().any(|(_, selected)| *selected) {
+                Vec::new()
+            } else {
+                bounds_of(&editor.selection.range(), &frame)
+            };
             let focused = editor.focus.is_focused(window) && window.is_window_active();
             let caret = (focused && editor.caret_shown && editor.selection.is_empty())
                 .then(|| frame.caret(editor.selection.head, editor.upstream))
@@ -270,6 +278,7 @@ impl Element for EditorElement {
                 hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 frame,
                 selection,
+                found,
                 caret,
                 placeholder,
             }
@@ -330,6 +339,9 @@ impl Element for EditorElement {
                 let color = theme.edge.unwrap_or(theme.row);
                 window.paint_quad(fill(line, color).corner_radii(QUOTE_LINE / 2.));
             }
+            for bounds in prepaint.found.iter().flat_map(|(bounds, _)| bounds) {
+                window.paint_quad(fill(*bounds, theme.selection).corner_radii(px(2.)));
+            }
             for bounds in &prepaint.selection {
                 window.paint_quad(fill(*bounds, color));
                 if let Some(edge) = theme.edge {
@@ -337,6 +349,20 @@ impl Element for EditorElement {
                     line.origin.y = line.bottom() - px(2.);
                     line.size.height = px(2.);
                     window.paint_quad(fill(line, edge));
+                }
+            }
+            // Which of them it is has to show even while the find bar has the
+            // keyboard, and not by colour alone.
+            for (bounds, selected) in &prepaint.found {
+                if !selected && theme.edge.is_none() {
+                    continue;
+                }
+                for bounds in bounds {
+                    let height = if *selected { px(2.) } else { px(1.) };
+                    let mut line = *bounds;
+                    line.origin.y = line.bottom() - height;
+                    line.size.height = height;
+                    window.paint_quad(fill(line, theme.accent));
                 }
             }
             if let Some(line) = &prepaint.placeholder {
@@ -871,8 +897,25 @@ fn underline(
     out
 }
 
-fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
-    let range = editor.selection.range();
+fn found_bounds(editor: &Editor, frame: &Frame) -> Vec<(Vec<Bounds<Pixels>>, bool)> {
+    let (Some(find), Some((_, first)), Some((_, last))) =
+        (&editor.finding, frame.lines.first(), frame.lines.last())
+    else {
+        return Vec::new();
+    };
+    let selected = editor.selection.range();
+    let from = find
+        .places
+        .partition_point(|place| place.end <= first.start);
+    find.places[from..]
+        .iter()
+        .take_while(|place| place.start < last.end())
+        .map(|place| (bounds_of(place, frame), *place == selected))
+        .collect()
+}
+
+/// Where a stretch of text is on screen.
+fn bounds_of(range: &Range<usize>, frame: &Frame) -> Vec<Bounds<Pixels>> {
     if range.is_empty() {
         return Vec::new();
     }
@@ -883,7 +926,7 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
         }
         let height = line.row_height;
         for row in 0..line.rows.len() {
-            let Some(span) = line.span_in_row(&range, row) else {
+            let Some(span) = line.span_in_row(range, row) else {
                 continue;
             };
             let last = row + 1 == line.rows.len();

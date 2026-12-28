@@ -4,11 +4,14 @@
 //! command-line tool or a mobile app reuse it later.
 
 pub mod buffer;
+pub mod fold;
+pub mod library;
 pub mod markdown;
 pub mod motion;
 pub mod note;
 pub mod recovery;
 pub mod store;
+pub mod trash;
 pub mod watch;
 
 pub use buffer::{Buffer, Edit, Merge, Selection};
