@@ -270,6 +270,8 @@ impl Editor {
         self.scroll.line = self.scroll.line.min(self.buffer.line_count() - 1);
         self.goal = None;
         self.upstream = false;
+        // What was under the mouse has moved.
+        self.drag = None;
         self.highlights.apply(edit);
         self.parse(cx);
         cx.emit(EditorEvent::Edited);
@@ -502,6 +504,8 @@ impl Editor {
         let Some((offset, upstream)) = frame.offset_at(event.position) else {
             return;
         };
+        // The text may have changed since that frame was drawn.
+        let offset = self.buffer.snap(offset);
         if event.modifiers.shift {
             let anchor = self.selection.anchor;
             self.select(
@@ -548,9 +552,10 @@ impl Editor {
     ) -> Range<usize> {
         match clicks {
             1 => offset..offset,
-            2 => self
-                .buffer
-                .word_at(frame.character_at(position).unwrap_or(offset)),
+            2 => {
+                let at = frame.character_at(position).unwrap_or(offset);
+                self.buffer.word_at(self.buffer.snap(at))
+            }
             _ => self.buffer.full_line(self.buffer.line_of(offset)),
         }
     }
@@ -567,6 +572,7 @@ impl Editor {
         let Some((offset, upstream)) = frame.offset_at(position) else {
             return;
         };
+        let offset = self.buffer.snap(offset);
         let unit = self.unit(clicks, offset, position, &frame);
         let selection = if unit.start < origin.start {
             Selection {

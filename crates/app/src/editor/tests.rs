@@ -318,3 +318,61 @@ fn a_name_field_stays_on_one_line(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(&main_key("v"));
     assert_eq!(editor.shown(cx), "two lines|");
 }
+
+#[gpui::test]
+fn typing_ends_a_drag_and_outlives_a_stale_frame(cx: &mut TestAppContext) {
+    // Once, a click whose release went unheard kept selecting what was typed,
+    // by offsets from the last frame, until one was past the end.
+    let (editor, cx) = note("a longer line", cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            let event = MouseDownEvent {
+                position: point(px(700.), px(60.)),
+                click_count: 1,
+                button: gpui::MouseButton::Left,
+                ..MouseDownEvent::default()
+            };
+            // No frame is drawn between these.
+            editor.mouse_down(&event, window, cx);
+            assert!(editor.selection.head > 1);
+            editor.select_all(&SelectAll, window, cx);
+            editor.replace_text_in_range(None, "x", window, cx);
+            editor.mouse_drag(event.position, window, cx);
+            assert_eq!(editor.selection, Selection::caret(1));
+            for clicks in 1..=3 {
+                let event = MouseDownEvent {
+                    click_count: clicks,
+                    ..event.clone()
+                };
+                editor.mouse_down(&event, window, cx);
+                editor.mouse_drag(event.position, window, cx);
+                assert!(editor.selection.range().end <= 1);
+            }
+            editor.replace_text_in_range(None, "y", window, cx);
+        });
+    });
+}
+
+#[gpui::test]
+fn a_click_that_ends_before_the_next_frame_is_only_a_click(cx: &mut TestAppContext) {
+    let (editor, cx) = note("one two", cx);
+    let position = point(px(700.), px(60.));
+    cx.update(|window, cx| {
+        for event in [
+            gpui::PlatformInput::MouseDown(MouseDownEvent {
+                position,
+                click_count: 1,
+                button: gpui::MouseButton::Left,
+                ..MouseDownEvent::default()
+            }),
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                position,
+                button: gpui::MouseButton::Left,
+                ..gpui::MouseUpEvent::default()
+            }),
+        ] {
+            window.dispatch_event(event, cx);
+        }
+    });
+    assert!(editor.read_with(cx, |editor, _| editor.drag.is_none()));
+}

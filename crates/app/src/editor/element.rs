@@ -188,7 +188,6 @@ impl Element for EditorElement {
         let theme = Theme::get(cx);
         let editor = self.editor.read(cx);
         let focus = editor.focus.clone();
-        let dragging = editor.drag.is_some();
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.editor.clone()),
@@ -222,7 +221,7 @@ impl Element for EditorElement {
             }
         });
 
-        self.listen(prepaint.hitbox.clone(), dragging, window);
+        self.listen(prepaint.hitbox.clone(), window);
     }
 }
 
@@ -242,7 +241,7 @@ fn paint_line(
 }
 
 impl EditorElement {
-    fn listen(&self, hitbox: Hitbox, dragging: bool, window: &mut Window) {
+    fn listen(&self, hitbox: Hitbox, window: &mut Window) {
         let editor = self.editor.clone();
         let over = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
@@ -264,29 +263,32 @@ impl EditorElement {
                 });
             }
         });
-        if dragging {
-            let editor = self.editor.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture {
-                    editor.update(cx, |editor, cx| {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            editor.mouse_drag(event.position, window, cx);
-                        } else {
-                            editor.drag = None;
-                        }
-                    });
-                }
-            });
-            let editor = self.editor.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    editor.update(cx, |editor, cx| {
+        // These listen even when nothing is being dragged. A quick click is
+        // over before the next frame, and its end must not go unheard.
+        let editor = self.editor.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture && editor.read(cx).drag.is_some() {
+                editor.update(cx, |editor, cx| {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        editor.mouse_drag(event.position, window, cx);
+                    } else {
                         editor.drag = None;
-                        cx.notify();
-                    });
-                }
-            });
-        }
+                    }
+                });
+            }
+        });
+        let editor = self.editor.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture
+                && event.button == MouseButton::Left
+                && editor.read(cx).drag.is_some()
+            {
+                editor.update(cx, |editor, cx| {
+                    editor.drag = None;
+                    cx.notify();
+                });
+            }
+        });
     }
 }
 
