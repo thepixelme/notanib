@@ -1,0 +1,57 @@
+//! The few signs in the window, drawn as thin as the letters beside them.
+
+use gpui::{Hsla, Styled, Svg, px, svg};
+
+pub struct Icon {
+    data: &'static str,
+    width: f32,
+    height: f32,
+}
+
+macro_rules! icon {
+    ($name:ident, $width:literal x $height:literal, $stroke:literal, $shapes:literal) => {
+        pub const $name: Icon = Icon {
+            data: concat!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 "#,
+                $width,
+                " ",
+                $height,
+                r#"" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width=""#,
+                $stroke,
+                r#"">"#,
+                $shapes,
+                "</svg>"
+            ),
+            width: $width as f32,
+            height: $height as f32,
+        };
+    };
+}
+
+icon!(SIDEBAR, 16 x 14, "1.1", r#"<rect x="0.6" y="0.6" width="14.8" height="12.8" rx="0.8"/><path d="M6.3 0.6v12.8"/>"#);
+icon!(SEARCH, 16 x 16, "1.2", r#"<circle cx="6.5" cy="6.5" r="5.9"/><path d="M10.8 10.8L15.3 15.4"/>"#);
+icon!(PLUS, 14 x 14, "1.2", r#"<path d="M7 0.6v12.8M0.6 7h12.8"/>"#);
+icon!(CROSS, 10 x 10, "1.1", r#"<path d="M0.6 0.6l8.8 8.8M9.4 0.6l-8.8 8.8"/>"#);
+icon!(CHECK, 14 x 10, "1.2", r#"<path d="M0.7 5.4l4.3 3.9L13.3 0.7"/>"#);
+icon!(DOWN, 9 x 6, "1", r#"<path d="M0.6 0.8L4.5 5.1L8.4 0.8"/>"#);
+icon!(RIGHT, 5 x 8, "1", r#"<path d="M0.6 0.5L4.4 4L0.6 7.5"/>"#);
+icon!(FOLDER, 16 x 13, "1.1", r#"<path d="M0.9 12V1.2h5.3l1.6 1.6h7.3V12z"/>"#);
+icon!(NOTE, 12 x 16, "1", r#"<path d="M0.8 0.8h6.8l3.6 3.6v10.8H0.8zM7.4 0.9v3.6h3.7M3.7 7.9h4.7M3.7 10.9h4.7"/>"#);
+
+/// A ribbon with a notch, hanging from the title bar.
+pub const RIBBON: Icon = Icon {
+    data: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 72"><path d="M0.33 0h15.33v72L8 64L0.33 72z"/></svg>"#,
+    width: 16.,
+    height: 72.,
+};
+// The same, only its edge.
+icon!(NO_RIBBON, 16 x 72, "1", r#"<path d="M0.83 -2V70.8L8 63.3L15.17 70.8V-2"/>"#);
+
+pub fn icon(icon: &Icon, color: Hsla) -> Svg {
+    svg()
+        .data(icon.data.as_bytes())
+        .flex_none()
+        .w(px(icon.width))
+        .h(px(icon.height))
+        .text_color(color)
+}

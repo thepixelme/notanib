@@ -1,6 +1,6 @@
 # notanib · Binding Ribbon
 
-The owner chose this layout on 2026-12-28. These twelve mockups replace the earlier Phase 6 designs. They show the intended interface. The app has not been updated yet.
+The owner chose this layout on 2026-12-28. These twelve mockups replace the earlier Phase 6 designs. They show the intended interface. The app was built to them the same day. What still differs is in [DESIGN](../../DESIGN.md#where-the-app-differs-from-the-pictures).
 
 | Light | Dark |
 | --- | --- |

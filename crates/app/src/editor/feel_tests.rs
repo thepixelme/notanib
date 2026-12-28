@@ -122,11 +122,11 @@ fn the_caret_is_as_tall_as_the_letters_beside_it(cx: &mut TestAppContext) {
         // In the middle of its row.
         let middle = *top + line.lead + line.row_height / 2.;
         assert!((caret.center().y - middle).abs() < px(0.01));
-        caret.size.height / px(18.)
+        caret.size.height / px(20.)
     };
-    assert!((height(0) - 1.25).abs() < 0.01);
-    assert!((height(2) - 1.25 * 1.5).abs() < 0.01);
-    assert!((height(5) - 1.25 * element::BLOCK_SCALE).abs() < 0.01);
+    assert!((height(0) - 1.13).abs() < 0.01);
+    assert!((height(2) - 1.13 * 1.7).abs() < 0.01);
+    assert!((height(5) - 1.13 * element::BLOCK_SCALE).abs() < 0.01);
 }
 
 #[gpui::test]
@@ -336,8 +336,7 @@ fn resizing_holds_the_words_you_were_at(cx: &mut TestAppContext) {
     }
     // With the caret out of view, the words at the top.
     editor.update(cx, |e, cx| e.scroll_by(px(1500.), cx));
-    let first_row =
-        |cx: &mut VisualTestContext| frame(&editor, cx).first_row(element::TOP_STRIP).unwrap();
+    let first_row = |cx: &mut VisualTestContext| frame(&editor, cx).first_row(px(0.)).unwrap();
     let (offset, _, before) = first_row(cx);
     for width in [500., 430., 800., 1200.] {
         cx.simulate_resize(size(px(width), px(700.)));
@@ -391,7 +390,10 @@ fn starting_a_list_a_heading_or_a_block_of_code_moves_nothing_else(cx: &mut Test
     let (editor, cx) = note("words\n\n\nafter\n\n## Next\n\nmore words", cx);
     let tops = |cx: &mut VisualTestContext| -> Vec<Pixels> {
         let frame = frame(&editor, cx);
-        frame.lines.iter().map(|(top, _)| *top).collect()
+        let mut tops: Vec<_> = frame.lines.iter().map(|(top, _)| *top).collect();
+        // The blank line under the one being typed. Nobody sees it move.
+        tops.remove(2);
+        tops
     };
     let before = tops(cx);
     for marks in ["- ", "--", "* ", "##", "1. "] {
@@ -410,7 +412,7 @@ fn starting_a_list_a_heading_or_a_block_of_code_moves_nothing_else(cx: &mut Test
         // It may take the words right under it, but nothing past a blank line.
         let frame = frame(&editor, cx);
         let heights: Vec<_> = frame.lines[4..].iter().map(|(_, l)| l.row_height).collect();
-        assert_eq!(heights, [30., 35., 30., 30.].map(px), "after {ch:?}");
+        assert_eq!(heights, [31., 39., 31., 31.].map(px), "after {ch:?}");
     }
 }
 

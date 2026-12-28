@@ -217,3 +217,29 @@ It takes about a minute. Leave the windows uncovered.
 It costs more: 0.2 to 2.4 ms for a key. The slowest key took 8.0 ms, in the 10 MB note, just inside one frame at 120 Hz. In the first run, turning pages in the 10 MB note gave 0.39 for Phase 4, which didn't repeat.
 
 **Not measured:** start, and the time from a key to the screen itself. Both need windows in front of everything else, and the Mac was in use.
+
+## After Phase 6
+
+2026-12-28, against a build of Phase 5, one after the other on the same Mac, in a window of 1200 × 800 drawn off screen with the real fonts. Milliseconds to handle a key and lay out and draw the whole window, p50 / p99, as [above](#after-phase-5). The notes were written anew, with varied paragraphs, so the figures aren't comparable with the earlier tables. The page of Phase 6 also shows wider rows and larger letters.
+
+| | Phase 5 | Phase 6 |
+| --- | --- | --- |
+| Typing, in a notebook of 10,000 notes | 3.06 / 3.88 | 2.53 / 2.93 |
+| Moving the caret there | 3.20 / 4.41 | 2.58 / 3.25 |
+| Typing, 10 KB, one note in the folder | 1.85 / 2.35 | 2.05 / 2.44 |
+| Typing, 1 MB | 0.95 / 2.11 | 1.02 / 2.24 |
+| Typing, 10 MB | 1.60 / 2.08 | 1.65 / 2.05 |
+| Typing, dense | 2.27 / 2.82 | 1.96 / 2.55 |
+| Turning pages, 10 KB | 1.82 / 5.14 | 2.01 / 4.95 |
+| Turning pages, 1 MB | 3.09 / 5.02 | 3.21 / 6.65 |
+| Turning pages, 10 MB | 3.07 / 4.27 | 3.17 / 4.71 |
+| Turning pages, dense | 4.85 / 6.28 | 3.48 / 5.19 |
+| Starting on 10,000 notes, drawing once off screen and quitting, p50 of 15 | 218 | 215 |
+| Timeline to Folders with 50 folders open, 10,000 notes | | 3.53 / 5.55 |
+| Most memory used, 10 KB | 24 MB | 24 MB |
+
+It is faster where there are many notes in the list or many styles on the page, since lines that didn't change aren't shaped again. In a folder with a single note it costs up to 0.2 ms more: the window has more in it. Two runs of the same build differ by about as much.
+
+The 1 MB, 10 MB and dense rows were taken before the wordmark was made cheaper, and weren't repeated.
+
+**Not measured:** start as a person sees it, and the time from a key to the screen itself.

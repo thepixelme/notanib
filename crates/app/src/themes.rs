@@ -1,4 +1,4 @@
-//! Theme files: the four that come with notanib, and the ones in the writer's
+//! Theme files: the five that come with notanib, and the ones in the writer's
 //! themes folder. A theme is colours in a TOML file and nothing else.
 //!
 //! Files come from other people, so nothing in one is trusted. A file is read
@@ -13,8 +13,14 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-const BUILT_IN: [(&str, &str); 4] = [
-    (DEFAULT, include_str!("../themes/european-atelier.toml")),
+const BUILT_IN: [(&str, &str); 5] = [
+    (DEFAULT, include_str!("../themes/bordeaux-heritage.toml")),
+    // Known by these ids since before they had their present names. Someone's
+    // choice is kept by id, so the ids stay.
+    (
+        "european-atelier",
+        include_str!("../themes/european-atelier.toml"),
+    ),
     (
         "japanese-stationery",
         include_str!("../themes/japanese-stationery.toml"),
@@ -25,7 +31,7 @@ const BUILT_IN: [(&str, &str); 4] = [
     ),
     ("original", include_str!("../themes/original.toml")),
 ];
-const DEFAULT: &str = "european-atelier";
+const DEFAULT: &str = "bordeaux-heritage";
 
 /// The version of the format this notanib reads.
 const FORMAT: i64 = 1;
@@ -330,6 +336,8 @@ struct Palette {
     soft: Option<Color>,
     faint: Option<Color>,
     selection: Option<Color>,
+    ribbon: Option<Color>,
+    line: Option<Color>,
 }
 
 #[derive(Clone, Copy)]
@@ -378,6 +386,8 @@ fn parse(text: &str) -> Result<(String, Pair), String> {
             soft: own(palette.soft),
             faint: own(palette.faint),
             selection: own(palette.selection),
+            ribbon: own(palette.ribbon),
+            line: own(palette.line),
         });
         moved.extend(names.iter().map(|name| format!("{when} {name}")));
         theme

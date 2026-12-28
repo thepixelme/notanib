@@ -2,12 +2,12 @@
 //! that stay out of sight until they are asked for.
 
 use super::*;
-use crate::config::Shown;
+use crate::config::{Shown, View};
 use crate::finder::{Finder, FinderEvent, Kind};
 use notanib_core::fold::Query;
 use notanib_core::library::Hit;
 use notanib_core::trash;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
 /// Reading every note waits this long, so that it isn't in the way of starting.
@@ -34,6 +34,8 @@ pub(super) struct OpenFinder {
 pub(super) struct Trashed {
     now: PathBuf,
     was: PathBuf,
+    /// It had a bookmark.
+    marked: bool,
 }
 
 impl Workspace {
@@ -42,7 +44,9 @@ impl Workspace {
     /// Reads the notes that changed. Soon rather than now when nothing waits.
     pub(super) fn read_notes(&mut self, cx: &mut Context<Self>) {
         // The list needs them now if it is to show a tag.
-        let waited_for = self.finder.is_some() || matches!(self.state.shown, Shown::Tag(_));
+        let waited_for = self.finder.is_some()
+            || self.search.is_some()
+            || matches!(self.state.shown, Shown::Tag(_));
         let wait = if !waited_for && !self.library_read {
             READ_AFTER
         } else {
@@ -60,10 +64,12 @@ impl Workspace {
                 this.library = library.clone();
                 this.library_read = true;
                 this.relist();
-                if this.listed.is_empty() && this.state.shown != Shown::All {
+                let filtered = this.state.view == View::Timeline && this.search.is_none();
+                if filtered && this.listed.is_empty() && this.state.shown != Shown::All {
                     // The last note left that folder, or lost that tag.
                     this.show_only(Shown::All, cx);
                 }
+                this.look(cx);
                 if let Some(open) = &this.finder {
                     let set = |finder: &mut Finder, cx: &mut Context<Finder>| {
                         finder.set_library(library, cx);
@@ -98,21 +104,43 @@ impl Workspace {
 
     /// Works out which notes the list shows.
     pub(super) fn relist(&mut self) {
+        self.tree.clear();
+        if let Some(hits) = self.search.as_ref().and_then(|search| search.hits.as_ref()) {
+            let by_path: HashMap<&Path, usize> = self
+                .notes
+                .iter()
+                .enumerate()
+                .map(|(ix, entry)| (entry.path.as_path(), ix))
+                .collect();
+            let found = hits
+                .iter()
+                .filter_map(|(path, _)| by_path.get(path.as_path()));
+            self.listed = found.copied().collect();
+            return;
+        }
         let all = 0..self.notes.len();
+        match self.state.view {
+            View::Folders => return self.grow_tree(),
+            View::Bookmarks => {
+                let marked: HashSet<&PathBuf> = self.state.bookmarks.iter().collect();
+                self.listed = all
+                    .filter(|ix| marked.contains(&self.notes[*ix].path))
+                    .collect();
+                return;
+            }
+            View::Timeline => {}
+        }
         self.listed = match &self.state.shown {
             Shown::All => all.collect(),
             Shown::Folder(folder) => all
                 .filter(|ix| is_inside(&self.notes[*ix].folder, folder))
                 .collect(),
             Shown::Tag(tag) => {
-                let tagged: std::collections::HashSet<_> =
-                    self.library.tagged(tag).into_iter().collect();
+                let tagged: HashSet<_> = self.library.tagged(tag).into_iter().collect();
                 all.filter(|ix| tagged.contains(&self.notes[*ix].path))
                     .collect()
             }
         };
-        self.organised =
-            self.library.has_tags() || self.notes.iter().any(|entry| !entry.folder.is_empty());
     }
 
     /// Where a note is in the list.
@@ -123,9 +151,12 @@ impl Workspace {
     }
 
     pub(super) fn show_only(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        self.search = None;
+        self.state.view = View::Timeline;
         self.state.shown = shown;
         self.relist();
-        let open = self.current().and_then(|path| self.place_in_list(path));
+        cx.set_menus(keys::menus(&self.themes, &self.state));
+        let open = self.current().and_then(|path| self.row_of(path));
         self.list
             .scroll_to_item(open.unwrap_or(0), ScrollStrategy::Nearest);
         self.remember();
@@ -172,8 +203,7 @@ impl Workspace {
             .filter_map(|path| by_path.get(path).copied())
             .take(RECENT)
             .collect();
-        let known: std::collections::HashSet<&Path> =
-            before.iter().map(|entry| entry.path.as_path()).collect();
+        let known: HashSet<&Path> = before.iter().map(|entry| entry.path.as_path()).collect();
         let rest = self.notes.iter().filter(|entry| {
             !known.contains(entry.path.as_path()) && Some(entry.path.as_path()) != open
         });
@@ -289,12 +319,20 @@ impl Workspace {
         self.close_finder(window, cx);
         match event {
             FinderEvent::Note(path, found) => {
+                if self.search.take().is_some() {
+                    self.relist();
+                }
                 if self.place_in_list(path).is_none() {
-                    self.show_only(Shown::All, cx);
+                    match self.state.view {
+                        View::Timeline => self.show_only(Shown::All, cx),
+                        View::Folders => {
+                            self.open_folders_to(&self.folder_of(path).unwrap_or_default());
+                            self.relist();
+                        }
+                        View::Bookmarks => {}
+                    }
                 }
-                if let Some(ix) = self.place_in_list(path) {
-                    self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
-                }
+                self.scroll_to(path, ScrollStrategy::Nearest);
                 self.open_note(path, window, cx);
                 if let Some((words, place)) = found {
                     self.words = words.clone();
@@ -439,8 +477,8 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .h(px(TITLEBAR_HEIGHT))
-                .pl(px(self.notice_margin()))
+                .h(px(BAR))
+                .pl(px(self.bar_margin()))
                 .pr(px(14.))
                 .bg(theme.notice)
                 .child(
@@ -560,7 +598,8 @@ impl Workspace {
             About::Trash,
             format!("\u{201c}{title}\u{201d} is in the trash.").into(),
         ));
-        self.trashed = now.map(|now| Trashed { now, was });
+        let marked = self.unmark(&was);
+        self.trashed = now.map(|now| Trashed { now, was, marked });
         self.offer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(OFFER_FOR).await;
             this.update(cx, |this, cx| {
@@ -591,7 +630,7 @@ impl Workspace {
     }
 
     pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Trashed { now, was }) = self.trashed.take() else {
+        let Some(Trashed { now, was, marked }) = self.trashed.take() else {
             return;
         };
         let work = cx.background_spawn(async move {
@@ -604,6 +643,9 @@ impl Workspace {
                 this.over(About::Trash);
                 match result {
                     Ok(()) => {
+                        if marked && !this.state.bookmarks.contains(&was) {
+                            this.state.bookmarks.push(was.clone());
+                        }
                         this.open_note(&was, window, cx);
                         this.scan(cx);
                     }
@@ -611,7 +653,7 @@ impl Workspace {
                         this.say(format!(
                             "Couldn't put it back: {error}. It is still in the trash"
                         ));
-                        this.trashed = Some(Trashed { now, was });
+                        this.trashed = Some(Trashed { now, was, marked });
                     }
                 }
                 cx.notify();

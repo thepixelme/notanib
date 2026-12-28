@@ -16,8 +16,8 @@ mod tests;
 
 use crate::config::Typography;
 use crate::theme::Theme;
-pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
+pub use element::{Page, side_margin};
 pub use format::Styles;
 use gpui::{
     App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
@@ -27,6 +27,7 @@ use gpui::{
 use layout::Line;
 use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
+pub use part::tighten;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -238,6 +239,8 @@ pub struct Editor {
     highlights: Highlights,
     parsing: Option<Task<()>>,
     mode: Mode,
+    /// There is nothing on screen but the page.
+    quiet: bool,
     /// Marks are left out of what is drawn.
     formatted: bool,
     /// What the next letter will be, if that isn't up to where it lands.
@@ -254,6 +257,7 @@ pub struct Editor {
     caret_bottom: Option<Pixels>,
     scrollbar_shown: bool,
     scrollbar_timer: Option<Task<()>>,
+    parts: Rc<part::Parts>,
     caret_shown: bool,
     blink: Option<Task<()>>,
     drag: Option<Drag>,
@@ -330,6 +334,7 @@ impl Editor {
             highlights: Highlights::default(),
             parsing: None,
             mode,
+            quiet: false,
             formatted: false,
             style: None,
             styled: None,
@@ -341,6 +346,7 @@ impl Editor {
             caret_bottom: None,
             scrollbar_shown: false,
             scrollbar_timer: None,
+            parts: Rc::default(),
             caret_shown: true,
             blink: None,
             drag: None,
@@ -355,6 +361,13 @@ impl Editor {
             frame: Rc::default(),
             focus,
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_quiet(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        if self.quiet != quiet {
+            self.quiet = quiet;
+            cx.notify();
         }
     }
 
@@ -705,7 +718,7 @@ impl Editor {
                 } else if line.number > 0 {
                     let next = self.line(line.number - 1, window, cx);
                     let last = next.rows.len() - 1;
-                    let by = line.lead + next.row_height;
+                    let by = line.lead + next.row_height + next.tail;
                     (next, last, by)
                 } else {
                     return (line, row, gone, true);
@@ -714,7 +727,7 @@ impl Editor {
                 (line.clone(), row + 1, line.row_height)
             } else if line.number + 1 < self.buffer.line_count() {
                 let next = self.line(line.number + 1, window, cx);
-                let by = line.row_height + next.lead;
+                let by = line.row_height + line.tail + next.lead;
                 (next, 0, by)
             } else {
                 return (line, row, gone, true);
@@ -730,7 +743,7 @@ impl Editor {
     /// A page is what the window shows, less two rows to find your place by.
     fn page(&self) -> Pixels {
         self.frame.borrow().as_ref().map_or(px(400.), |frame| {
-            let shown = frame.bounds.size.height - element::TOP_STRIP;
+            let shown = frame.bounds.size.height;
             (shown - frame.line_height * 2.).max(frame.line_height)
         })
     }
@@ -1146,7 +1159,7 @@ impl Editor {
             // The highest and lowest starts that keep the caret in view.
             let latest = Scroll {
                 line: number,
-                offset: top - room - element::TOP_STRIP,
+                offset: top - room,
             };
             let earliest = Scroll {
                 line: number,
@@ -1212,7 +1225,7 @@ impl Editor {
         if self.hold.is_none() {
             self.hold = self.frame.borrow().as_ref().and_then(|frame| {
                 let view = frame.bounds;
-                let shown = view.top() + element::TOP_STRIP..view.bottom();
+                let shown = view.top()..view.bottom();
                 let caret = frame
                     .caret_bounds(self.selection.head, self.upstream)
                     .filter(|caret| caret.top() >= shown.start && caret.bottom() <= shown.end)
@@ -1278,7 +1291,7 @@ impl Editor {
         };
         // The mouse can't leave a window that fills the screen, so past the edge
         // starts a little inside it.
-        let top = frame.bounds.top() + element::TOP_STRIP.max(px(8.));
+        let top = frame.bounds.top() + px(8.);
         let bottom = frame.bounds.bottom() - px(8.);
         let past = (drag.position.y - drag.position.y.clamp(top, bottom)) / px(1.);
         if past == 0. || !drag.moved {

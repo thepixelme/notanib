@@ -4,8 +4,10 @@
 mod bench;
 mod config;
 mod contrast;
+mod dates;
 mod editor;
 mod finder;
+mod icons;
 mod keys;
 mod theme;
 mod themes;
@@ -125,7 +127,7 @@ fn quit(cx: &mut App) {
 }
 
 fn window_options(state: &State, cx: &App) -> WindowOptions {
-    let default = size(px(1040.), px(760.));
+    let default = size(px(1200.), px(800.));
     let bounds = match state.window {
         // A display that is gone would leave the window out of reach.
         Some([x, y, width, height])
@@ -146,9 +148,10 @@ fn window_options(state: &State, cx: &App) -> WindowOptions {
             // The paper runs to the top edge on a Mac. Elsewhere the system's
             // own bar stays, with its buttons.
             appears_transparent: cfg!(target_os = "macos"),
-            traffic_light_position: cfg!(target_os = "macos").then(|| point(px(14.), px(13.))),
+            traffic_light_position: cfg!(target_os = "macos").then(|| point(px(19.), px(18.))),
         }),
         app_id: Some("com.notanib.notanib".into()),
+        app_owns_titlebar_drag: true,
         // Focused by main once it is open. See there.
         focus: false,
         ..WindowOptions::default()

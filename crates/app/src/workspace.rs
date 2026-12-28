@@ -1,7 +1,7 @@
 //! The window: a list of notes, the note being written, and the rules for
 //! keeping what is on screen and what is on disk the same.
 
-use crate::config::{Paths, Place, Settings, Shown, State, Typography};
+use crate::config::{Paths, Place, Settings, Shown, State, Typography, View};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::keys;
 use crate::theme::Theme;
@@ -27,6 +27,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod format_bar;
 mod organise;
+mod sidebar;
+mod title_bar;
 
 actions!(
     notanib,
@@ -72,6 +74,21 @@ actions!(
         LastNote,
         NextNotes,
         PreviousNotes,
+        OpenRow,
+        OpenBranch,
+        CloseBranch,
+        ToggleFocus,
+        ToggleBookmark,
+        ShowTimeline,
+        ShowFolders,
+        ShowBookmarks,
+        NextView,
+        PreviousView,
+        ChooseView,
+        CloseViews,
+        SearchNotes,
+        OpenFound,
+        CloseSearch,
     ]
 );
 
@@ -92,13 +109,11 @@ const RETRY_WITHIN: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_millis(250);
 /// How long a window may wait to open with its note already in it.
 const FIRST_NOTE_WITHIN: Duration = Duration::from_millis(100);
-const SIDEBAR_WIDTH: f32 = 240.;
+const SIDEBAR_WIDTH: f32 = 324.;
 /// The narrowest window that has room for the list, 320 px of text and margins.
-const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 24.;
-const TITLEBAR_HEIGHT: f32 = 38.;
-const ROW_HEIGHT: f32 = 32.;
-/// Where the names in the list start.
-const LIST_MARGIN: f32 = 20.;
+const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 32.;
+/// A bar above the page, with something to know or to type.
+const BAR: f32 = 38.;
 /// The line around what has the keyboard, border_2.
 const RING: f32 = 2.;
 /// The stroke beside the open note.
@@ -230,8 +245,18 @@ pub struct Workspace {
     /// The open note and the date it had when it was opened. It keeps its
     /// place in the list until it is left.
     held: Option<(PathBuf, SystemTime)>,
-    /// There are folders or tags, so the list's name leads to them.
-    organised: bool,
+    /// The rows of the list, when it shows the folders. Empty otherwise.
+    tree: Vec<sidebar::Branch>,
+    /// The folder the keyboard is on in the list.
+    on_folder: Option<String>,
+    menu: Option<sidebar::ViewMenu>,
+    menu_focus: FocusHandle,
+    /// Where the mouse was pressed to shut the menu.
+    menu_shut: Option<gpui::Point<gpui::Pixels>>,
+    search: Option<sidebar::Search>,
+    /// Focus: nothing on screen but the page.
+    quiet: bool,
+    window: gpui::AnyWindowHandle,
     library: Library,
     library_read: bool,
     finder: Option<organise::OpenFinder>,
@@ -317,7 +342,14 @@ impl Workspace {
             notes: Vec::new(),
             listed: Vec::new(),
             held: None,
-            organised: false,
+            tree: Vec::new(),
+            on_folder: None,
+            menu: None,
+            menu_focus: cx.focus_handle(),
+            menu_shut: None,
+            search: None,
+            quiet: false,
+            window: window.window_handle(),
             library: Library::default(),
             library_read: false,
             finder: None,
@@ -446,7 +478,7 @@ impl Workspace {
                         this.notes = notes;
                         this.sort();
                         this.relist();
-                        let open = this.current().and_then(|path| this.place_in_list(path));
+                        let open = this.current().and_then(|path| this.row_of(path));
                         if let Some(open) = open.filter(|_| first) {
                             this.list.scroll_to_item(open, ScrollStrategy::Center);
                         }
@@ -487,6 +519,8 @@ impl Workspace {
                 this.library = Library::default();
                 this.library_read = false;
                 this.state.shown = Shown::All;
+                this.search = None;
+                this.menu = None;
                 this.relist();
                 this.show_folder(folder, window, cx);
                 window.focus(&this.focus, cx);
@@ -696,6 +730,7 @@ impl Workspace {
             let mut editor = Editor::note(file.text().clone(), window, cx);
             editor.set_placeholder("Start writing");
             editor.set_formatted(!self.state.source, cx);
+            editor.set_quiet(self.quiet, cx);
             if let Some(place) = self.state.place(path) {
                 editor.restore_place(as_kept(place));
             }
@@ -742,9 +777,7 @@ impl Workspace {
         // The note before it goes to where its date puts it.
         self.sort();
         self.relist();
-        if let Some(ix) = self.place_in_list(path) {
-            self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
-        }
+        self.scroll_to(path, ScrollStrategy::Nearest);
         self.path_changed(window);
         cx.notify();
     }
@@ -1273,14 +1306,24 @@ impl Workspace {
             return;
         };
         // Where the writer is looking, or at the top.
-        let folder = match &self.state.shown {
-            Shown::Folder(inside) => folder.join(inside),
+        if self.search.take().is_some() {
+            self.relist();
+        }
+        let folder = match (self.state.view, &self.state.shown) {
+            (View::Folders, _) => {
+                let open = self.current().and_then(|path| self.folder_of(path));
+                let inside = self.on_folder.clone().or(open).unwrap_or_default();
+                self.open_folders_to(&inside);
+                folder.join(inside)
+            }
+            (View::Timeline, Shown::Folder(inside)) => folder.join(inside),
+            (View::Bookmarks, _) | (_, Shown::Tag(_)) => {
+                // It has no bookmark or tag yet, so it wouldn't be in the list.
+                self.show_only(Shown::All, cx);
+                folder
+            }
             _ => folder,
         };
-        if matches!(self.state.shown, Shown::Tag(_)) {
-            // It has no tag yet, so it wouldn't be in the list.
-            self.show_only(Shown::All, cx);
-        }
         let make = cx.background_spawn(async move { store::create(&folder) });
         cx.spawn_in(window, async move |this, cx| {
             let made = make.await;
@@ -1301,6 +1344,7 @@ impl Workspace {
 
     fn rename_open_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.note.as_ref().map(|note| note.path.clone()) {
+            self.set_quiet(false, cx);
             if !self.narrow {
                 self.state.sidebar_hidden = false;
             }
@@ -1316,11 +1360,15 @@ impl Workspace {
             this.finish_renaming(window, cx);
         });
         if self.place_in_list(&path).is_none() {
-            self.show_only(Shown::All, cx);
+            if self.state.view == View::Folders {
+                self.search = None;
+                self.open_folders_to(&self.folder_of(&path).unwrap_or_default());
+                self.relist();
+            } else {
+                self.show_only(Shown::All, cx);
+            }
         }
-        if let Some(ix) = self.place_in_list(&path) {
-            self.list.scroll_to_item(ix, ScrollStrategy::Nearest);
-        }
+        self.scroll_to(&path, ScrollStrategy::Nearest);
         self.renaming = Some(Renaming {
             path,
             editor,
@@ -1391,6 +1439,13 @@ impl Workspace {
                         if let Some(held) = this.held.as_mut().filter(|held| held.0 == path) {
                             held.0.clone_from(&renamed);
                         }
+                        let hits = this.search.iter_mut().flat_map(|search| &mut search.hits);
+                        let hits = hits.flatten().map(|(path, _)| path);
+                        for known in this.state.bookmarks.iter_mut().chain(hits) {
+                            if *known == path {
+                                known.clone_from(&renamed);
+                            }
+                        }
                         if let Some(entry) = this.notes.iter_mut().find(|e| e.path == path) {
                             entry.path = renamed.clone();
                             entry.title = store::title(&renamed);
@@ -1399,6 +1454,10 @@ impl Workspace {
                                 && let Ok(folder) = folder.strip_prefix(root)
                             {
                                 entry.folder = folder.to_string_lossy().into_owned();
+                            }
+                            let folder = entry.folder.clone();
+                            if this.state.view == View::Folders {
+                                this.open_folders_to(&folder);
                             }
                             this.relist();
                         }
@@ -1413,6 +1472,7 @@ impl Workspace {
                             note.path = renamed;
                             this.path_changed(window);
                         }
+                        this.remember();
                         this.scan(cx);
                     }
                     Err(error) => this.say(error),
@@ -1450,39 +1510,29 @@ impl Workspace {
             .map(PathBuf::as_path)
     }
 
-    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(last) = self.listed.len().checked_sub(1) else {
-            return;
-        };
-        let current = self.current().and_then(|path| self.place_in_list(path));
-        let next = match current {
-            Some(ix) => ix.saturating_add_signed(by).min(last),
-            None if by == isize::MAX => last,
-            None => 0,
-        };
-        self.list.scroll_to_item(next, ScrollStrategy::Nearest);
-        let path = self.notes[self.listed[next]].path.clone();
-        let from_list = self.list_focus.is_focused(window);
-        self.go_to(&path, !from_list, window, cx);
-    }
-
     fn go_to_list(&mut self, _: &GoToList, window: &mut Window, cx: &mut Context<Self>) {
         if self.folder.is_none() {
             return;
         }
-        if self.narrow {
-            self.list_over = true;
-        } else {
-            self.state.sidebar_hidden = false;
-        }
+        self.bring_list(cx);
+        self.on_folder = None;
         window.focus(&self.list_focus.clone(), cx);
         cx.notify();
     }
 
     fn go_to_page(&mut self, _: &GoToPage, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.list_focus.is_focused(window) {
-            self.close_find_bar(window, cx);
+        let from_list = self.list_focus.is_focused(window);
+        if !from_list {
+            // One thing at a time, the last one first.
+            if self.find_bar.is_some() {
+                self.close_find_bar(window, cx);
+            } else if self.search.is_some() && self.list_shown() {
+                self.close_search(window, cx);
+            } else {
+                self.set_quiet(false, cx);
+            }
         }
+        self.on_folder = None;
         if self.note.is_none() && self.list_focus.is_focused(window) {
             // Return on a list with nothing chosen yet.
             self.step(0, window, cx);
@@ -1808,6 +1858,20 @@ impl Render for Workspace {
         self.list_over &= self.narrow;
         let notice = self.notice(theme, cx);
         self.keep_focus(notice.as_ref().map(|(text, _)| text.clone()), window, cx);
+        // Without the room it lies over the page, which then stays as it is.
+        let list = (self.folder.is_some() && self.list_shown()).then(|| {
+            let most = window.viewport_size().width - px(56.);
+            self.sidebar(px(SIDEBAR_WIDTH).min(most), theme, cx)
+        });
+        let (beside, over) = if self.narrow {
+            (None, list)
+        } else {
+            (list, None)
+        };
+        let mut page = window.viewport_size().width;
+        if beside.is_some() {
+            page -= px(SIDEBAR_WIDTH);
+        }
         div()
             .id("workspace")
             .key_context("Workspace")
@@ -1872,15 +1936,32 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::go_to_page))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                if this.narrow {
-                    this.list_over = !this.list_over;
-                } else {
-                    this.state.sidebar_hidden = !this.state.sidebar_hidden;
-                    this.remember();
-                }
-                cx.notify();
+            .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::toggle_focus))
+            .on_action(cx.listener(Self::toggle_bookmark))
+            .on_action(cx.listener(|this, _: &ShowTimeline, _, cx| {
+                this.show_view(View::Timeline, cx);
             }))
+            .on_action(cx.listener(|this, _: &ShowFolders, _, cx| {
+                this.show_view(View::Folders, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowBookmarks, _, cx| {
+                this.show_view(View::Bookmarks, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextView, _, cx| this.step_menu(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousView, _, cx| this.step_menu(-1, cx)))
+            .on_action(cx.listener(Self::choose_view))
+            .on_action(cx.listener(|this, _: &CloseViews, window, cx| {
+                this.close_menu(window, cx);
+            }))
+            .on_action(cx.listener(Self::search_notes))
+            .on_action(cx.listener(Self::open_found))
+            .on_action(cx.listener(|this, _: &CloseSearch, window, cx| {
+                this.close_search(window, cx);
+            }))
+            .on_action(cx.listener(Self::open_row))
+            .on_action(cx.listener(Self::open_branch))
+            .on_action(cx.listener(Self::close_branch))
             .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
                 this.zoom(this.state.zoom + 1, window, cx);
             }))
@@ -1890,30 +1971,47 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom(0, window, cx)))
             .relative()
             .flex()
+            .flex_col()
             .size_full()
             .bg(theme.paper)
             .font_family(".SystemUIFont")
             .text_size(px(13.))
             .text_color(theme.ink)
-            .when(self.folder.is_some() && self.list_shown(), |el| {
-                el.child(self.sidebar(theme, cx))
-            })
+            .child(self.title_bar(theme, cx))
             .child(
                 div()
+                    .relative()
                     .flex()
-                    .flex_col()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .children(notice.map(|(_, notice)| notice))
-                    .children(self.find_bar(theme, cx))
-                    .children(self.link_bar(theme, cx))
-                    .child(div().flex_1().min_h_0().child(match &self.note {
-                        Some(note) => note.editor.clone().into_any_element(),
-                        None if self.opening.is_some() => div().into_any_element(),
-                        None => self.empty(theme, window, cx),
-                    }))
-                    .children(self.format_bar(theme, window, cx)),
+                    .min_h_0()
+                    .children(beside)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .children(notice.map(|(_, notice)| notice))
+                            .children(self.find_bar(theme, cx))
+                            .children(self.link_bar(theme, cx))
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(match &self.note {
+                                        Some(note) => note.editor.clone().into_any_element(),
+                                        None if self.opening.is_some() => div().into_any_element(),
+                                        None => self.empty(theme, window, cx),
+                                    })
+                                    .children(self.ribbon(page, theme, cx)),
+                            )
+                            .children(self.format_bar(theme, window, cx)),
+                    )
+                    .children(
+                        over.map(|list| div().absolute().left_0().top_0().h_full().child(list)),
+                    ),
             )
             .children(self.finder.as_ref().map(|open| open.finder.clone()))
     }
@@ -1921,192 +2019,14 @@ impl Render for Workspace {
 
 impl Workspace {
     fn list_shown(&self) -> bool {
-        if self.narrow {
+        if self.quiet {
+            false
+        } else if self.narrow {
             // A name is changed in the list.
             self.list_over || self.renaming.is_some()
         } else {
             !self.state.sidebar_hidden
         }
-    }
-
-    fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let name = self
-            .folder
-            .as_deref()
-            .and_then(Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let name = match &self.state.shown {
-            Shown::All => name,
-            shown => shown.name(),
-        };
-        let titlebar = if cfg!(target_os = "macos") {
-            TITLEBAR_HEIGHT
-        } else {
-            8.
-        };
-        let chosen = self
-            .current()
-            .is_some_and(|path| self.place_in_list(path).is_some());
-        let ring = if chosen { 0. } else { RING };
-        div()
-            .id("sidebar")
-            .track_focus(&self.sidebar_focus)
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(SIDEBAR_WIDTH))
-            .h_full()
-            .bg(theme.list)
-            .pt(px(titlebar))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .h(px(44.))
-                    .pl(px(LIST_MARGIN))
-                    .pr(px(10.))
-                    .child(
-                        div()
-                            .id("list-name")
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font(Typography::get(cx).text)
-                            .text_size(px(17.))
-                            .line_height(px(24.))
-                            .text_color(theme.heading)
-                            .when(self.organised, |el| {
-                                el.cursor_pointer()
-                                    .hover(|el| el.text_color(theme.accent))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.show_place(&ShowFolderOrTag, window, cx);
-                                    }))
-                            })
-                            .child(name),
-                    )
-                    .child(button("find-note", "Find", theme).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.find_note(&FindNote, window, cx);
-                        },
-                    )))
-                    .child(
-                        button("new-note", "New", theme)
-                            .aria_label("New note")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_note(&NewNote, window, cx);
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .id("list")
-                    .key_context("List")
-                    .track_focus(&self.list_focus)
-                    .role(Role::ListBox)
-                    .aria_label("Notes")
-                    .aria_size_of_set(self.listed.len())
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    // The open note wears the ring, when there is one.
-                    .when(!chosen, |el| focus_ring(el, theme).mt(px(-RING)))
-                    .child(
-                        uniform_list(
-                            "notes",
-                            self.listed.len(),
-                            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
-                                range
-                                    .filter_map(|ix| this.row(ix, ring, theme, window, cx))
-                                    .collect::<Vec<_>>()
-                            }),
-                        )
-                        .track_scroll(&self.list)
-                        .size_full(),
-                    ),
-            )
-    }
-
-    fn row(
-        &self,
-        ix: usize,
-        // The list's own ring, when it has one, is outside this row.
-        ring: f32,
-        theme: Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let entry = self.notes.get(*self.listed.get(ix)?)?;
-        let open = self.current() == Some(entry.path.as_path());
-        let row = div()
-            .id(("note", ix))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .pl(px(LIST_MARGIN - RING - ring))
-            .pr(px(12.))
-            .border_2()
-            .border_color(gpui::transparent_black())
-            .font(Typography::get(cx).text)
-            .text_size(px(14.))
-            .line_height(px(22.));
-        if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
-            return Some(
-                row.bg(theme.paper)
-                    .when(open, |el| el.child(stroke(theme.accent)))
-                    .child(div().flex_1().h(px(22.)).child(renaming.editor.clone()))
-                    .into_any_element(),
-            );
-        }
-        let path = entry.path.clone();
-        let mut row = row
-            .role(Role::ListBoxOption)
-            .aria_label(entry.title.clone())
-            .aria_position_in_set(ix + 1)
-            .aria_size_of_set(self.listed.len())
-            .aria_selected(open)
-            .when(!entry.folder.is_empty(), |el| {
-                el.aria_description(format!("in {}", entry.folder))
-            })
-            .when(open, |el| el.aria_active_descendant())
-            .when(open && self.list_focus.is_focused(window), |el| {
-                el.border_color(theme.accent)
-            })
-            .cursor_pointer()
-            .when(open, |el| el.bg(theme.row).child(stroke(theme.accent)))
-            .when(!open, |el| {
-                el.text_color(theme.soft).hover(|el| el.bg(theme.hover))
-            })
-            .child(div().flex_shrink_0().max_w_full().truncate().child(
-                // A name of only spaces would leave nothing to click.
-                SharedString::from(entry.title.clone()),
-            ));
-        // Not the folder the whole list is of.
-        let known = matches!(&self.state.shown, Shown::Folder(it) if *it == entry.folder);
-        if !entry.folder.is_empty() && !known {
-            row = row.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(".SystemUIFont")
-                    .text_size(px(11.))
-                    .text_color(theme.soft)
-                    .child(entry.folder.clone()),
-            );
-        }
-        Some(
-            row.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if event.click_count() == 2 {
-                    this.start_renaming(path.clone(), window, cx);
-                } else {
-                    this.open_note(&path, window, cx);
-                }
-            }))
-            .into_any_element(),
-        )
     }
 
     /// One quiet line above the note, only when there is something to decide or
@@ -2248,9 +2168,9 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .min_h(px(TITLEBAR_HEIGHT))
+                .min_h(px(BAR))
                 .py(px(6.))
-                .pl(px(self.notice_margin()))
+                .pl(px(self.bar_margin()))
                 .pr(px(14.))
                 .bg(if alarm { quiet.alarm } else { quiet.notice })
                 .text_color(if alarm { quiet.on_alarm } else { quiet.ink })
@@ -2261,10 +2181,10 @@ impl Workspace {
         ))
     }
 
-    /// Clear of the window's own buttons when the list is away.
-    fn notice_margin(&self) -> f32 {
-        if cfg!(target_os = "macos") && !self.list_shown() {
-            84.
+    /// Clear of the list when it lies over the page.
+    fn bar_margin(&self) -> f32 {
+        if self.narrow && self.list_shown() {
+            SIDEBAR_WIDTH + 24.
         } else {
             24.
         }
@@ -2293,10 +2213,11 @@ impl Workspace {
         };
         let typography = Typography::get(cx);
         let mut view = window.viewport_size();
+        view.height -= px(title_bar::HEIGHT);
         if !folder && self.list_shown() {
             view.width -= px(SIDEBAR_WIDTH);
         }
-        let page = Page::new(&typography, view, window);
+        let page = Page::new(&typography, view, self.quiet, window);
         div()
             .flex()
             .flex_col()
@@ -2315,8 +2236,7 @@ impl Workspace {
                     .line_height(typography.line_height)
                     .child(
                         div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(typography.size * 1.5)
+                            .text_size(typography.size * 1.7)
                             .line_height(typography.line_height + typography.size * 0.5)
                             .text_color(theme.heading)
                             .child(title),
@@ -2346,17 +2266,6 @@ impl Workspace {
             )
             .into_any_element()
     }
-}
-
-/// Marks the open note, at the list's own edge.
-fn stroke(color: gpui::Hsla) -> gpui::Div {
-    div()
-        .absolute()
-        .left(px(-RING))
-        .top(px(-RING))
-        .w(px(STROKE))
-        .h(px(ROW_HEIGHT))
-        .bg(color)
 }
 
 /// Room for the ring is always there, so nothing moves when it shows.
@@ -2391,3 +2300,6 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]
 mod organise_tests;
+
+#[cfg(test)]
+mod sidebar_tests;

@@ -2,9 +2,11 @@
 
 A theme sets notanib's colours. It is one small text file: you can read it, change it in any editor, and send it to someone. It works the same on every system, needs no account and no connection, and holds only colours, so there is nothing in it to run.
 
-Four come with the app: **European Atelier** (the default), **Japanese Stationery**, **Contemporary Minimalism** and **Original**. Each has a light and a dark side, and notanib follows the system between them.
+Five come with the app: **Bordeaux Heritage** (the default), **Florence Atelier**, **Kyoto Stationery**, **Zurich Studio** and **Oxford Original**. Each has a light and a dark side, and notanib follows the system between them.
 
-![The four themes](images/color/themes.png)
+![The five themes](images/color/themes.png)
+
+The last four had other names until Phase 6: European Atelier, Japanese Stationery, Contemporary Minimalism and Original. Only the names changed. Whoever had chosen one still has it, and their files and the names in `state.toml` are the same.
 
 ## Use one
 
@@ -62,11 +64,13 @@ A theme with only one of the two uses it for both. Colours are six digits, like 
 | `ink` | **Needed.** What you write |
 | `accent` | **Needed.** Links, buttons and the caret |
 | `list` | The list of notes, and blocks of code |
-| `row` | The note that is open, in the list, and the line beside quotes |
+| `row` | What is chosen in a panel, and the line beside quotes |
 | `heading` | Headings |
-| `soft` | Code, quotes, and the other notes in the list |
+| `soft` | Code, quotes, and the dates and icons beside the notes |
 | `faint` | Markdown marks and hints |
 | `selection` | Selected text |
+| `ribbon` | The ribbon of a note in Bookmarks. Without it, the accent |
+| `line` | Thin lines, drawn at a fifth of their strength. Without it, `soft` |
 
 Leave out any that isn't needed and notanib works it out from the three that are. That is a good way to start.
 
@@ -86,7 +90,7 @@ Leave out any that isn't needed and notanib works it out from the three that are
 
 ## When a file is wrong
 
-notanib says what and where, such as *line 5: "fafaf1" isn't a colour. Write it like #2b2623.* If the theme was in use, its last good colours stay until the file is fixed. If it was wrong at launch, you get European Atelier. The menu marks the file "(has a mistake)".
+notanib says what and where, such as *line 5: "fafaf1" isn't a colour. Write it like #2b2623.* If the theme was in use, its last good colours stay until the file is fixed. If it was wrong at launch, you get Bordeaux Heritage. The menu marks the file "(has a mistake)".
 
 A file has to be plain UTF-8 text, end in `.toml` and be no bigger than 64 KB. The first 100 in the folder are listed.
 

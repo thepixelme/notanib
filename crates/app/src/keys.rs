@@ -1,6 +1,6 @@
 //! Shortcuts and menus, following each platform's own habits.
 
-use crate::config::State;
+use crate::config::{State, View};
 use crate::editor::*;
 use crate::finder::*;
 use crate::themes::Themes;
@@ -36,6 +36,8 @@ pub fn bind(cx: &mut App) {
     const LIST: Option<&str> = Some("List");
     const FIND: Option<&str> = Some("FindBar > Field");
     const LINK: Option<&str> = Some("LinkBar > Field");
+    const SEARCH: Option<&str> = Some("SearchBar > Field");
+    const VIEWS: Option<&str> = Some("ViewMenu");
     const FINDER: Option<&str> = Some("Finder > Field");
     cx.bind_keys([
         KeyBinding::new("left", MoveLeft, E),
@@ -85,6 +87,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("s"), Save, W),
         KeyBinding::new(main_key!("shift-s"), SaveAs, W),
         KeyBinding::new(main_key!("\\"), ToggleSidebar, W),
+        KeyBinding::new(main_key!("shift-e"), ToggleFocus, W),
+        KeyBinding::new(main_key!("d"), ToggleBookmark, W),
         KeyBinding::new(main_key!("="), ZoomIn, W),
         KeyBinding::new(main_key!("+"), ZoomIn, W),
         KeyBinding::new(main_key!("-"), ZoomOut, W),
@@ -106,7 +110,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", FocusPrevious, W),
         KeyBinding::new("up", PreviousNote, LIST),
         KeyBinding::new("down", NextNote, LIST),
-        KeyBinding::new("enter", GoToPage, LIST),
+        KeyBinding::new("enter", OpenRow, LIST),
+        KeyBinding::new("right", OpenBranch, LIST),
+        KeyBinding::new("left", CloseBranch, LIST),
         KeyBinding::new("home", FirstNote, LIST),
         KeyBinding::new("end", LastNote, LIST),
         KeyBinding::new("pageup", PreviousNotes, LIST),
@@ -116,7 +122,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("shift-backspace"), TrashNote, W),
         KeyBinding::new(main_key!("shift-m"), MoveNote, W),
         KeyBinding::new(main_key!("shift-o"), ShowFolderOrTag, W),
-        KeyBinding::new(main_key!("shift-f"), FindNote, W),
+        KeyBinding::new(main_key!("shift-f"), SearchNotes, W),
         KeyBinding::new(main_key!("p"), FindNote, W),
         KeyBinding::new(main_key!("f"), Find, W),
         KeyBinding::new(main_key!("e"), FindSelection, W),
@@ -128,6 +134,19 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", CloseFind, FIND),
         KeyBinding::new("tab", FocusNext, FIND),
         KeyBinding::new("shift-tab", FocusPrevious, FIND),
+        KeyBinding::new("enter", OpenFound, SEARCH),
+        KeyBinding::new("escape", CloseSearch, SEARCH),
+        KeyBinding::new("down", NextNote, SEARCH),
+        KeyBinding::new("up", PreviousNote, SEARCH),
+        KeyBinding::new("tab", FocusNext, SEARCH),
+        KeyBinding::new("shift-tab", FocusPrevious, SEARCH),
+        KeyBinding::new("down", NextView, VIEWS),
+        KeyBinding::new("up", PreviousView, VIEWS),
+        KeyBinding::new("tab", NextView, VIEWS),
+        KeyBinding::new("shift-tab", PreviousView, VIEWS),
+        KeyBinding::new("enter", ChooseView, VIEWS),
+        KeyBinding::new("space", ChooseView, VIEWS),
+        KeyBinding::new("escape", CloseViews, VIEWS),
         KeyBinding::new("enter", ConfirmLink, LINK),
         KeyBinding::new("escape", CloseLink, LINK),
         KeyBinding::new("tab", FocusNext, LINK),
@@ -311,10 +330,17 @@ pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
         ]),
         Menu::new("View").items([
             MenuItem::action("Show Markdown", ToggleSource).checked(state.source),
-            MenuItem::action("Formatting Bar", ToggleFormatBar).checked(!state.format_bar_hidden),
+            MenuItem::action("Formatting Bar", ToggleFormatBar).checked(state.format_bar),
+            MenuItem::action("Focus", ToggleFocus),
+            MenuItem::action("Add or Remove Bookmark", ToggleBookmark),
+            MenuItem::separator(),
+            MenuItem::action("Timeline", ShowTimeline).checked(state.view == View::Timeline),
+            MenuItem::action("Folders", ShowFolders).checked(state.view == View::Folders),
+            MenuItem::action("Bookmarks", ShowBookmarks).checked(state.view == View::Bookmarks),
             MenuItem::separator(),
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
             MenuItem::action("Go to Notes", GoToList),
+            MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Find a Note\u{2026}", FindNote),
             MenuItem::action("Show Folder or Tag\u{2026}", ShowFolderOrTag),
             MenuItem::separator(),

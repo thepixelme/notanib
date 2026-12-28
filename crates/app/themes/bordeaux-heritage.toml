@@ -1,0 +1,36 @@
+# A notanib theme. Change a colour, save, and come back to notanib to see it.
+# Only paper, ink and accent are needed. Leave out any other line and notanib
+# works that colour out. The guide is docs/THEMES.md, with the source.
+
+notanib-theme = 1  # the version of this format, not of your theme
+
+name = "Bordeaux Heritage"
+version = "1.0"
+author = "notanib"
+description = "Warm cream and brown ink, with a Bordeaux ribbon."
+
+[light]
+paper = "#fcf8ef"       # the page
+list = "#f7f1e6"        # the list of notes, and blocks of code
+row = "#ebe1d2"         # whatever is chosen in a panel, and beside quotes
+ink = "#38261f"         # what you write
+heading = "#38261f"     # headings
+soft = "#795f4e"        # dates, small pictures, code and quotes
+faint = "#7a604f"       # Markdown marks and hints
+accent = "#912737"      # links, buttons and the caret
+selection = "#f2e2dc"   # selected text
+ribbon = "#8b1b30"      # the ribbon of a bookmarked note
+line = "#937659"        # thin lines, drawn at a fifth of this strength
+
+[dark]
+paper = "#24201e"
+list = "#1e1a19"
+row = "#352d29"
+ink = "#efe2cd"
+heading = "#efe2cd"
+soft = "#c8ae92"
+faint = "#bfa68c"
+accent = "#ee8d87"
+selection = "#4c3331"
+ribbon = "#bd515b"
+line = "#d3b696"

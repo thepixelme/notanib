@@ -22,7 +22,8 @@ The editor edits Markdown source. There is no second document model: what you se
 
 - Each line of the file is laid out by the system's own text engine, wrapped at a comfortable width.
 - Only lines in view are laid out. The scroll position is a line and a distance into it, so a note's length doesn't matter, and an edit above the view doesn't move it.
-- GPUI sets a line in one size. A line with code in it is shaped a piece at a time, joined, and wrapped by us, asking GPUI where each row may break (`editor/part.rs`). Every other line goes the ordinary way.
+- GPUI sets a line in one size. A line with code in it is shaped a piece at a time, joined, and wrapped by us, asking GPUI where each row may break (`editor/part.rs`). Every other line goes the ordinary way. A title's letters are then moved a little closer, since GPUI has no setting for it.
+- What was shaped for the last frame is kept until the next (`Parts`), and used again when the text, its styles, sizes and width are the same. A key shapes the view twice, to place it and to draw it, and mostly one line has changed.
 - Spaces at the end of a row hang past the edge, and the caret stops at it. GPUI moves a word down when only the space after it doesn't fit, so such a line is wrapped by us.
 - The top of the view is on a whole screen pixel when drawn. GPUI rounds letters and rectangles one by one, and they would shake against each other otherwise. The scroll position itself keeps the fraction.
 - When the width or type changes, the caret's row is put back where it was, or the top row if the caret is out of view.

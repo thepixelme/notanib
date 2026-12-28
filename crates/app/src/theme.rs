@@ -22,6 +22,10 @@ pub struct Theme {
     pub selection: Hsla,
     /// A selection in a window that isn't in front.
     pub selection_idle: Hsla,
+    /// The ribbon of a note in Bookmarks.
+    pub ribbon: Hsla,
+    /// A thin line that only parts one thing from another.
+    pub line: Hsla,
     pub scrollbar: Hsla,
     pub notice: Hsla,
     /// Words that aren't in their file. No theme can set these two.
@@ -46,6 +50,8 @@ pub struct Colors {
     pub soft: Option<Rgba>,
     pub faint: Option<Rgba>,
     pub selection: Option<Rgba>,
+    pub ribbon: Option<Rgba>,
+    pub line: Option<Rgba>,
 }
 
 /// The least contrast for text, from WCAG 2.
@@ -54,6 +60,8 @@ const READABLE: f32 = 4.5;
 const CLEAR: f32 = 7.;
 /// The least for a line that has a meaning.
 const VISIBLE: f32 = 3.;
+/// How strongly a line without one is drawn.
+const LINE: f32 = 0.2;
 
 impl Theme {
     /// Fills in what the file leaves out, then moves any colour that can't be
@@ -115,6 +123,14 @@ impl Theme {
         let faint = text("faint", c.faint, mix(ink, c.paper, 0.32), &quiet);
         let accent = text("accent", Some(c.accent), c.accent, &all);
 
+        // A ribbon says something, so it has to show on the paper.
+        let ribbon = nudge(c.ribbon.unwrap_or(accent), far, |color| {
+            contrast(color, c.paper) >= VISIBLE
+        });
+        if c.ribbon.is_some_and(|given| given != ribbon) {
+            moved.push("ribbon");
+        }
+
         // Burnt orange or amber, whichever stands out more from this paper.
         let alarm = [(rgb(0xa63c06), white), (rgb(0xf2a65a), rgb(0x1c1410))]
             .into_iter()
@@ -133,6 +149,8 @@ impl Theme {
             accent: accent.into(),
             selection: selection.into(),
             selection_idle: idle.into(),
+            ribbon: ribbon.into(),
+            line: Hsla::from(c.line.unwrap_or(soft)).opacity(LINE),
             scrollbar: Hsla::from(soft).opacity(0.3),
             notice: notice.into(),
             alarm: alarm.0.into(),
@@ -193,6 +211,8 @@ impl Theme {
             soft: against(self.soft, goal),
             faint: against(self.faint, goal),
             accent: against(self.accent, goal),
+            ribbon: against(self.ribbon, VISIBLE),
+            line: edge,
             scrollbar: edge,
             alarm: alarm.into(),
             on_alarm: self.on_alarm,
@@ -296,6 +316,7 @@ pub mod tests {
             return;
         }
         assert!(contrast(t.alarm.into(), t.paper.into()) > 1.75, "{what}");
+        assert!(contrast(t.ribbon.into(), t.paper.into()) >= VISIBLE - 0.01);
         for (a, b) in [(t.selection, t.paper), (t.row, t.list)] {
             assert!(apart(a.into(), b.into()) > 0.029, "{what}");
         }
@@ -341,6 +362,8 @@ pub mod tests {
                 soft: Some(color()),
                 faint: Some(color()),
                 selection: Some(color()),
+                ribbon: Some(color()),
+                line: Some(color()),
             };
             let theme = Theme::new(&c).0;
             assert_readable(&theme, "random");

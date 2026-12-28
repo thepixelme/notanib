@@ -1,0 +1,250 @@
+use super::sidebar::Branch;
+use super::tests::Desk;
+use super::*;
+use gpui::{TestAppContext, VisualTestContext};
+use std::fs;
+use std::time::SystemTime;
+
+const NOTES: [(&str, &str, u64); 6] = [
+    ("Writing/Stories/A house.md", "# A house\n\nThe garden.", 1),
+    ("Writing/Stories/The ferry.md", "It left at six.", 5),
+    ("Writing/Essays/On walking.md", "Slowly.", 9),
+    ("Journal/Week.md", "The garden again.", 2),
+    ("Journal/First day.md", "Books.", 3),
+    ("Loose.md", "Nowhere.", 4),
+];
+
+/// The notes above, each changed that many days ago.
+fn notebook(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text, days) in NOTES {
+        let path = dir.path().join("notes").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        let then = SystemTime::now() - Duration::from_secs(days * 86400);
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(then).unwrap();
+    }
+    let (desk, cx) = Desk::reopen(dir, cx);
+    desk.show("Writing/Stories/A house.md", cx);
+    (desk, cx)
+}
+
+impl Desk {
+    /// What the list shows, from the top. A folder ends in a slash when open.
+    fn rows(&self, cx: &mut VisualTestContext) -> Vec<String> {
+        self.workspace.read_with(cx, |this, _| {
+            let title = |ix: &usize| this.notes[*ix].title.clone();
+            if this.tree.is_empty() {
+                return this.listed.iter().map(title).collect();
+            }
+            let row = |branch: &Branch| match branch {
+                Branch::Folder { path, level, open } => {
+                    format!(
+                        "{}{path}{}",
+                        " ".repeat(*level),
+                        if *open { "/" } else { "" }
+                    )
+                }
+                Branch::Note { ix, level } => format!("{}{}", " ".repeat(*level), title(ix)),
+            };
+            this.tree.iter().map(row).collect()
+        })
+    }
+
+    fn state<R>(&self, cx: &mut VisualTestContext, read: impl FnOnce(&State) -> R) -> R {
+        self.workspace.read_with(cx, |this, _| read(&this.state))
+    }
+
+    fn name(&self, cx: &mut VisualTestContext) -> String {
+        self.workspace.read_with(cx, |this, _| {
+            let path = &this.note.as_ref().unwrap().path;
+            path.file_stem().unwrap().to_string_lossy().into_owned()
+        })
+    }
+}
+
+fn keys(keys: &str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+fn act(action: impl gpui::Action, cx: &mut VisualTestContext) {
+    cx.dispatch_action(action);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn each_view_keeps_the_note_and_the_caret(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    keys("cmd-down", cx);
+    let latest = [
+        "A house",
+        "Week",
+        "First day",
+        "Loose",
+        "The ferry",
+        "On walking",
+    ];
+    assert_eq!(desk.rows(cx), latest);
+    act(ShowFolders, cx);
+    let folders = [
+        "Writing/",
+        " Writing/Stories/",
+        "  A house",
+        "  The ferry",
+        " Writing/Essays",
+        "Journal",
+        "Loose",
+    ];
+    assert_eq!(desk.rows(cx), folders);
+    act(ShowBookmarks, cx);
+    assert!(desk.rows(cx).is_empty());
+    act(ShowTimeline, cx);
+    assert_eq!(desk.rows(cx), latest);
+    // The keyboard never left the page, nor the caret the end of the note.
+    cx.simulate_input("!");
+    desk.wait(cx);
+    assert!(desk.read(NOTES[0].0).ends_with("The garden.!"));
+}
+
+#[gpui::test]
+async fn the_menu_of_views_works_from_the_keyboard(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    let open = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.open_menu(true, window, cx));
+        cx.run_until_parked();
+    };
+    open(cx);
+    keys("down enter", cx);
+    assert_eq!(desk.state(cx, |state| state.view), View::Folders);
+    open(cx);
+    keys("down escape", cx);
+    assert_eq!(desk.state(cx, |state| state.view), View::Folders);
+    cx.simulate_input("back ");
+    desk.wait(cx);
+    assert!(desk.read(NOTES[0].0).contains("back "));
+}
+
+#[gpui::test]
+async fn folders_open_and_close_from_the_keyboard(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    act(ShowFolders, cx);
+    keys("cmd-1", cx);
+    // To the folder the note is in, which closes, and then to the one above.
+    keys("left left", cx);
+    assert_eq!(desk.rows(cx)[1], " Writing/Stories");
+    assert_eq!(desk.name(cx), "A house");
+    keys("left left", cx);
+    assert_eq!(desk.rows(cx), ["Writing", "Journal", "Loose"]);
+    keys("down enter", cx);
+    let open = ["Writing", "Journal/", " First day", " Week", "Loose"];
+    assert_eq!(desk.rows(cx), open);
+    keys("down", cx);
+    assert_eq!(desk.name(cx), "First day");
+    keys("up right", cx);
+    assert_eq!(desk.rows(cx), open);
+    // A new note goes into the folder the keyboard is on.
+    keys("cmd-n", cx);
+    cx.simulate_input("x");
+    desk.wait(cx);
+    assert_eq!(desk.read("Journal/Untitled.md"), "x");
+}
+
+#[gpui::test]
+async fn a_bookmark_stays_with_its_note_and_out_of_its_file(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    let path = desk.path(NOTES[0].0);
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    keys("cmd-d", cx);
+    act(ShowBookmarks, cx);
+    assert_eq!(desk.rows(cx), ["A house"]);
+    desk.wait(cx);
+    assert_eq!(desk.read(NOTES[0].0), NOTES[0].1);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
+    // Another name.
+    act(RenameNote, cx);
+    cx.simulate_input("notanib test house");
+    keys("enter", cx);
+    assert_eq!(desk.rows(cx), ["notanib test house"]);
+    // To the trash and back.
+    keys("cmd-shift-backspace", cx);
+    assert!(desk.rows(cx).is_empty());
+    assert!(desk.state(cx, |state| state.bookmarks.is_empty()));
+    act(PutBack, cx);
+    assert_eq!(desk.rows(cx), ["notanib test house"]);
+    // It is there the next time notanib opens, until it is taken away.
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(desk.dir, &mut again);
+    assert_eq!(desk.rows(cx), ["notanib test house"]);
+    keys("cmd-d", cx);
+    assert!(desk.rows(cx).is_empty());
+}
+
+#[gpui::test]
+async fn escape_brings_back_the_view_from_a_search(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    act(ShowFolders, cx);
+    let folders = desk.rows(cx);
+    keys("cmd-\\", cx);
+    keys("cmd-shift-f", cx);
+    assert!(desk.workspace.read_with(cx, |this, _| this.list_shown()));
+    // Nothing typed yet, so the list is as it was.
+    assert_eq!(desk.rows(cx), folders);
+    cx.simulate_input("garden");
+    cx.run_until_parked();
+    let mut found = desk.rows(cx);
+    found.sort();
+    assert_eq!(found, ["A house", "Week"]);
+    // The arrows go through them, and the field keeps the keyboard.
+    keys("down", cx);
+    cx.simulate_input("x");
+    cx.run_until_parked();
+    assert!(desk.rows(cx).is_empty());
+    keys("escape", cx);
+    assert_eq!(desk.rows(cx), folders);
+    // The list was away before, and is again.
+    assert!(!desk.workspace.read_with(cx, |this, _| this.list_shown()));
+    for (name, text, _) in NOTES {
+        assert_eq!(desk.read(name), text);
+    }
+}
+
+#[gpui::test]
+async fn escape_leaves_focus_as_things_were(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    act(ToggleFormatBar, cx);
+    let shown = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            (this.quiet, this.list_shown(), this.state.format_bar)
+        })
+    };
+    assert_eq!(shown(cx), (false, true, true));
+    keys("cmd-shift-e", cx);
+    assert_eq!(shown(cx), (true, false, true));
+    cx.simulate_input("calm ");
+    // The search in the page closes first.
+    keys("cmd-f escape", cx);
+    assert!(shown(cx).0);
+    keys("escape", cx);
+    assert_eq!(shown(cx), (false, true, true));
+    // With the list away, it stays away.
+    keys("cmd-\\ cmd-shift-e escape", cx);
+    assert_eq!(shown(cx), (false, false, true));
+    // Looking for a note from Focus leads back to it.
+    keys("cmd-shift-e cmd-shift-f", cx);
+    assert_eq!(shown(cx), (false, true, true));
+    keys("escape", cx);
+    assert_eq!(shown(cx), (true, false, true));
+    desk.wait(cx);
+    assert!(desk.read(NOTES[0].0).contains("calm "));
+}
+
+#[test]
+fn an_older_state_still_opens() {
+    let old = "folder = \"/n\"\nformat-bar-hidden = true\nshown = \"all\"\n";
+    let state: State = toml::from_str(old).unwrap();
+    assert_eq!(state.folder.as_deref(), Some(Path::new("/n")));
+    assert_eq!((state.view, state.format_bar), (View::Timeline, false));
+}

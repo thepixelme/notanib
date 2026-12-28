@@ -8,6 +8,8 @@ Values here have one of three standings:
 - **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
+**Phase 6 changed the window, the list, the type's size and the default colours**, on the same day, to the owner's own [Binding Ribbon design](images/binding-ribbon/README.md). Older pictures below show the app before it.
+
 The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1, the colours in 3.2, and how Markdown, the list and the empty screens look in 3.3. All of it stays open to what a day of real writing shows.
 
 ## Principles
@@ -22,14 +24,14 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 
 ## Type
 
-Settled in Phase 3.1, 2026-12-28, by looking at the real app. All of it is **now**.
+Settled in Phase 3.1, 2026-12-28, by looking at the real app. In Phase 6 the owner's design set the size, the row, the line and the headings. All of it is **now**.
 
 | | Now | Before |
 | --- | --- | --- |
-| Writing | Georgia 18 (Mac, Windows), DejaVu Serif (Linux) | The same |
-| Line height | 1.65: 30 px | 1.6: 29 px |
-| Line length | 68 average characters, 537 px at 18. Full rows hold about 66 in English and 63 in Vietnamese | 66, which held 63 and 62 |
-| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the size of text. All bold. The space between rows is the same 12 px as in text. Space above since 3.3, see [Markdown](#markdown-on-the-page) | The same sizes, with space that grew with the letters |
+| Writing | Georgia 20 (Mac, Windows), DejaVu Serif (Linux) | Georgia 18 |
+| Line height | 1.57: 31 px | 1.65: 30 px |
+| Line length | Up to 93 average characters, 818 px at 20. Beside the list, a window of 1200 leaves less | 68, 537 px at 18 |
+| Headings | H1 1.7, H2 1.4, H3 1.15 times the text; H4 to H6 the size of text. Never bold: size and space tell them, and all but the title are italic. The letters of the first two stand a little closer. The space between rows is the same as in text. Space above, see [Markdown](#markdown-on-the-page) | 1.5, 1.25 and 1.1, all bold |
 | Code in a sentence | Menlo, sized so that its x is as tall as Georgia's: 0.88, or 15.8 px beside 18. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
 | Code in a block | 0.88 of the text, letters and rows, on the list's colour with 4 px above and below | The same, with no space above and below |
 | Controls | System font 13 | The same |
@@ -40,7 +42,7 @@ The writer's own font, size, line height and line length still win. There are no
 
 **Why Georgia.** Looked at in the app beside Charter, Iowan Old Style, Palatino, Baskerville and the system's sans, with the same notes. Georgia has every Vietnamese letter in every style. Charter and Iowan lack the 24 with ơ and ư and borrow them from another font, and in those two and Palatino stacked accents run into the next letter ("buổi", "viết"). The sans is clean but has no warmth. New York can't be asked for by name in GPUI 0.3. Georgia is also on every Mac and Windows machine, and was drawn for screens. Its numerals drop below the line, which suits prose and not tables. We bundle no fonts.
 
-**Why these measures.** Three settings, with the same notes and window:
+**Why these measures.** The owner's design sets them. The pictures below are of Phase 3.1's choice, made by comparing. Three settings, with the same notes and window:
 
 ![Compact, balanced and spacious](images/type/configurations.png)
 
@@ -48,7 +50,7 @@ The writer's own font, size, line height and line length still win. There are no
 - *Balanced*, 18 / 1.6 / 66: right in size, slightly short in the line, so more rows end early.
 - *Spacious*, 19 / 1.7 / 64: rows start to come apart, and less of a thought is in view.
 
-The choice is the balanced one with a little more air and a little more line. Common advice for long reading is 45 to 75 characters. Georgia's tallest Vietnamese capitals need 1.24 times the size (1.27 in bold), so nothing touches.
+The choice is the balanced one with a little more air and a little more line. Common advice for long reading is 45 to 75 characters. The design's rows are longer than that, and `line-length` in the settings shortens them. Georgia's tallest Vietnamese capitals need 1.24 times the size (1.27 in bold), so nothing touches.
 
 **Inline code.** Every letter stands on one baseline, so code never moves the words beside it or changes a row's height. Text that also runs right to left is still set in one size.
 
@@ -58,8 +60,8 @@ The choice is the balanced one with a little more air and a little more line. Co
 
 | | Now | Before |
 | --- | --- | --- |
-| Side margin | A twelfth of the page, between 24 and 48 at least | The same |
-| Top margin | A tenth of the window's height, between 56 and 112. A note at its top stays there while the window changes | 72 |
+| Side margin | A twelfth of the page, between 32 and 72 at least | Between 24 and 48 |
+| Top margin | 32 under the top row, 62 in Focus. A note at its top stays there while the window changes | A tenth of the window's height |
 | While scrolling | A 38 px strip in the paper colour that text passes behind | The same |
 | Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The same |
 | Wrapped list items and quotes | Line up under the first word | The same |
@@ -75,7 +77,7 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 - Same type, same column and same row heights as the Markdown view, so the page barely moves when you switch.
 - Marks are gone, not faint, and don't come back near the caret. Nothing on the page shifts while the caret passes.
-- List items stand 1.75 times the text's size in, for each level: a dot, then a ring, then a dash. Numbers are right-aligned, so 9 and 10 line up.
+- List items stand 1.35 times the text's size in, for each level: a dot, then a ring, then a dash. Numbers are right-aligned, so 9 and 10 line up.
 - A task has a box to click. Done, it is filled with the accent and its words go soft.
 - A quote has a line in the margin, one for each level.
 - A block of code keeps its ground. The language is a small faint word at the top.
@@ -84,7 +86,7 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 ### The formatting bar
 
-One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. In a narrow window it keeps the few used most. View > Formatting Bar hides it for good, and the Format menu still has everything.
+Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. In a narrow window it keeps the few used most. The Format menu has everything whether it shows or not.
 
 The address of a link is changed in a strip above the text, in the same place as finding.
 
@@ -99,7 +101,7 @@ Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now
 | | Now | Before |
 | --- | --- | --- |
 | Heading marks | Hang in the margin, so headings start where the text does. Where the margin is too narrow for `###`, they stay in the line | In the line, pushing the heading right |
-| Space above a heading | H1 0.5, H2 0.4, the rest 0.2 of a row, besides the blank lines in the file. None at the top of a note | None |
+| Space above a heading | H1 and H2 0.8, H3 0.45, the rest 0.3 of a row, besides the blank lines in the file. None at the top of a note | None |
 | Marks | The faint colour, never bold and never struck through | Took on the style of the words |
 | Links | The words are underlined in a lighter accent. The address is quiet | The accent alone |
 | Nested items | Start to the right of the words of the item above | Started to the left of them, so depth was hard to see |
@@ -114,38 +116,41 @@ Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now
 
 Settled in Phase 3.2, 2026-12-28, by looking at the real app. All of it is **now**.
 
-There are four themes, and people can make and share their own: [THEMES.md](THEMES.md). The brief for this phase asked for one direction out of three. The owner chose all of them, with European Atelier as the default, and asked for themes that anyone can read, edit, share and install.
+There are five themes, and people can make and share their own: [THEMES.md](THEMES.md). Bordeaux Heritage came with the owner's design in Phase 6 and is the default. The other four are from Phase 3.2, under new names. The brief for that phase asked for one direction out of three. The owner chose all of them, and asked for themes that anyone can read, edit, share and install.
 
-![The four themes, with selected text](images/color/themes.png)
+![The five themes, with selected text](images/color/themes.png)
 
-- **European Atelier**, the default. Soft ivory, warm-black ink, a wine accent. The warmest of the four, and the furthest from a system app.
-- **Japanese Stationery.** Paper white, blue-black ink, a teal accent.
-- **Contemporary Minimalism.** Neutral white and grey, an indigo accent. The least character, on purpose.
-- **Original.** The colours of the first version, with selected text and marks made easier to read.
+- **Bordeaux Heritage**, the default. Warm cream, brown ink, a Bordeaux ribbon and accent.
+- **Florence Atelier**, once European Atelier. Soft ivory, warm-black ink, a wine accent.
+- **Kyoto Stationery**, once Japanese Stationery. Paper white, blue-black ink, a teal accent.
+- **Zurich Studio**, once Contemporary Minimalism. Neutral white and grey, an indigo accent. The least character, on purpose.
+- **Oxford Original**, once Original. The colours of the first version, with selected text and marks made easier to read.
 
 ![Before and after](images/color/before-after.png)
 
 ### Roles
 
-The code names what a colour is for, never what it is. A theme file sets the first nine; the app works out the rest.
+The code names what a colour is for, never what it is. A theme file sets the first eleven; the app works out the rest.
 
-| Role | For | Atelier light | Atelier dark |
+| Role | For | Bordeaux light | Bordeaux dark |
 | --- | --- | --- | --- |
-| `paper` | The page | `#faf8f1` | `#211f1d` |
-| `list` | The list, blocks of code | `#f2efe6` | `#1b1918` |
-| `row` | The open note | `#e4dfd3` | `#332f2c` |
-| `ink` | Writing | `#2b2623` | `#e6dfd2` |
-| `heading` | Headings | `#1c1715` | `#f3ede1` |
-| `soft` | Code, quotes, other notes | `#5a524c` | `#bdb3a7` |
-| `faint` | Marks, hints | `#6a6059` | `#b0a599` |
-| `accent` | Links, buttons, the caret | `#74313f` | `#dda8a8` |
-| `selection` | Selected text | `#eee1dc` | `#493734` |
-| Idle selection | The same, window not in front | `#eae7e0` | `#35322f` |
-| Hover | Under the pointer | `#ebe7dc` | `#272422` |
-| Notice | A quiet message | `#eeebe5` | `#2d2b28` |
+| `paper` | The page | `#fcf8ef` | `#24201e` |
+| `list` | The list, blocks of code | `#f7f1e6` | `#1e1a19` |
+| `row` | What is chosen in a panel | `#ebe1d2` | `#352d29` |
+| `ink` | Writing | `#38261f` | `#efe2cd` |
+| `heading` | Headings | `#38261f` | `#efe2cd` |
+| `soft` | Code, quotes, dates, icons | `#795f4e` | `#c8ae92` |
+| `faint` | Marks, hints | `#7a604f` | `#bfa68c` |
+| `accent` | Links, buttons, the caret | `#912737` | `#ee8d87` |
+| `selection` | Selected text | `#f2e2dc` | `#4c3331` |
+| `ribbon` | The ribbon | `#8b1b30` | `#bd515b` |
+| `line` | Thin lines, at a fifth of this | `#937659` | `#d3b696` |
+| Idle selection | The same, window not in front | `#efe9df` | `#39322d` |
+| Hover | Under the pointer | `#f1e9dc` | `#2a2421` |
+| Notice | A quiet message | `#f0ebe3` | `#302c29` |
 | Alarm | Words that aren't in their file | `#a63c06`, white text | `#f2a65a`, `#1c1410` text |
 
-The other themes' values are in [their files](../crates/app/themes). Every colour is solid, so the numbers below are what is on screen.
+The other themes' values are in [their files](../crates/app/themes). Every colour but the thin lines is solid, so the numbers below are what is on screen.
 
 ### Contrast
 
@@ -153,16 +158,20 @@ Calculated with the WCAG 2 formula, from the theme files. "Lowest" is the worst 
 
 | | Ink | Ink, selected | Heading | Soft | Faint | Accent | Lowest | Alarm text | Alarm on paper |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Atelier, light | 14.1 | 11.7 | 16.7 | 7.2 | 5.8 | 8.8 | 4.8 | 6.4 | 6.0 |
-| Atelier, dark | 12.4 | 8.4 | 14.1 | 8.0 | 6.8 | 8.0 | 4.6 | 9.0 | 8.1 |
-| Japanese, light | 13.7 | 11.4 | 15.5 | 6.6 | 5.4 | 7.0 | 4.5 | 6.4 | 6.1 |
-| Japanese, dark | 12.5 | 8.0 | 14.3 | 8.3 | 7.4 | 8.3 | 4.8 | 9.0 | 8.2 |
-| Minimalism, light | 14.4 | 11.7 | 18.0 | 7.1 | 5.6 | 8.5 | 4.6 | 6.4 | 6.3 |
-| Minimalism, dark | 13.2 | 8.7 | 15.7 | 8.4 | 7.5 | 8.8 | 4.9 | 9.0 | 8.7 |
-| Original, light | 15.2 | 12.0 | 15.2 | 7.2 | 5.9 | 9.0 | 4.6 | 6.4 | 6.2 |
-| Original, dark | 12.5 | 8.3 | 12.5 | 8.3 | 6.8 | 8.5 | 4.5 | 9.0 | 8.8 |
+| Bordeaux, light | 13.5 | 11.4 | 13.5 | 5.6 | 5.5 | 7.8 | 4.5 | 6.4 | 6.1 |
+| Bordeaux, dark | 12.6 | 9.0 | 12.6 | 7.6 | 7.0 | 6.8 | 4.8 | 9.0 | 8.0 |
+| Florence, light | 14.1 | 11.7 | 16.7 | 7.2 | 5.8 | 8.8 | 4.8 | 6.4 | 6.0 |
+| Florence, dark | 12.4 | 8.4 | 14.1 | 8.0 | 6.8 | 8.0 | 4.6 | 9.0 | 8.1 |
+| Kyoto, light | 13.7 | 11.4 | 15.5 | 6.6 | 5.4 | 7.0 | 4.5 | 6.4 | 6.1 |
+| Kyoto, dark | 12.5 | 8.0 | 14.3 | 8.3 | 7.4 | 8.3 | 4.8 | 9.0 | 8.2 |
+| Zurich, light | 14.4 | 11.7 | 18.0 | 7.1 | 5.6 | 8.5 | 4.6 | 6.4 | 6.3 |
+| Zurich, dark | 13.2 | 8.7 | 15.7 | 8.4 | 7.5 | 8.8 | 4.9 | 9.0 | 8.7 |
+| Oxford, light | 15.2 | 12.0 | 15.2 | 7.2 | 5.9 | 9.0 | 4.6 | 6.4 | 6.2 |
+| Oxford, dark | 12.5 | 8.3 | 12.5 | 8.3 | 6.8 | 8.5 | 4.5 | 9.0 | 8.8 |
 
-**Below 3:1, on purpose.** The open row beside the list (1.1 to 1.3) and selected text beside the paper (1.2 to 1.6) are quiet tints. The open row's name also changes from soft ink to ink, and screen readers are told. Someone who can't see a faint tint may still find a selection hard to spot. The system's increased contrast setting answers that.
+The ribbon is at least 3:1 with the paper: 8.6 in the light and 3.5 in the dark.
+
+**Below 3:1, on purpose.** Selected text beside the paper (1.2 to 1.6), what is chosen in a panel (1.1 to 1.3) and the thin lines are quiet. Nothing is told by a thin line alone, and screen readers are told what is chosen. Someone who can't see a faint tint may still find a selection hard to spot. The system's increased contrast setting answers that.
 
 ### Increased contrast
 
@@ -187,28 +196,51 @@ When the system asks for more contrast, every theme gets a clearer version, work
 
 ## Layout
 
-**Chosen for Phase 6, 2026-12-28.** Use the [Binding Ribbon gallery](images/binding-ribbon/README.md) for the window and sidebar. It supersedes earlier layout proposals. Centre the wordmark and keep one row of controls above the list. Search takes that row only when open. This leaves the page and the list in place as the writer changes views.
+Chosen by the owner and built in Phase 6, 2026-12-28. The [Binding Ribbon gallery](images/binding-ribbon/README.md) shows it, and it replaces every earlier layout. All of it is **now**.
 
-### Current layout
+The window has three parts: a row at the top, the list and the page. Thin lines part them, nothing is boxed, and nothing sits over the text.
 
-Spacing comes in steps of 4: 4, 8, 12, 16, 24, 32, 48, 72. The window has two parts, the list and the page. There is no toolbar over the text and no status bar. The [formatting bar](#the-formatting-bar) sits under the page and can be hidden. The menu bar holds every general command.
+| | |
+| --- | --- |
+| Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, *Aa* and Focus at the right |
+| List | 324 wide, under one row of its own: the view, search and a new note |
+| Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
+| Ribbon | Hangs from the top row, over the page |
+| A narrow window | The list lies over the page when the text would have less than 320 |
+
+The menu bar holds every general command, Settings among them.
 
 Order of attention: the text, the caret, the note's place in the list, then everything else.
 
+### Focus
+
+⇧⌘E, or its sign at the right. The list, the ribbon and the formatting bar go, and the column stands in the middle. Esc puts back what was there. If finding in the note is open, Esc closes that first.
+
+### The ribbon
+
+A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is in `state.toml` and never in the file. It follows a note that is renamed or moved in notanib, and one renamed elsewhere loses it. A note without a ribbon shows a faint outline of one, so there is something to press. The pictures don't show that state.
+
 ## The list
 
-| | Now | Proposed |
-| --- | --- | --- |
-| Width | 240 | 240, narrower only if a trial shows it helps |
-| Names | The writing typeface at 14, on the same left edge as the folder's name at 17 | The same |
-| Row | 32 high, one line, cut with "…" | The same |
-| Open note | A band across the whole list with a 3 px stroke of the accent at its left edge, and ink in place of soft ink | The same |
-| Order | Newest change first, but the note you are writing holds its place until you leave it | The same |
-| Making a note | The word "New" in the accent colour | The same until Phase 6 |
-| Keyboard | ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page. Home, End and Page Up and Down work too | The same |
-| A folder or tag | Its name in place of the folder's. A click on the name, or ⇧⌘O, chooses another. Without folders or tags the name does nothing | The same |
+One list with three views, chosen from the first control of its row. Changing the view leaves the note and the caret alone.
 
-Names, the open note and the folder were redrawn in Phase 3.3. The list was a system sidebar with a rounded pill, which is what made the app look like Apple's Notes.
+- **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. One folder or tag can be shown on its own, and its name then stands in the row.
+- **Folders.** The folders as they are on disk, opened and closed by a press or by ← and →. The folder with the newest change is first, and the notes in one go by name.
+- **Bookmarks.** The notes with a ribbon.
+
+Search takes the place of the row while it is open, and its results take the place of the notes. ↓ and ↑ go through them, Return opens one, Esc brings back the view there was. Started from Focus, it goes back to Focus.
+
+The open note has a stroke of the accent beside it, not a band. ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page. Home, End, Page Up and Page Down work too.
+
+A new note goes into the highlighted folder, or the open note's, when Folders is shown. Otherwise it goes into the folder being shown on its own, or the top one.
+
+### Where the app differs from the pictures
+
+Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
+
+- Long rows of text end about 3 points further right over 727, which is 0.4%. The system sets the letters, and it spaces them a hair wider than the program that made the pictures.
+- Rows are 31 points apart, not 31.33. We keep them on whole points, so that nothing shakes while scrolling.
+- A title is about a point wider.
 
 ## Finding
 
@@ -231,7 +263,7 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 ## Caret and selection
 
-- The caret is 2 px wide, 1.25 times the size of the letters beside it, so it is taller in a heading, in the accent colour. It is lit at once by every key, blinks ten times and then rests. It doesn't blink in a window that isn't in front.
+- The caret is 2 px wide, 1.13 times the size of the letters beside it, so it is taller in a heading, in the accent colour. It is lit at once by every key, blinks ten times and then rests. It doesn't blink in a window that isn't in front.
 - It moves instantly. A gliding caret adds delay to the one thing that must have none.
 - A Shift-click goes on by words or paragraphs if the click before it chose them. Clicking under the last line goes to the end.
 - The selection is a quiet tint of the accent, and grey when the window is inactive. Ink on it stays above 7:1, and everything else above 4.5:1.
@@ -248,7 +280,7 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 ## Icons
 
-None in the window today, and words are clearer for so few actions. If icons come, one set at one weight, each with a name for screen readers. The app's own icon is Phase 6 work and must not be a pen drawing by default.
+Since Phase 6, one set of thin outlines drawn for notanib (`icons.rs`), in the soft colour. Each button has a name for screen readers. The app's own icon is still to be made, and must not be a pen drawing by default.
 
 ## Accessibility
 

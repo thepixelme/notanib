@@ -99,7 +99,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.state.format_bar_hidden = !self.state.format_bar_hidden;
+        self.state.format_bar = !self.state.format_bar;
         self.remember();
         cx.set_menus(keys::menus(&self.themes, &self.state));
         cx.notify();
@@ -125,7 +125,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let note = self.note.as_ref()?;
-        if self.state.format_bar_hidden {
+        if self.quiet || !self.state.format_bar {
             return None;
         }
         let styles = note.editor.read(cx).styles();
@@ -240,8 +240,8 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .h(px(TITLEBAR_HEIGHT))
-                .pl(px(self.notice_margin()))
+                .h(px(BAR))
+                .pl(px(self.bar_margin()))
                 .pr(px(14.))
                 .bg(theme.notice)
                 .child(

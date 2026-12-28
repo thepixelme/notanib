@@ -131,7 +131,20 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** VoiceOver, a real Vietnamese keyboard, opening a link in a real browser, copying into other programs, and the time from a key to the screen itself. In the formatted view, tables, images, HTML and footnotes are shown as written.
 
-**Phase 6 design chosen, 2026-12-28.** The [Binding Ribbon references](images/binding-ribbon/README.md) include Focus and both appearances. Implementation is pending.
+## Built: Phase 6, the Binding Ribbon
+
+2026-12-28. The owner's own design, after four rounds of proposals were turned down. The [references](images/binding-ribbon/README.md) are twelve pictures; how it works is in [DESIGN](DESIGN.md#layout), and the figures are in [PERFORMANCE](PERFORMANCE.md#after-phase-6).
+
+- [x] **Window**: one row at the top with the wordmark, the list, the page, thin lines
+- [x] **List**: Timeline, Folders and Bookmarks from one control, search in its place, ⌘N
+- [x] **Ribbon**, kept in `state.toml` and never in a file
+- [x] **Focus**, and Esc back to what was there
+- [x] **Bordeaux Heritage** as the default theme. The other four have new names, and whoever chose one keeps it
+- [x] Compared with all twelve pictures by measuring both, in light and dark. [What differs](DESIGN.md#where-the-app-differs-from-the-pictures)
+- [x] **Speed** measured against Phase 5
+- [ ] The app's icon isn't part of the design and isn't made
+
+**Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver.
 
 ## Final product testing
 

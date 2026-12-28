@@ -40,7 +40,26 @@ fn ours_are_valid_and_readable_as_written() {
         .map(|entry| entry.id)
         .collect();
     assert_eq!(ids[0], DEFAULT);
-    assert_eq!(ids.len(), 4);
+    assert_eq!(ids.len(), BUILT_IN.len());
+}
+
+/// These ids are in people's state files.
+#[test]
+fn a_theme_chosen_under_its_old_name_is_still_chosen() {
+    let nowhere = Path::new("/nowhere");
+    for (id, name, paper) in [
+        ("european-atelier", "Florence Atelier", 0xfaf8f1),
+        ("japanese-stationery", "Kyoto Stationery", 0xfaf8f3),
+        ("contemporary-minimalism", "Zurich Studio", 0xfcfcfd),
+        ("original", "Oxford Original", 0xfbfaf7),
+    ] {
+        let themes = Themes::load(nowhere, Some(id));
+        assert_eq!(themes.chosen().unwrap().name, name);
+        assert_eq!(themes.at(Light).paper, rgb(paper).into());
+        assert_eq!(themes.problem(), None);
+    }
+    let fresh = Themes::load(nowhere, None);
+    assert_eq!(fresh.chosen().unwrap().name, "Bordeaux Heritage");
 }
 
 #[test]
@@ -115,7 +134,7 @@ fn hostile_files_do_no_harm() {
         assert!(made.unwrap().success());
     }
     let themes = Themes::load(dir.path(), None);
-    let theirs = &themes.entries()[4..];
+    let theirs = &themes.entries()[BUILT_IN.len()..];
     let good: Vec<_> = theirs.iter().filter(|e| !e.is_broken()).collect();
     assert_eq!(good.len(), 1);
     assert_eq!(good[0].id, "good.toml");
@@ -124,7 +143,7 @@ fn hostile_files_do_no_harm() {
     for number in 0..MOST + 20 {
         fs::write(dir.path().join(format!("{number}.toml")), SMALL).unwrap();
     }
-    assert_eq!(list(dir.path()).len(), 4 + MOST);
+    assert_eq!(list(dir.path()).len(), BUILT_IN.len() + MOST);
 }
 
 #[test]
@@ -201,7 +220,7 @@ fn installing_never_replaces_a_file() {
     assert_eq!(there, SMALL);
     assert!(themes.install(&from.path().join("bad.toml")).is_err());
     assert!(themes.install(from.path()).is_err());
-    assert_eq!(themes.entries().len(), 6);
+    assert_eq!(themes.entries().len(), BUILT_IN.len() + 2);
 
     // A name can't lead out of the folder.
     fs::write(&source, SMALL.replace("Pine", "../../../etc/passwd")).unwrap();
@@ -214,9 +233,9 @@ fn editing_one_of_ours_makes_a_copy_that_looks_the_same() {
     let mut themes = Themes::load(home.path(), None);
     let before = themes.at(Light);
     let (id, path) = themes.file_to_edit().unwrap();
-    assert_eq!(id, "My European Atelier.toml");
+    assert_eq!(id, "My Bordeaux Heritage.toml");
     assert!(themes.choose(&id));
-    assert_eq!(themes.chosen().unwrap().name, "My European Atelier");
+    assert_eq!(themes.chosen().unwrap().name, "My Bordeaux Heritage");
     assert_eq!(themes.at(Light), before);
     assert!(fs::read_to_string(&path).unwrap().contains("# the page"));
     // The writer's own file is opened as it is.
@@ -224,6 +243,6 @@ fn editing_one_of_ours_makes_a_copy_that_looks_the_same() {
     themes.choose(DEFAULT);
     assert_eq!(
         themes.file_to_edit().unwrap().0,
-        "My European Atelier 2.toml"
+        "My Bordeaux Heritage 2.toml"
     );
 }

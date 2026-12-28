@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. Implementation is pending. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. It is built. The icon isn't made. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -16,8 +16,11 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **A new note is a file straight away**, `Untitled.md`. There is no unsaved, nameless state to lose.
 - **Autosave with a check before every write.** If the file isn't what we last saw, nothing is written and the writer chooses.
 - **Settings and state are separate files.** The app never rewrites the settings file.
-- **Georgia 18, line height 1.65, 68 characters** (2026-12-28). Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
-- **Four themes, European Atelier by default, and theme files people can edit and share** (the owner, 2026-12-28). This replaced "No theme picker". The format is versioned and holds only colours.
+- **The owner's design is followed, not interpreted** (the owner, 2026-12-28). Four rounds of proposals were turned down as busy, wasteful of space or too close to Apple's Notes. Where [the pictures](docs/images/binding-ribbon/README.md) and older notes differ, the pictures win.
+- **The software should be exceptionally fast. The experience should invite you to slow down** (the owner, 2026-12-28). So a change to the look is measured before it is kept.
+- **Bookmarks and the list's view are in `state.toml`** (the owner, 2026-12-28), never in a note.
+- **Georgia 20, line height 1.57, up to 93 characters** (2026-12-28), measured from the owner's design. Before it: 18, 1.65 and 68. Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
+- **Five themes, Bordeaux Heritage by default, and theme files people can edit and share** (the owner, 2026-12-28). In Phase 6 the first four got new names. Their ids and files kept the old ones, so nobody's choice is lost: never rename those. This replaced "No theme picker". The format is versioned and holds only colours.
 - **Warnings can't be themed** (2026-12-28). A shared theme must never be able to hide that words aren't saved. For the same reason unreadable colours are moved, not refused: someone's theme should still work.
 - **The chosen theme is in `state.toml`** (2026-12-28), since the app never writes the settings file.
 - **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
@@ -28,7 +31,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Notes are deleted only into the system's trash** (2026-12-28), and only once their words are in the file. A note with an open choice can't be thrown away.
 - **No search index and no search engine** (2026-12-28). Measured first: a copy of all the text with accents and case removed, kept in memory and read on several threads, answers in 1 to 25 ms over 10,000 notes. Reading the files for each search took 94 ms. Nothing is written to disk, so nothing can go stale. Think again if someone has far more than 30 MB of notes.
-- **One panel for names and words** (2026-12-28), since people don't remember which of the two they remember. ⌘P and ⇧⌘F open the same one.
+- **One panel for names and words** (2026-12-28), since people don't remember which of the two they remember. Since Phase 6 ⇧⌘F searches in the list's row, as in the owner's design, and ⌘P still opens the panel.
 - **Folders are folders, and tags are words in the text** (2026-12-28). There is no list of tags anywhere but in the notes.
 - **Where the writer was is in `state.toml`** (2026-12-28), for the last 200 notes, never in the notes.
 - **The open note keeps its place in the list until it is left** (2026-12-28), so "next note" means the same thing while you write.
@@ -38,7 +41,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **What the formatted view can't draw yet, it shows as written** (2026-12-28): tables, images, HTML, footnotes. Hiding part of them would hide what the writer has.
 - **Formatting is refused where it can't be written back exactly** (2026-12-28). Every change of style reads the lines, writes them again unchanged, and compares. If a byte differs, nothing is done.
 - **Copying from the formatted view gives other programs plain words** (2026-12-28), and gives notanib the Markdown.
-- **A small bar for formatting, that can be hidden** (2026-12-28). DESIGN said "no toolbar". The owner asked for a panel to style text, and someone who doesn't know Markdown has to be able to see what is possible.
+- **A small bar for formatting, hidden until asked for** (2026-12-28; hidden by default since Phase 6, as in the owner's design). DESIGN said "no toolbar". The owner asked for a panel to style text, and someone who doesn't know Markdown has to be able to see what is possible.
 
 - **A writing instrument, with a fountain pen's standards** (the owner, 2026-12-28). The pen is a measure of quality, never a decoration: [VISION](docs/VISION.md).
 - **New phase numbers** (the owner, 2026-12-28). Ten phases to 1.0, trust before features. Notes from before that call the foundation "Phase 1".
@@ -70,4 +73,6 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - `accesskit` measures in physical pixels, not points. Forgetting it put everything a screen reader pointed at in the wrong place on a Retina display, and the text it read out was still right, so nobody noticed. Found 2026-12-28 when a click sent through accessibility landed on the wrong line.
 - To judge speed without taking over someone's screen, time the handling of a key and `window.draw` in an off-screen window, in a scratch copy with GPUI's `test-support`. It uses the real fonts, and leaves out only the wait for the display.
 - Four spaces, or a tab, before words make Markdown read them as code. In the formatted view that looked like the words changing by themselves, so there the fourth space and the tab do nothing.
+- GPUI has no letter spacing. `tighten` in `editor/part.rs` moves the glyphs of a shaped line instead. One element for each letter cost 2 ms a key.
+- What was shaped for the last frame is kept for the next (`Parts` in `editor/part.rs`), because a key shapes the whole view twice.
 - Random notes found what examples didn't: a caret inside "ế" written as two characters, and code made only of spaces that ran over two lines. Run `PROPTEST_CASES=40000 cargo test --release -p notanib-core format` after any change to `format.rs` or `formatted.rs`. It takes seconds.

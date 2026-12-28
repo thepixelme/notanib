@@ -1,7 +1,7 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
 use super::layout::{Formatted, Line, Setting, Sign};
-use super::part::{Part, Sizes};
+use super::part::{Parts, Sizes};
 use super::{Editor, Mode};
 use crate::config::Typography;
 use crate::theme::Theme;
@@ -24,23 +24,26 @@ use unicode_segmentation::UnicodeSegmentation;
 // height and the line length, are in config.rs.
 
 /// Beside the text, when the window is too narrow for the longest line.
-const SIDE_MARGIN: Range<Pixels> = px(24.)..px(48.);
-/// Above the first line: a tenth of the window, within these.
-const TOP_MARGIN: Range<Pixels> = px(56.)..px(112.);
-/// Text passes out of sight here, clear of the window's own buttons.
-pub const TOP_STRIP: Pixels = if cfg!(target_os = "macos") {
-    px(38.)
-} else {
-    px(0.)
-};
+const SIDE_MARGIN: Range<Pixels> = px(32.)..px(72.);
+/// Above the first line, and the same with nothing but the page on screen.
+const TOP_MARGIN: Pixels = px(32.);
+const QUIET_TOP_MARGIN: Pixels = px(62.);
 /// Headings next to ordinary text, and the space above them next to a row of
-/// it. Below the third level only weight and space tell.
+/// it. Size and space tell them, never weight, and all but the title lean.
 const HEADINGS: [(markdown::Style, f32, f32); 4] = [
-    (markdown::Style::LEVEL_1, 1.5, 0.5),
-    (markdown::Style::LEVEL_2, 1.25, 0.4),
-    (markdown::Style::LEVEL_3, 1.1, 0.2),
-    (markdown::Style::HEADING, 1., 0.2),
+    (markdown::Style::LEVEL_1, 1.7, 0.8),
+    (markdown::Style::LEVEL_2, 1.4, 0.8),
+    (markdown::Style::LEVEL_3, 1.15, 0.45),
+    (markdown::Style::HEADING, 1., 0.3),
 ];
+/// How much closer letters stand in the two largest, next to their size.
+const TIGHT: [(f32, f32); 2] = [(HEADINGS[0].1, 0.045), (HEADINGS[1].1, 0.015)];
+/// Space next to a row of ordinary text: under the title, taken off a blank
+/// line, taken off one under a lower heading, and between the items of a list.
+const UNDER_TITLE: f32 = 0.55;
+const BLANK: f32 = 0.2;
+const BLANK_UNDER_HEADING: f32 = 0.45;
+const ITEM: f32 = 0.19;
 /// The least paper left beside marks that hang in the margin.
 const HANG_CLEAR: Pixels = px(4.);
 /// A block of code next to ordinary text, its rows as well as its letters.
@@ -54,7 +57,7 @@ const QUOTE_LINE: Pixels = px(2.);
 const QUOTE_GAP: Pixels = px(14.);
 /// In the formatted view, next to the size of the words: how far each list
 /// stands in from what it is in, and how far its marks stand from its words.
-const LIST_STEP: f32 = 1.75;
+const LIST_STEP: f32 = 1.35;
 const LIST_GAP: f32 = 0.5;
 /// The lines around a block of code when they have nothing to say, next to a
 /// row of it.
@@ -62,7 +65,7 @@ const FENCE: f32 = 0.45;
 /// Ordinary words, for measuring how wide a character is.
 const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
 /// The caret next to the letters.
-const CARET_HEIGHT: f32 = 1.25;
+const CARET_HEIGHT: f32 = 1.13;
 const CARET_WIDTH: Pixels = px(2.);
 const SCROLLBAR_WIDTH: Pixels = px(4.);
 
@@ -205,7 +208,15 @@ impl Frame {
         let (_, line) = self.lines.iter().find(|(_, line)| offset <= line.end())?;
         let height = (self.caret_height * line.setting.scale).min(caret.size.height);
         caret.origin.y += (caret.size.height - height) / 2.;
-        caret.origin.x -= CARET_WIDTH / 2.;
+        let row = line.row_of(offset, upstream);
+        let after = line.x_of(offset, row) > px(0.) && offset == line.end();
+        // Between two letters it stands in the middle. After the last one it
+        // has the room to stand clear of it.
+        caret.origin.x += if after {
+            CARET_WIDTH
+        } else {
+            -CARET_WIDTH / 2.
+        };
         caret.size.height = height;
         Some(caret)
     }
@@ -324,6 +335,7 @@ impl Element for EditorElement {
             let placeholder = (editor.buffer.is_empty() && !editor.placeholder.is_empty())
                 .then(|| shaper.placeholder(&editor.placeholder, cx, window))
                 .flatten();
+            editor.parts.end_frame();
             *editor.frame.borrow_mut() = Some(frame.clone());
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
             let boxes = frame
@@ -367,13 +379,9 @@ impl Element for EditorElement {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
         }
 
+        let note = self.editor.read(cx).mode == Mode::Note;
         let active = focus.is_focused(window) && window.is_window_active();
-        let mut shown = bounds;
-        if editor.mode == Mode::Note {
-            shown.origin.y += TOP_STRIP;
-            shown.size.height -= TOP_STRIP;
-        }
-        window.with_content_mask(Some(ContentMask { bounds: shown }), |window| {
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let color = if active {
                 theme.selection
             } else {
@@ -438,7 +446,8 @@ impl Element for EditorElement {
                 paint_line(line, point(frame.left, *top), frame, window, cx);
             }
             if let Some(caret) = prepaint.caret {
-                window.paint_quad(fill(caret, theme.accent).corner_radii(px(1.)));
+                let color = if note { theme.accent } else { theme.ink };
+                window.paint_quad(fill(caret, color).corner_radii(px(1.)));
             }
             if let Some(bar) = prepaint.frame.scrollbar {
                 window.paint_quad(fill(bar, theme.scrollbar).corner_radii(SCROLLBAR_WIDTH / 2.));
@@ -511,26 +520,29 @@ fn paint_sign(
         Sign::Rule => {
             let y = (origin.y + line.row_height / 2.).round();
             let line = Bounds::new(point(origin.x, y), size(frame.width, px(1.)));
-            window.paint_quad(fill(line, theme.edge.unwrap_or(theme.scrollbar)));
+            window.paint_quad(fill(line, theme.line));
         }
         Sign::Bullet(depth) => {
-            let side = (frame.em * 0.3).round();
-            let at = bounds.center() - point(side / 2., side / 2.);
-            // Nearer to the words than a box, being smaller.
-            let at = point(bounds.right() - side - frame.em * 0.12, at.y);
+            let side = frame.em * 0.27;
+            let baseline = line.row_height / 2. + frame.rise * line.setting.scale;
+            let middle = point(
+                origin.x + line.indent - frame.em * 0.815,
+                origin.y + baseline - frame.em * 0.225,
+            );
+            let at = middle - point(side / 2., side / 2.);
             let dot = Bounds::new(at, size(side, side));
             let quad = match depth {
-                1 => fill(dot, theme.soft).corner_radii(side / 2.),
+                1 => fill(dot, theme.accent).corner_radii(side / 2.),
                 2 => fill(dot, gpui::transparent_black())
                     .corner_radii(side / 2.)
                     .border_widths(px(1.))
-                    .border_color(theme.soft),
+                    .border_color(theme.accent),
                 _ => {
                     let dash = Bounds::new(
                         point(dot.left(), dot.center().y - px(0.5)),
                         size(side, px(1.)),
                     );
-                    fill(dash, theme.soft)
+                    fill(dash, theme.accent)
                 }
             };
             window.paint_quad(quad);
@@ -618,8 +630,14 @@ pub struct Page {
     pub top_margin: Pixels,
 }
 
+/// What a page this wide leaves free beside its words, at least.
+pub fn side_margin(width: Pixels) -> Pixels {
+    (width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end)
+}
+
 impl Page {
-    pub fn new(typography: &Typography, view: Size<Pixels>, window: &Window) -> Self {
+    /// `quiet` is a window with nothing but the page.
+    pub fn new(typography: &Typography, view: Size<Pixels>, quiet: bool, window: &Window) -> Self {
         let text = window.text_system();
         let font = text.resolve_font(&typography.text);
         let sample: Pixels = SAMPLE
@@ -628,13 +646,11 @@ impl Page {
             .fold(px(0.), |a, b| a + b);
         let character = sample / SAMPLE.len() as f32;
         let longest = character * typography.line_length;
-        let margin = (view.width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end);
+        let margin = side_margin(view.width);
         Self {
             character,
             width: (view.width - margin * 2.).min(longest).max(character * 8.),
-            top_margin: (view.height / 10.)
-                .clamp(TOP_MARGIN.start, TOP_MARGIN.end)
-                .round(),
+            top_margin: if quiet { QUIET_TOP_MARGIN } else { TOP_MARGIN },
         }
     }
 }
@@ -656,6 +672,7 @@ pub struct Shaper {
     /// How far marks may reach into the margin. Nothing, if there isn't room for
     /// the marks of every common heading: they all hang or none does.
     hang: Pixels,
+    parts: Rc<Parts>,
 }
 
 impl Shaper {
@@ -665,7 +682,7 @@ impl Shaper {
         let theme = Theme::get(cx);
         let (width, character, line_height, top_margin) = match editor.mode {
             Mode::Note => {
-                let page = Page::new(&typography, view, window);
+                let page = Page::new(&typography, view, editor.quiet, window);
                 (
                     page.width,
                     page.character,
@@ -702,6 +719,7 @@ impl Shaper {
             rise,
             code_scale,
             hang,
+            parts: editor.parts.clone(),
         }
     }
 
@@ -749,6 +767,40 @@ impl Shaper {
         if setting.lead > 0. && (number == 0 || self.mode == Mode::Field || goes_on()) {
             setting.lead = 0.;
         }
+        if self.mode == Mode::Field || setting.block {
+            return setting;
+        }
+        let is = |level: markdown::Style| spans.iter().any(|span| span.style.has(level));
+        if is(markdown::Style::LEVEL_1) {
+            // Of a title underlined with ===, only the last line has it.
+            let ends = text.trim_start().starts_with('#') || text.trim_end().ends_with('=');
+            setting.tail = if ends { UNDER_TITLE } else { 0. };
+        } else if text.trim().is_empty() {
+            // Typing in the middle of some blank lines must not move the words
+            // below them, so there only the outer lines give up their space.
+            let blank = |number: usize| {
+                let line = editor.buffer.line_range(number);
+                line.len() < 100 && editor.buffer.slice(line).trim().is_empty()
+            };
+            let last = editor.buffer.line_count() - 1;
+            let first = number == 0 || !blank(number - 1);
+            let ends = number > 1 && blank(number - 2) && number < last && !blank(number + 1);
+            if first {
+                let before = range.start.saturating_sub(2)..range.start;
+                let before = editor.highlights.in_range(before);
+                let under = |level| before.iter().any(|span| span.style.has(level));
+                let heading = under(markdown::Style::HEADING) && !under(markdown::Style::LEVEL_1);
+                setting.tail = -if heading { BLANK_UNDER_HEADING } else { BLANK };
+            } else if ends {
+                setting.tail = -BLANK;
+            }
+        } else if number > 0 && is_item(text) {
+            let before = editor.buffer.line_range(number - 1);
+            let end = editor.buffer.snap(before.end.min(before.start + 200));
+            if is_item(&editor.buffer.slice(before.start..end)) {
+                setting.lead = ITEM;
+            }
+        }
         setting
     }
 
@@ -780,7 +832,7 @@ impl Shaper {
                 len: text.len(),
                 ..run
             };
-            Part::shape(text.into(), &[run], &sizes, None, window)
+            self.parts.shape(text.into(), &[run], &sizes, None, window)
         };
         let soft = self.run(0, markdown::Style::PLAIN, self.theme.soft);
         let mut marker = None;
@@ -825,14 +877,14 @@ impl Shaper {
             LineKind::Opening(_) | LineKind::Closing => height = (height * FENCE).round(),
         }
         let wrap = Some(self.width - indent);
-        let words = Part::shape(words, &runs, &sizes, wrap, window);
+        let words = self.parts.shape(words, &runs, &sizes, wrap, window);
         Line::formatted(
             number,
             range.start,
             text,
             setting,
             height,
-            (self.line_height * setting.lead).round(),
+            self.around(&setting),
             marker,
             indent,
             words,
@@ -855,7 +907,17 @@ impl Shaper {
                 words * self.code_scale
             },
             code_family: self.typography.code.family.clone(),
+            tight: TIGHT
+                .iter()
+                .find(|(scale, _)| *scale == setting.scale)
+                .map_or(px(0.), |(_, tight)| words * *tight),
         }
+    }
+
+    /// The space above a line and below it.
+    fn around(&self, setting: &Setting) -> (Pixels, Pixels) {
+        let space = |share: f32| (self.line_height * share).round();
+        (space(setting.lead), space(setting.tail))
     }
 
     /// Larger text gets the same space between its rows, not more of it.
@@ -881,10 +943,10 @@ impl Shaper {
     ) -> Line {
         let sizes = self.sizes(&setting);
         let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
-            Part::shape(text, runs, &sizes, wrap, window)
+            self.parts.shape(text, runs, &sizes, wrap, window)
         };
         let row_height = self.row_height(&setting);
-        let lead = (self.line_height * setting.lead).round();
+        let lead = self.around(&setting);
         let wrap = (self.mode == Mode::Note).then_some(self.width);
         if marker > 0 {
             let (before, mut after) = split(runs, marker);
@@ -952,10 +1014,12 @@ impl Shaper {
         };
         // Marks are there to be read past.
         let words = !style.has(S::SYNTAX);
-        if (style.has(S::STRONG) || style.has(S::HEADING)) && words {
+        if style.has(S::STRONG) && words {
             font.weight = FontWeight::BOLD;
         }
-        if style.has(S::EMPHASIS) {
+        // Not its marks: the letters of a heading lean, a # never does.
+        let leans = style.has(S::HEADING) && !style.has(S::LEVEL_1) && words;
+        if style.has(S::EMPHASIS) || leans {
             font.style = FontStyle::Italic;
         }
         TextRun {
@@ -1033,6 +1097,7 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
         block: false,
         quote: 0,
         lead: 0.,
+        tail: 0.,
     };
     for style in styles {
         if style.has(S::BLOCK) {
@@ -1086,6 +1151,12 @@ pub fn marker_len(text: &str) -> usize {
         }
     }
     whole(text, at)
+}
+
+/// Whether a line starts an item of a list.
+fn is_item(text: &str) -> bool {
+    let text = text.trim_start_matches([' ', '\t', '>']);
+    !text.starts_with('#') && marker_len(text) > 0
 }
 
 /// Where a line can be split at `at`, or nowhere.

@@ -5,16 +5,90 @@
 //! piece at a time, each at its own size, and joined on one baseline.
 
 use gpui::{
-    App, LineLayout, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun, Window,
-    WrappedLine, point, px,
+    App, LineLayout, Pixels, Point, ShapedGlyphs, ShapedLine, SharedString, TextAlign, TextRun,
+    Window, WrappedLine, point, px,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// The longest line, in bytes, whose letters are set closer. A longer one isn't a
+/// title.
+const TIGHTEST: usize = 400;
+
+/// The parts of the last frame, so that the next doesn't set again what is still
+/// there. Between two frames mostly one line changes, or none.
+#[derive(Default)]
+pub struct Parts(RefCell<HashMap<SharedString, Vec<Kept>>>);
+
+struct Kept {
+    runs: Vec<TextRun>,
+    sizes: Sizes,
+    wrap: Option<Pixels>,
+    part: Rc<Part>,
+    /// Asked for since the last frame.
+    used: bool,
+}
+
+impl Parts {
+    /// The longest text kept, in bytes. To know a longer one again takes a while.
+    const LONGEST: usize = 4096;
+    /// More texts than a screen has. Lines can be asked for without a frame.
+    const MOST: usize = 1000;
+
+    pub fn shape(
+        &self,
+        text: SharedString,
+        runs: &[TextRun],
+        sizes: &Sizes,
+        wrap: Option<Pixels>,
+        window: &Window,
+    ) -> Rc<Part> {
+        if text.len() > Self::LONGEST {
+            return Rc::new(Part::shape(text, runs, sizes, wrap, window));
+        }
+        let mut parts = self.0.borrow_mut();
+        let kept = parts.get_mut(&text).and_then(|kept| {
+            kept.iter_mut()
+                .find(|kept| kept.wrap == wrap && kept.sizes == *sizes && kept.runs == runs)
+        });
+        if let Some(kept) = kept {
+            kept.used = true;
+            return kept.part.clone();
+        }
+        let part = Rc::new(Part::shape(text.clone(), runs, sizes, wrap, window));
+        if parts.len() >= Self::MOST {
+            parts.clear();
+        }
+        parts.entry(text).or_default().push(Kept {
+            runs: runs.to_vec(),
+            sizes: sizes.clone(),
+            wrap,
+            part: part.clone(),
+            used: true,
+        });
+        part
+    }
+
+    /// Lets go of what the frame now shaped had no use for.
+    pub fn end_frame(&self) {
+        self.0.borrow_mut().retain(|_, kept| {
+            kept.retain_mut(|kept| std::mem::take(&mut kept.used));
+            !kept.is_empty()
+        });
+    }
+}
 
 /// The sizes text is set in.
+#[derive(Clone, PartialEq)]
 pub struct Sizes {
     pub words: Pixels,
     pub code: Pixels,
     pub code_family: SharedString,
+    /// How much closer together the letters stand than the font has them.
+    pub tight: Pixels,
 }
 
 impl Sizes {
@@ -52,6 +126,13 @@ impl Part {
         wrap: Option<Pixels>,
         window: &Window,
     ) -> Self {
+        let tight = sizes.tight > px(0.) && text.len() <= TIGHTEST;
+        if tight
+            && let Some(part) = Self::tight(&text, runs, sizes, wrap, window)
+                .or_else(|| Self::mixed(&text, runs, sizes, wrap, window))
+        {
+            return part;
+        }
         let mut size = runs.first().map_or(sizes.words, |run| sizes.of(run));
         if runs.iter().any(|run| sizes.of(run) != size) {
             if let Some(part) = Self::mixed(&text, runs, sizes, wrap, window) {
@@ -77,6 +158,36 @@ impl Part {
         }
     }
 
+    /// A title as most are: of one size, and on one row. Then there is nothing to
+    /// cut or join, which [`Self::mixed`] would do again for every frame.
+    fn tight(
+        text: &SharedString,
+        runs: &[TextRun],
+        sizes: &Sizes,
+        wrap: Option<Pixels>,
+        window: &Window,
+    ) -> Option<Self> {
+        let size = sizes.of(runs.first()?);
+        if runs.iter().any(|run| sizes.of(run) != size) {
+            return None;
+        }
+        let mut line = window
+            .text_system()
+            .shape_line(text.clone(), size, runs, None);
+        let width = line.width() - sizes.tight * text.graphemes(true).count() as f32;
+        let glyphs = line.runs.iter().flat_map(|run| run.glyphs.iter());
+        if wrap.is_some_and(|wrap| width > wrap) || !glyphs.is_sorted_by_key(|g| g.index) {
+            return None;
+        }
+        tighten(&mut line, sizes.tight);
+        Some(Self {
+            text: text.clone(),
+            layout: Arc::clone(&line),
+            breaks: Vec::new(),
+            drawing: Drawing::Mixed(vec![(0, px(0.), line)]),
+        })
+    }
+
     /// None if the text runs right to left anywhere, where the order on screen
     /// isn't the order in the note. It is drawn in one size instead.
     fn mixed(
@@ -91,21 +202,30 @@ impl Part {
             len: text.len(),
             ..LineLayout::default()
         };
+        let tight = if text.len() <= TIGHTEST {
+            sizes.tight
+        } else {
+            px(0.)
+        };
         let mut lines = Vec::new();
         let mut at = 0;
         for runs in runs.chunk_by(|a, b| sizes.of(a) == sizes.of(b)) {
             let end = at + runs.iter().map(|run| run.len).sum::<usize>();
             let piece = SharedString::from(text[at..end].to_owned());
-            let line = window
+            let mut line = window
                 .text_system()
                 .shape_line(piece, sizes.of(&runs[0]), runs, None);
+            if tight > px(0.) {
+                tighten(&mut line, tight);
+            }
             for run in &line.runs {
                 let mut run = run.clone();
                 run.glyphs.translate(at, layout.width);
                 layout.runs.push(run);
             }
+            let left = layout.width;
             layout.width += line.width();
-            lines.push(line);
+            lines.push((left, line));
             at = end;
         }
         let glyphs = layout.runs.iter().flat_map(|run| run.glyphs.iter());
@@ -155,6 +275,38 @@ impl Part {
             log::error!("couldn't draw a line: {error}");
         }
     }
+}
+
+/// Moves the letters closer together. GPUI has no letter spacing, so each glyph
+/// is given its new place.
+pub fn tighten(line: &mut ShapedLine, by: Pixels) {
+    // The places letters start at, unless every byte is one.
+    let starts: Option<Vec<usize>> = (!line.text.is_ascii()).then(|| {
+        let letters = line.text.grapheme_indices(true);
+        letters.map(|(ix, _)| ix).collect()
+    });
+    let count = starts.as_ref().map_or(line.len, Vec::len);
+    let mut layout = LineLayout {
+        font_size: line.font_size,
+        width: line.width - by * count as f32,
+        ascent: line.ascent,
+        descent: line.descent,
+        runs: line.runs.clone(),
+        len: line.len,
+    };
+    for run in &mut layout.runs {
+        let mut glyphs = std::mem::take(&mut run.glyphs).into_vec();
+        for glyph in &mut glyphs {
+            // What makes up one letter moves together.
+            let letter = starts.as_ref().map_or(glyph.index, |starts| {
+                let after = starts.partition_point(|start| *start <= glyph.index);
+                after.saturating_sub(1)
+            });
+            glyph.position.x -= by * letter as f32;
+        }
+        run.glyphs = ShapedGlyphs::from_vec(glyphs);
+    }
+    **line = Arc::new(layout);
 }
 
 fn shape(
@@ -261,16 +413,19 @@ fn last_break(row: &str, run: &TextRun, window: &Window) -> Option<usize> {
 }
 
 /// Cuts pieces that reach over the end of a row, and places each in its row.
-fn cut(lines: &[ShapedLine], breaks: &[(usize, Pixels)]) -> Vec<(usize, Pixels, ShapedLine)> {
+fn cut(
+    lines: &[(Pixels, ShapedLine)],
+    breaks: &[(usize, Pixels)],
+) -> Vec<(usize, Pixels, ShapedLine)> {
     let mut pieces = Vec::new();
-    let (mut row, mut start, mut x) = (0, 0, px(0.));
+    let (mut row, mut start) = (0, 0);
     let mut left = px(0.);
-    for line in lines {
+    for (x, line) in lines {
         let mut cursor = line.cursor();
         while let Some((ix, along)) = breaks.get(row).copied()
             && ix < start + line.len()
         {
-            let at = x + cursor.x_offset() - left;
+            let at = *x + cursor.x_offset() - left;
             let piece = cursor.take_until(ix - start);
             if piece.len() > 0 {
                 pieces.push((row, at, piece));
@@ -278,10 +433,9 @@ fn cut(lines: &[ShapedLine], breaks: &[(usize, Pixels)]) -> Vec<(usize, Pixels, 
             row += 1;
             left = along;
         }
-        let at = x + cursor.x_offset() - left;
+        let at = *x + cursor.x_offset() - left;
         pieces.push((row, at, cursor.take_until(line.len())));
         start += line.len();
-        x += line.width();
     }
     pieces
 }
@@ -325,6 +479,7 @@ mod tests {
                         words: px(18.),
                         code: px(code),
                         code_family: "Code".into(),
+                        tight: px(0.),
                     };
                     let text = SharedString::from(text);
                     Part::shape(text, &runs, &sizes, Some(px(wrap as f32 + 0.5)), window)
@@ -353,6 +508,87 @@ mod tests {
                 assert_eq!(end.0, joined.breaks.len());
             }
             assert!(even > 80, "{text:?}: {even}");
+        }
+    }
+
+    #[gpui::test]
+    fn what_is_kept_is_what_would_be_set_again(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+        let run = |len: usize, light: f32| TextRun {
+            len,
+            font: font("Words"),
+            color: hsla(0., 0., light, 1.),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let sizes = |words: f32| Sizes {
+            words: px(words),
+            code: px(17.),
+            code_family: "Code".into(),
+            tight: px(0.),
+        };
+        let parts = Parts::default();
+        cx.update(|window, _| {
+            let shape = |text: &str, light: f32, size: f32, wrap: f32| {
+                let runs = [run(text.len(), light)];
+                let text = SharedString::from(text.to_owned());
+                parts.shape(text, &runs, &sizes(size), Some(px(wrap)), window)
+            };
+            let first = shape("some words", 0., 20., 300.);
+            assert!(Rc::ptr_eq(&first, &shape("some words", 0., 20., 300.)));
+            // Another colour, size or width is another part.
+            for other in [
+                shape("some words", 0.5, 20., 300.),
+                shape("some words", 0., 21., 300.),
+                shape("some words", 0., 20., 60.),
+                shape("some word", 0., 20., 300.),
+            ] {
+                assert!(!Rc::ptr_eq(&first, &other));
+            }
+            parts.end_frame();
+            assert!(Rc::ptr_eq(&first, &shape("some words", 0., 20., 300.)));
+            parts.end_frame();
+            assert_eq!(parts.0.borrow().len(), 1);
+            parts.end_frame();
+            assert!(parts.0.borrow().is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn a_title_on_one_row_is_set_as_one_that_wraps(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+        for text in ["A house by the sea", "Buổi sáng e\u{301}t 👩\u{200d}🚀"] {
+            let run = TextRun {
+                len: text.len(),
+                font: font("Words"),
+                color: hsla(0., 0., 0., 1.),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let sizes = Sizes {
+                words: px(34.),
+                code: px(30.),
+                code_family: "Code".into(),
+                tight: px(1.5),
+            };
+            let (quick, sure, loose) = cx.update(|window, _| {
+                let (text, runs) = (SharedString::from(text), std::slice::from_ref(&run));
+                let quick = Part::tight(&text, runs, &sizes, Some(px(900.)), window).unwrap();
+                assert!(Part::tight(&text, runs, &sizes, Some(px(90.)), window).is_none());
+                let sure = Part::mixed(&text, runs, &sizes, Some(px(900.)), window).unwrap();
+                (quick, sure, shape(text, px(34.), runs, None, window))
+            });
+            let places = |layout: &LineLayout| -> Vec<(usize, Pixels)> {
+                let glyphs = layout.runs.iter().flat_map(|run| run.glyphs.iter());
+                glyphs.map(|g| (g.index, g.position.x)).collect()
+            };
+            assert_eq!(places(&quick.layout), places(&sure.layout));
+            assert_eq!(quick.layout.width, sure.layout.width);
+            let letters = text.graphemes(true).count() as f32;
+            let closer = loose.unwrapped_layout.width - quick.layout.width;
+            assert!((closer - px(1.5) * letters).abs() < px(0.01), "{text:?}");
         }
     }
 

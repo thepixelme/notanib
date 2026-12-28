@@ -33,12 +33,16 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `main` | Start, window, quit |
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
+| `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
+| `workspace/sidebar` | The list: its row, the menu of views, the three views, search, its keys |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `config` | Settings (read only) and state (ours) |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
+| `icons` | The small pictures in the window |
+| `dates` | A note's day, as the list writes it |
 | `contrast` | Whether macOS has been asked for more contrast |
 | `keys` | Shortcuts and menus |
 
@@ -75,7 +79,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme is in `state.toml`, because the app never writes to `settings.toml`.
+The chosen theme, the list's view, its open folders and the bookmarks are in `state.toml`, because the app never writes to `settings.toml`.
 
 ## Files from strangers
 

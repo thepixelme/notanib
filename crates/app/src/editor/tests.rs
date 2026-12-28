@@ -476,7 +476,7 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
         let code = element::BLOCK_SCALE;
         assert_eq!(
             scales,
-            [1.5, 1., 1., 1.25, 1.1, 1., code, code, code, code, code, 1.]
+            [1.7, 1., 1., 1.4, 1.15, 1., code, code, code, code, code, 1.]
         );
         assert_eq!(settings.iter().filter(|s| s.block).count(), 5);
         // The first line has the margin above it.
@@ -484,7 +484,7 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
         let spaced: Vec<_> = (0..leads.len()).filter(|ix| leads[*ix]).collect();
         assert_eq!(spaced, [3, 4, 5]);
         // Larger letters, but no more space between their rows.
-        let size = px(18.);
+        let size = px(20.);
         let space = frame.line_height - size;
         for (_, line) in frame.lines.iter().filter(|(_, l)| !l.setting.block) {
             let wanted = size * line.setting.scale + space;
@@ -517,7 +517,7 @@ fn typing_keeps_paper_below_the_caret_without_jumping(cx: &mut TestAppContext) {
         let after = bottom(cx);
         // Down by a row or not at all: never up, never further.
         assert!(
-            after >= before && after - before <= px(30.),
+            after >= before && after - before <= px(31.),
             "{before} {after}"
         );
         before = after;
@@ -706,11 +706,12 @@ fn inline_code_is_as_tall_as_the_words_around_it() {
             };
             // Menlo is 0.602 of its size wide. Its x is 0.547 tall, Georgia's 0.481.
             let inline = wide(0, 6..10) / 4. / 0.602;
-            assert!((inline / px(18.) - 0.88).abs() < 0.005, "{inline}");
-            let heading = wide(2, 8..12) / 4. / 0.602;
-            assert!((heading / px(27.) - 0.88).abs() < 0.005, "{heading}");
+            assert!((inline / px(20.) - 0.88).abs() < 0.005, "{inline}");
+            // In a title the letters stand closer.
+            let heading = (wide(2, 8..12) / 4. + px(34.) * 0.045) / 0.602;
+            assert!((heading / px(34.) - 0.88).abs() < 0.005, "{heading}");
             let block = wide(4, 0..4) / 4. / 0.602;
-            assert!((block / px(18.) - element::BLOCK_SCALE).abs() < 0.005);
+            assert!((block / px(20.) - element::BLOCK_SCALE).abs() < 0.005);
             // The words beside it are as they were, and so is the row.
             assert_eq!(wide(0, 0..4), wide(1, 0..4));
             assert_eq!(frame.lines[0].1.height(), frame.lines[1].1.height());
@@ -786,16 +787,20 @@ fn a_note_at_its_top_stays_there_as_the_window_grows(cx: &mut TestAppContext) {
     let above = |cx: &mut VisualTestContext| {
         drawn(&editor, cx, |frame| frame.lines[0].0 - frame.bounds.top())
     };
-    for (height, margin) in [(320., 56.), (800., 80.), (2000., 112.), (800., 80.)] {
+    for (height, margin) in [(320., 32.), (800., 32.), (2000., 32.)] {
         cx.simulate_resize(gpui::size(px(700.), px(height)));
         cx.run_until_parked();
         assert_eq!(above(cx), px(margin));
     }
+    editor.update(cx, |e, cx| e.set_quiet(true, cx));
+    assert_eq!(above(cx), px(62.));
+    editor.update(cx, |e, cx| e.set_quiet(false, cx));
+    assert_eq!(above(cx), px(32.));
     // A little way down is not the top.
     editor.update(cx, |e, cx| e.scroll_by(px(10.), cx));
     cx.simulate_resize(gpui::size(px(700.), px(2000.)));
     cx.run_until_parked();
-    assert_eq!(above(cx), px(70.));
+    assert_eq!(above(cx), px(22.));
 }
 
 #[gpui::test]

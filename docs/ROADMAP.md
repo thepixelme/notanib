@@ -21,7 +21,7 @@ Performance goals, accessibility, and never losing words apply in every phase, n
 
 Line length, margins, vertical rhythm, headings, lists that wrap well, code, caret comfort at the end of a note, scrolling, light and dark surfaces, font rendering, writing without distraction, and type for other languages. Starts with audit findings 9 to 16 and the proposals in [DESIGN](DESIGN.md), and with a side-by-side look at the reference apps.
 
-In parts. 3.1, typography and the writing surface, is [done](PLAN.md#done-phase-31-typography-and-the-writing-surface). 3.2, colour and themes, is [done](PLAN.md#done-phase-32-ink-and-paper). 3.3, Markdown, the list and empty screens, is [done](PLAN.md#done-phase-33-markdown-the-list-and-empty-screens). 3.4, the feel of writing, is [done](PLAN.md#done-phase-34-the-feel-of-writing). Writing without distraction is a new feature and waits for approval.
+In parts. 3.1, typography and the writing surface, is [done](PLAN.md#done-phase-31-typography-and-the-writing-surface). 3.2, colour and themes, is [done](PLAN.md#done-phase-32-ink-and-paper). 3.3, Markdown, the list and empty screens, is [done](PLAN.md#done-phase-33-markdown-the-list-and-empty-screens). 3.4, the feel of writing, is [done](PLAN.md#done-phase-34-the-feel-of-writing). Writing without distraction came in Phase 6, as Focus.
 
 - Every proposed value in DESIGN is accepted or replaced after real use, in both appearances.
 - Three people write for two hours and report no discomfort we can fix.
@@ -51,6 +51,8 @@ Continuing and indenting lists, tasks, quotes, formatting shortcuts, links, code
 ## Phase 6: visual identity
 
 An original icon, the lowercase wordmark, the list, the empty, failed and recovery states, feedback, and full keyboard operation and accessibility.
+
+[Built](PLAN.md#built-phase-6-the-binding-ribbon) on macOS to the owner's own design, 2026-12-28. The icon is still to be made.
 
 
 - Every state in DESIGN is built and has been looked at in both appearances.

@@ -15,6 +15,7 @@ use gpui::{Pixels, SharedString, px};
 use notanib_core::formatted::Hidden;
 use smallvec::SmallVec;
 use std::ops::Range;
+use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A row on screen. A long line has several.
@@ -37,6 +38,9 @@ pub struct Setting {
     pub quote: usize,
     /// Space above it, next to the height of an ordinary row.
     pub lead: f32,
+    /// Space below it, in the same measure. Less than none for a blank line,
+    /// which parts paragraphs and doesn't need a whole row to do it.
+    pub tail: f32,
 }
 
 /// What is drawn for a line's marks in the formatted view.
@@ -65,16 +69,17 @@ pub struct Line {
     pub text: SharedString,
     pub setting: Setting,
     pub row_height: Pixels,
-    /// Space above the first row.
+    /// Space above the first row, and below the last.
     pub lead: Pixels,
+    pub tail: Pixels,
     /// A heading's marks, a list marker or the space that indents the line,
     /// before the words.
-    pub marker: Option<Part>,
+    pub marker: Option<Rc<Part>>,
     /// Where the marker starts. Left of the column for one that hangs there.
     pub marker_x: Pixels,
     /// Where the words start, in every row.
     pub indent: Pixels,
-    pub words: Part,
+    pub words: Rc<Part>,
     /// How far right the caret goes. A space at the end of a row can hang over
     /// the edge of the column, and the caret stays there with the words.
     pub edge: Pixels,
@@ -93,10 +98,10 @@ impl Line {
         text: SharedString,
         setting: Setting,
         row_height: Pixels,
-        lead: Pixels,
-        marker: Option<Part>,
+        (lead, tail): (Pixels, Pixels),
+        marker: Option<Rc<Part>>,
         hang: bool,
-        words: Part,
+        words: Rc<Part>,
         edge: Pixels,
     ) -> Self {
         let skip = marker.as_ref().map_or(0, |marker| marker.text.len());
@@ -126,6 +131,7 @@ impl Line {
             setting,
             row_height,
             lead,
+            tail,
             marker,
             marker_x,
             indent,
@@ -144,10 +150,10 @@ impl Line {
         text: SharedString,
         setting: Setting,
         row_height: Pixels,
-        lead: Pixels,
-        marker: Option<(Part, Pixels)>,
+        (lead, tail): (Pixels, Pixels),
+        marker: Option<(Rc<Part>, Pixels)>,
         indent: Pixels,
-        words: Part,
+        words: Rc<Part>,
         edge: Pixels,
         formatted: Formatted,
     ) -> Self {
@@ -173,6 +179,7 @@ impl Line {
             setting,
             row_height,
             lead,
+            tail,
             marker,
             marker_x,
             indent,
@@ -223,7 +230,7 @@ impl Line {
     }
 
     pub fn height(&self) -> Pixels {
-        self.top_of(self.rows.len())
+        self.top_of(self.rows.len()) + self.tail
     }
 
     /// How far down the line a row starts.

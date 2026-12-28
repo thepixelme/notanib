@@ -20,21 +20,22 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 
 ## What it does
 
-- Lists the notes in a folder, newest first. Creates, renames and saves them.
+- Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
 - Opens each note where you left it.
 - Moves notes between folders and to the system's trash, and puts them back.
+- Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
 - Shows formatted text while the file stays plain Markdown. No marks, no preview pane: a heading looks like a heading, and you type in it.
 - Shows every mark instead when you press `⌘/`. Same note, same place, same undo.
-- Formats from a small bar, a menu or the keyboard, and turns Markdown you type into what it means.
+- Formats from a menu, the keyboard or a small bar you can show, and turns Markdown you type into what it means.
 - Changes nothing in a file that you didn't change.
 - Moves by character as you see it, so accents, Vietnamese and emoji behave.
 - Saves by itself a second after you pause, and when you leave the note or the window.
 - Never overwrites a change made elsewhere. It asks which version to keep, or keeps both.
 - Keeps a recovery copy whenever a note can't be saved.
 - Follows the system's light and dark appearance.
-- Comes with four themes, and takes your own: a theme is a small text file you can edit and share.
+- Comes with five themes, and takes your own: a theme is a small text file you can edit and share.
 
 ![Finding a note by a phrase](docs/images/search.png)
 
@@ -57,7 +58,10 @@ It has no telemetry and never uses the network.
 | `⌘N` | New note |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
-| `⌘P`, `⇧⌘F` | Find a note by its name or its words |
+| `⇧⌘F` | Search the notes, in the list |
+| `⌘P` | Go to a note by its name or its words |
+| `⌘D` | Give the note a ribbon, or take it away |
+| `⇧⌘E` | Focus: only the page. `Esc` goes back |
 | `⌘F` | Find in the note |
 | `⌘G`, `⇧⌘G` | Next, previous place found |
 | `⌘E` | Find the selected words |
@@ -67,6 +71,7 @@ It has no telemetry and never uses the network.
 | `⇧⌘⌫`, or `⌘⌫` in the list | Move to the trash. `⌘Z` in the list puts it back |
 | `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
 | `⌘1`, `Esc` | Go to the list, back to the page |
+| `←`, `→` in the list | Close, open a folder |
 | `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
 | `⌘\` | Show or hide the list |
 | `⌘+`, `⌘-`, `⌘0` | Text size |

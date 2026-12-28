@@ -12,12 +12,12 @@ const TEMPLATE: &str = "\
 # Remove the # in front of a line to change it.
 
 # font-family = \"Baskerville\"
-# font-size = 18
-# line-height = 1.65
+# font-size = 20
+# line-height = 1.57
 # code-font-family = \"Menlo\"
 
 # The longest line, in characters of ordinary text.
-# line-length = 68
+# line-length = 93
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -44,10 +44,10 @@ impl Default for Settings {
         };
         Self {
             font_family: text.into(),
-            font_size: 18.0,
-            line_height: 1.65,
+            font_size: 20.0,
+            line_height: 1.57,
             code_font_family: code.into(),
-            line_length: 68.0,
+            line_length: 93.0,
         }
     }
 }
@@ -105,7 +105,27 @@ impl Typography {
     }
 }
 
-/// Which notes the list shows.
+/// How the list shows the notes.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    #[default]
+    Timeline,
+    Folders,
+    Bookmarks,
+}
+
+impl View {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Timeline => "Timeline",
+            Self::Folders => "Folders",
+            Self::Bookmarks => "Bookmarks",
+        }
+    }
+}
+
+/// Which notes the timeline shows.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Shown {
@@ -150,12 +170,17 @@ pub struct State {
     pub sidebar_hidden: bool,
     /// Notes are shown with every Markdown mark.
     pub source: bool,
-    pub format_bar_hidden: bool,
+    pub format_bar: bool,
     pub zoom: i32,
     /// The theme's id. None is ours to choose.
     pub theme: Option<String>,
     /// x, y, width, height.
     pub window: Option<[f32; 4]>,
+    pub view: View,
+    /// The notes with a ribbon. Only here, never in their files.
+    pub bookmarks: Vec<PathBuf>,
+    /// The folders that are open in the list.
+    pub open_folders: Vec<PathBuf>,
     pub shown: Shown,
     /// The notes last open, and where the writer was in them. The latest first.
     pub places: Vec<Place>,
