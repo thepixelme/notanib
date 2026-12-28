@@ -23,6 +23,10 @@ smallvec = "1"
 toml = "1.2"
 unicode-segmentation = "1.14.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The version GPUI uses, for one missing piece. See tell_readers_about_focus.
+accesskit_macos = "0.26.3"
+
 [features]
 # Lets scripts/measure.py time typing in the real window. See docs/PERFORMANCE.md.
 profiler = ["gpui/profiler"]

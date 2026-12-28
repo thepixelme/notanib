@@ -486,3 +486,38 @@ fn typing_keeps_paper_below_the_caret_without_jumping(cx: &mut TestAppContext) {
     }
     assert!(before < view - px(29.), "{before} of {view}");
 }
+
+#[gpui::test]
+fn a_screen_reader_can_move_the_caret(cx: &mut TestAppContext) {
+    use gpui::accesskit::{NodeId, TextPosition, TextSelection};
+    let long = "chữ ".repeat(60);
+    let (editor, cx) = note(&format!("một\n{long}"), cx);
+    let rows = drawn(&editor, cx, |frame| frame.lines[1].1.rows.clone());
+    let at = |node, character_index| TextPosition {
+        node: NodeId(node),
+        character_index,
+    };
+    let select = |anchor, focus, cx: &mut VisualTestContext| {
+        // As describe() does, when a screen reader is on.
+        drawn(&editor, cx, |frame| {
+            let rows = [(NodeId(1), (0, 0)), (NodeId(2), (1, 1))];
+            frame.nodes.borrow_mut().extend(rows);
+        });
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.select_for_reader(&TextSelection { anchor, focus }, window, cx);
+                (editor.selection, editor.upstream)
+            })
+        })
+    };
+    let line = "một\n".len();
+    let (selection, _) = select(at(1, 2), at(2, 3), cx);
+    assert_eq!(selection.anchor, "mộ".len());
+    assert_eq!(selection.head, line + rows[1].range.start + "chữ".len());
+    // Past the end of a row is its end, not the start of the next.
+    let (selection, upstream) = select(at(2, 999), at(2, 999), cx);
+    assert_eq!(selection.head, line + rows[1].range.end);
+    assert!(upstream);
+    // A row that is no longer there changes nothing.
+    assert_eq!(select(at(9, 0), at(9, 0), cx), (selection, true));
+}

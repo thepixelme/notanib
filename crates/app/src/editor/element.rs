@@ -12,6 +12,8 @@ use gpui::{
     UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
 };
 use notanib_core::markdown;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -43,6 +45,8 @@ pub struct Frame {
     pub line_height: Pixels,
     /// The lines on screen, each with its top edge in the window.
     pub lines: Vec<(Pixels, Rc<Line>)>,
+    /// How a screen reader knows each row: its line's place above, and its own.
+    pub nodes: RefCell<HashMap<accesskit::NodeId, (usize, usize)>>,
 }
 
 impl Frame {
@@ -66,6 +70,19 @@ impl Frame {
     pub fn character_at(&self, position: gpui::Point<Pixels>) -> Option<usize> {
         let (line, row) = self.row_at(position.y)?;
         Some(line.character_at(row, position.x - self.left))
+    }
+
+    /// Where in the text a screen reader's position is.
+    pub fn offset_of(&self, at: &accesskit::TextPosition) -> Option<(usize, bool)> {
+        let (line, row) = *self.nodes.borrow().get(&at.node)?;
+        let line = &self.lines.get(line)?.1;
+        let range = line.rows[row].range.clone();
+        let ix = line.text[range.clone()]
+            .grapheme_indices(true)
+            .nth(at.character_index)
+            .map_or(range.end, |(ix, _)| range.start + ix);
+        let upstream = ix == range.end && row + 1 < line.rows.len();
+        Some((line.start + ix, upstream))
     }
 
     pub fn caret_bounds(&self, offset: usize, upstream: bool) -> Option<Bounds<Pixels>> {
@@ -165,6 +182,7 @@ impl Element for EditorElement {
                 width: shaper.width,
                 line_height: shaper.line_height,
                 lines,
+                nodes: RefCell::default(),
             });
 
             let selection = selection_bounds(editor, &frame);
@@ -682,11 +700,12 @@ pub fn describe(
 ) {
     let mut anchor = None;
     let mut focus = None;
-    for (top, line) in &frame.lines {
+    for (place, (top, line)) in frame.lines.iter().enumerate() {
         let height = line.row_height(frame.line_height);
         for (ix, row) in line.rows.iter().enumerate() {
             let last = ix + 1 == line.rows.len();
             let id = builder.synthetic_node_id((line.number, ix));
+            frame.nodes.borrow_mut().insert(id, (place, ix));
             let mut node = accesskit::Node::new(Role::TextRun);
             let mut value = line.text[row.range.clone()].to_owned();
             if last {

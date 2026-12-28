@@ -17,6 +17,7 @@ Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checke
 | Crate | For | Licence | Instead of |
 | --- | --- | --- | --- |
 | `gpui`, `gpui_platform` 0.3 | Windows, input, text layout, drawing | Apache-2.0 | See [ARCHITECTURE](ARCHITECTURE.md#why-gpui). `gpui-ce` is a community fork, if we ever need one |
+| `accesskit_macos` 0.26 (macOS) | Tells VoiceOver what has the keyboard. The version GPUI already brings, and must stay the same one | MIT or Apache-2.0 | Waiting for GPUI |
 | `serde`, `toml` | Settings and state | MIT or Apache-2.0 | |
 | `dirs` | Where those files belong | MIT or Apache-2.0 | |
 | `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |

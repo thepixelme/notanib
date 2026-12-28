@@ -41,7 +41,14 @@ Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the bac
 
 ## Screen readers
 
-The note is exposed as a text area with its visible lines, caret and selection. A screen reader can't yet move the selection.
+The note is a text area with its visible lines, caret and selection, and a screen reader can move both. The list is a list, with each note's name, folder, place and whether it is open.
+
+Checked on 2026-12-28 by asking macOS what it tells a screen reader, in the running app. **VoiceOver itself has not been tried.** Two things GPUI 0.3 gets wrong, both worked around in `main.rs`:
+
+- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`, the one place the app uses unsafe code.
+- A window focused as it opens is never reported as focused. We open it first and focus it after.
+
+What is left: only what is on screen can be read. A long note is read a screenful at a time, and rows of the list that are scrolled away don't exist for a screen reader.
 
 ## Not right yet
 

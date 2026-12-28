@@ -727,3 +727,121 @@ fn the_list_makes_way_in_a_narrow_window(cx: &mut TestAppContext) {
     resize(900., cx);
     assert!(!shown(cx));
 }
+
+/// What has the keyboard, in words.
+fn keyboard(desk: &Desk, cx: &mut VisualTestContext) -> &'static str {
+    cx.run_until_parked();
+    let workspace = desk.workspace.clone();
+    cx.update(|window, cx| {
+        let this = workspace.read(cx);
+        let page = this.note.as_ref().map(|note| note.editor.focus_handle(cx));
+        if this.list_focus.is_focused(window) {
+            "list"
+        } else if this.sidebar_focus.contains_focused(window, cx) {
+            "new"
+        } else if this.notice_focus.contains_focused(window, cx) {
+            "message"
+        } else if page.is_some_and(|page| page.is_focused(window)) {
+            "page"
+        } else {
+            "nothing"
+        }
+    })
+}
+
+#[gpui::test]
+fn the_keyboard_reaches_the_list_and_comes_back(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "one"), ("b.md", "two"), ("c.md", "three")], cx);
+    let open = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace.read_with(cx, |this, _| {
+            this.note.as_ref().map(|note| store::title(&note.path))
+        })
+    };
+    let titles = desk.workspace.read_with(cx, |this, _| {
+        this.notes
+            .iter()
+            .map(|n| n.title.clone())
+            .collect::<Vec<_>>()
+    });
+    // Nothing is open yet. Return picks the first.
+    cx.dispatch_action(GoToList);
+    assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(keyboard(&desk, cx), "page");
+    assert_eq!(open(cx).as_ref(), Some(&titles[0]));
+    cx.dispatch_action(GoToList);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    assert_eq!(keyboard(&desk, cx), "list");
+    assert_eq!(open(cx).as_ref(), Some(&titles[2]));
+    cx.simulate_keystrokes("down");
+    assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("up");
+    assert_eq!(open(cx).as_ref(), Some(&titles[1]));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(keyboard(&desk, cx), "page");
+    // Around the window, and a tab in the note is still a tab.
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(keyboard(&desk, cx), "new");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard(&desk, cx), "page");
+    cx.simulate_keystrokes("shift-tab tab");
+    assert_eq!(keyboard(&desk, cx), "page");
+    desk.workspace.read_with(cx, |this, cx| {
+        let text = this
+            .note
+            .as_ref()
+            .unwrap()
+            .editor
+            .read(cx)
+            .text()
+            .to_string();
+        assert!(text.starts_with('\t'), "{text:?}");
+    });
+    // Hiding the list doesn't take the keyboard with it.
+    cx.dispatch_action(GoToList);
+    cx.run_until_parked();
+    cx.dispatch_action(ToggleSidebar);
+    assert_eq!(keyboard(&desk, cx), "page");
+    cx.dispatch_action(GoToList);
+    assert_eq!(keyboard(&desk, cx), "list");
+}
+
+#[gpui::test]
+fn a_message_is_settled_from_the_keyboard(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "one")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("mine ");
+    fs::write(desk.path("a.md"), "theirs").unwrap();
+    desk.look(cx);
+    let trouble = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| this.note.as_ref().unwrap().trouble.is_some())
+    };
+    assert!(trouble(cx));
+    assert_eq!(keyboard(&desk, cx), "page");
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    assert_eq!(keyboard(&desk, cx), "message");
+    // Keep both, use the file, keep mine.
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(keyboard(&desk, cx), "message");
+    let key = gpui::Keystroke::parse("enter").unwrap();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: key.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: key });
+    desk.wait(cx);
+    assert!(!trouble(cx));
+    assert_eq!(desk.read("a.md"), "mine one");
+    assert_eq!(keyboard(&desk, cx), "page");
+}

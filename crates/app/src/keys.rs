@@ -21,6 +21,7 @@ pub fn bind(cx: &mut App) {
     const E: Option<&str> = Some("Editor");
     const W: Option<&str> = Some("Workspace");
     const NAME: Option<&str> = Some("Field");
+    const LIST: Option<&str> = Some("List");
     cx.bind_keys([
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
@@ -50,8 +51,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("v"), Paste, E),
         KeyBinding::new(main_key!("z"), Undo, E),
         KeyBinding::new(main_key!("shift-z"), Redo, E),
+        // It will mean "less indent" one day. Until then it must not leave the note.
+        KeyBinding::new("shift-tab", gpui::NoAction, E),
         // After the editor's own keys, so a name takes these first.
         KeyBinding::new("enter", ConfirmName, NAME),
+        KeyBinding::new("tab", ConfirmName, NAME),
         KeyBinding::new("escape", CancelName, NAME),
         KeyBinding::new(main_key!("o"), OpenFolder, W),
         KeyBinding::new(main_key!("n"), NewNote, W),
@@ -68,6 +72,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("q"), Quit, None),
         KeyBinding::new(main_key!("w"), Quit, None),
         KeyBinding::new("f2", RenameNote, W),
+        KeyBinding::new(main_key!("1"), GoToList, W),
+        KeyBinding::new("escape", GoToPage, W),
+        KeyBinding::new("tab", FocusNext, W),
+        KeyBinding::new("shift-tab", FocusPrevious, W),
+        // Tab types a tab in a note, so leave it as every Mac text view does.
+        KeyBinding::new("ctrl-tab", FocusNext, W),
+        KeyBinding::new("ctrl-shift-tab", FocusPrevious, W),
+        KeyBinding::new("up", PreviousNote, LIST),
+        KeyBinding::new("down", NextNote, LIST),
+        KeyBinding::new("enter", GoToPage, LIST),
     ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([
@@ -168,6 +182,7 @@ pub fn menus() -> Vec<Menu> {
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
+            MenuItem::action("Go to Notes", GoToList),
             MenuItem::separator(),
             MenuItem::action("Previous Note", PreviousNote),
             MenuItem::action("Next Note", NextNote),

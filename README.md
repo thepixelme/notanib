@@ -37,6 +37,8 @@ It has no telemetry and never uses the network.
 | `⌘S`, `⇧⌘S` | Save, save as |
 | `F2`, `⇧⌘R` (Mac) | Rename |
 | `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
+| `⌘1`, `Esc` | Go to the list, back to the page |
+| `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
 | `⌘\` | Show or hide the list |
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⌘,` | Settings |

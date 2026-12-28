@@ -84,6 +84,7 @@ Each finding says how we know:
 
 ### 7. The keyboard can't reach the list or the strip. High
 
+**Changed 2026-12-28.** ⌘1, Esc and ⌃Tab move between page, list and message, with a ring. Seen in the app for the list, and tested for the message.
 - **Now (seen and read):** the notes, "New", and the buttons in a message aren't in any tab order. Only previous and next note have keys. Tab types a tab.
 - **Why it matters:** a writer's hands are on the keys, and some people have only the keyboard. "Try now" and "Save it again" need a mouse just when it matters most.
 - **Do:** let focus move between page, list and message, with a visible ring. GPUI has tab stops and a keyboard-only focus style.
@@ -91,6 +92,7 @@ Each finding says how we know:
 
 ### 8. Screen reader support is partly built and never tried. High
 
+**Partly changed 2026-12-28.** The list is a list, the caret can be moved, and macOS now knows what has the keyboard, which it never did. VoiceOver itself is still to be tried. See [EDITOR](EDITOR.md#screen-readers).
 - **Now (seen in the accessibility tree):** the text area and buttons have names. The notes are plain groups, not a list with a selection. A screen reader can't move the text selection (known).
 - **Do:** try VoiceOver first and write down what happens. Then give the list its roles.
 - **Check:** open, write, rename and settle a conflict with VoiceOver and the screen curtain on.

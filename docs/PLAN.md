@@ -38,7 +38,7 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 6. - [ ] **Outside changes in real folders.** iCloud Drive, one other sync service, git checkout, and another editor saving as we do. *Results written down, no silent loss.*
 7. - [ ] **Main thread and needless work** (audit 4, 5). Measure with a slow file layer, then move only what needs it. *No file operation holds a frame over 16 ms. Our own save causes no new listing.*
 8. - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used. Needs a person.
-9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.*
+9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.* Built and checked against what macOS reports. **Left: a person trying it with VoiceOver on.**
 10. - [ ] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.*
 11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19, which has a published flaw ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) with no fix in version 5.
 12. - [ ] **A day of real writing** by someone other than the author, with problems filed.
@@ -61,7 +61,7 @@ Run these on each platform, and after every GPUI upgrade:
 | --- | --- |
 | GPUI is young and pre-1.0, with many open issues on Windows and Linux | Pin it, upgrade alone, keep the core free of it, try the other platforms before adding features |
 | GPUI puts the caret wrong in right-to-left and mixed text | Say so. Fix upstream, or build on its glyph positions |
-| Screen readers can read the note but not move the selection | Needs a small change in GPUI, or an action on our side |
+| Screen readers reach only what is on screen, and two fixes for GPUI are ours ([EDITOR](EDITOR.md#screen-readers)) | Offer them upstream. Check both at every GPUI upgrade |
 | Rows of different heights (headings) and hanging indents touch scrolling, clicks and the caret | Prototype and measure in Phase 3 before settling the design |
 | Slow, synced or network folders have never been tried | Phase 2, items 6 and 7 |
 | Linux limits how many folders a program may watch | Try a very large folder in Phase 2. Fall back to checking when the window is entered |

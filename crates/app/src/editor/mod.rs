@@ -12,7 +12,7 @@ use crate::theme::Theme;
 use element::{EditorElement, Frame, Shaper};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, MouseDownEvent,
-    Pixels, Point, Render, Role, SharedString, Subscription, Task, Window, actions, div,
+    Pixels, Point, Render, Role, SharedString, Subscription, Task, Window, accesskit, actions, div,
     prelude::*, px,
 };
 use layout::Line;
@@ -177,7 +177,7 @@ impl Editor {
     }
 
     fn new(buffer: Buffer, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
             cx.on_focus(&focus, window, |this, _, cx| this.show_caret(cx)),
             cx.on_blur(&focus, window, |this, _, cx| {
@@ -505,6 +505,29 @@ impl Editor {
         self.select(all, false, window, cx);
     }
 
+    /// Moves the caret or the selection where a screen reader asks.
+    fn select_for_reader(
+        &mut self,
+        selection: &accesskit::TextSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(frame) = self.frame.borrow().clone() else {
+            return;
+        };
+        let place = |at| {
+            let (offset, upstream) = frame.offset_of(at)?;
+            // The text may have changed since that frame was drawn.
+            Some((self.buffer.snap(offset), upstream))
+        };
+        if let (Some((anchor, _)), Some((head, upstream))) =
+            (place(&selection.anchor), place(&selection.focus))
+        {
+            self.select(Selection { anchor, head }, upstream, window, cx);
+            self.reveal(cx);
+        }
+    }
+
     // The mouse.
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -793,6 +816,7 @@ impl Render for Editor {
             let position = drag.position;
             self.mouse_drag(position, window, cx);
         }
+        let this = cx.weak_entity();
         let note = self.mode == Mode::Note;
         let frame = self.frame.clone();
         let (selection, upstream) = (self.selection, self.upstream);
@@ -811,6 +835,15 @@ impl Render for Editor {
                     element::describe(frame, selection, upstream, builder);
                 }
             })
+            .on_a11y_action(
+                accesskit::Action::SetTextSelection,
+                move |data, window, cx| {
+                    if let Some(accesskit::ActionData::SetTextSelection(selection)) = data {
+                        this.update(cx, |this, cx| this.select_for_reader(selection, window, cx))
+                            .ok();
+                    }
+                },
+            )
             .cursor(CursorStyle::IBeam)
             .size_full()
             .text_color(Theme::get(cx).ink);

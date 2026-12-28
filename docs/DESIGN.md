@@ -100,7 +100,7 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 | Row | 30 high, corner 6, one line, cut with "…" | The same |
 | Order | Newest change first. Moves as soon as a note saves | Newest first, but the note you are writing holds its place until you leave it |
 | Making a note | The word "New" in the accent colour | The same until Phase 6 |
-| Keyboard | Previous and next note only | Reachable, arrow keys, Return to open |
+| Keyboard | ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page | The same |
 
 ## Caret and selection
 

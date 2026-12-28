@@ -60,14 +60,17 @@ fn main() {
                 workspace
             });
             cx.spawn(async move |cx| match opened.await {
-                #[cfg(feature = "profiler")]
                 Ok(window) => {
+                    #[cfg(target_os = "macos")]
+                    tell_readers_about_focus();
+                    // A window focused as it opens is focused before GPUI can
+                    // tell a screen reader, which then never hears of it.
+                    let _ = window.update(cx, |_, window, _| window.activate_window());
+                    #[cfg(feature = "profiler")]
                     if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {
                         bench::type_into(window.into(), keys.parse().unwrap_or(0), cx).await;
                     }
                 }
-                #[cfg(not(feature = "profiler"))]
-                Ok(_) => {}
                 Err(error) => {
                     log::error!("couldn't open a window: {error}");
                     cx.update(|cx| cx.quit());
@@ -76,6 +79,17 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+}
+
+/// Lets VoiceOver ask what has the keyboard. GPUI 0.3 answers on the window's
+/// outer view and gives the keyboard to an inner one, so macOS never asks, and
+/// is told only that it is "the window".
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code)]
+fn tell_readers_about_focus() {
+    // SAFETY: the class exists once a window is open, it is a kind of NSWindow,
+    // and this code is part of the app itself, so it is never unloaded.
+    unsafe { accesskit_macos::add_focus_forwarder_to_window_class("GPUIWindow") };
 }
 
 /// Closes the window the way its button does, which saves first. The app quits
@@ -122,6 +136,8 @@ fn window_options(state: &State, cx: &App) -> WindowOptions {
             traffic_light_position: cfg!(target_os = "macos").then(|| point(px(14.), px(13.))),
         }),
         app_id: Some("com.notanib.notanib".into()),
+        // Focused by main once it is open. See there.
+        focus: false,
         ..WindowOptions::default()
     }
 }

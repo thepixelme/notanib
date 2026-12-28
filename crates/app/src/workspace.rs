@@ -30,6 +30,10 @@ actions!(
         RevealNote,
         PreviousNote,
         NextNote,
+        GoToList,
+        GoToPage,
+        FocusNext,
+        FocusPrevious,
         ToggleSidebar,
         ZoomIn,
         ZoomOut,
@@ -152,6 +156,12 @@ pub struct Workspace {
     kept: Vec<PathBuf>,
     list: UniformListScrollHandle,
     focus: FocusHandle,
+    /// The list and its button, the notes in it, and the message.
+    sidebar_focus: FocusHandle,
+    list_focus: FocusHandle,
+    notice_focus: FocusHandle,
+    /// The message whose buttons have the keyboard.
+    in_notice: Option<SharedString>,
     watch: Option<watch::Watch>,
     watching: Option<Task<()>>,
     scanning: Option<Task<()>>,
@@ -210,6 +220,10 @@ impl Workspace {
             kept: Vec::new(),
             list: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
+            sidebar_focus: cx.focus_handle(),
+            list_focus: cx.focus_handle().tab_stop(true),
+            notice_focus: cx.focus_handle(),
+            in_notice: None,
             watch: None,
             watching: None,
             scanning: None,
@@ -896,7 +910,56 @@ impl Workspace {
         };
         self.list.scroll_to_item(next, ScrollStrategy::Nearest);
         let path = self.notes[next].path.clone();
+        let from_list = self.list_focus.is_focused(window);
         self.open_note(&path, window, cx);
+        if from_list {
+            window.focus(&self.list_focus.clone(), cx);
+        }
+    }
+
+    fn go_to_list(&mut self, _: &GoToList, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder.is_none() {
+            return;
+        }
+        if self.narrow {
+            self.list_over = true;
+        } else {
+            self.state.sidebar_hidden = false;
+        }
+        window.focus(&self.list_focus.clone(), cx);
+        cx.notify();
+    }
+
+    fn go_to_page(&mut self, _: &GoToPage, window: &mut Window, cx: &mut Context<Self>) {
+        if self.note.is_none() && self.list_focus.is_focused(window) {
+            // Return on a list with nothing chosen yet.
+            self.step(0, window, cx);
+        }
+        self.focus_note(window, cx);
+    }
+
+    /// Gives the keyboard back to the page when what had it is about to go: the
+    /// list hides, or a message is settled.
+    fn keep_focus(
+        &mut self,
+        notice: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.notice_focus.contains_focused(window, cx) {
+            let before = self
+                .in_notice
+                .get_or_insert_with(|| notice.clone().unwrap_or_default());
+            if notice.as_ref() != Some(before) {
+                self.in_notice = None;
+                self.focus_note(window, cx);
+            }
+        } else {
+            self.in_notice = None;
+        }
+        if !self.list_shown() && self.sidebar_focus.contains_focused(window, cx) {
+            self.focus_note(window, cx);
+        }
     }
 
     // Settings and state.
@@ -1026,6 +1089,8 @@ impl Render for Workspace {
         window.set_window_edited(dirty);
         self.narrow = self.note.is_some() && window.viewport_size().width < px(ROOM_FOR_LIST);
         self.list_over &= self.narrow;
+        let notice = self.notice(theme, cx);
+        self.keep_focus(notice.as_ref().map(|(text, _)| text.clone()), window, cx);
         div()
             .id("workspace")
             .key_context("Workspace")
@@ -1047,6 +1112,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &PreviousNote, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(|this, _: &NextNote, window, cx| this.step(1, window, cx)))
+            .on_action(cx.listener(Self::go_to_list))
+            .on_action(cx.listener(Self::go_to_page))
+            .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 if this.narrow {
                     this.list_over = !this.list_over;
@@ -1079,7 +1148,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .children(self.notice(theme, cx))
+                    .children(notice.map(|(_, notice)| notice))
                     .child(div().flex_1().min_h_0().child(match &self.note {
                         Some(note) => note.editor.clone().into_any_element(),
                         None => self.empty(theme, cx),
@@ -1110,7 +1179,13 @@ impl Workspace {
         } else {
             8.
         };
+        let chosen = self
+            .note
+            .as_ref()
+            .is_some_and(|note| self.notes.iter().any(|entry| entry.path == note.path));
         div()
+            .id("sidebar")
+            .track_focus(&self.sidebar_focus)
             .flex()
             .flex_col()
             .flex_none()
@@ -1141,23 +1216,43 @@ impl Workspace {
                     ),
             )
             .child(
-                uniform_list(
-                    "notes",
-                    self.notes.len(),
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .filter_map(|ix| this.row(ix, theme, cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.list)
-                .flex_1()
-                .px(px(8.))
-                .pt(px(4.)),
+                div()
+                    .id("list")
+                    .key_context("List")
+                    .track_focus(&self.list_focus)
+                    .role(Role::ListBox)
+                    .aria_label("Notes")
+                    .aria_size_of_set(self.notes.len())
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    // The open note wears the ring, when there is one.
+                    .when(!chosen, |el| focus_ring(el, theme))
+                    .child(
+                        uniform_list(
+                            "notes",
+                            self.notes.len(),
+                            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                                range
+                                    .filter_map(|ix| this.row(ix, theme, window, cx))
+                                    .collect::<Vec<_>>()
+                            }),
+                        )
+                        .track_scroll(&self.list)
+                        .size_full()
+                        .px(px(8.))
+                        .pt(px(4.)),
+                    ),
             )
     }
 
-    fn row(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn row(
+        &self,
+        ix: usize,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let entry = self.notes.get(ix)?;
         let open = self
             .note
@@ -1165,15 +1260,14 @@ impl Workspace {
             .is_some_and(|note| note.path == entry.path);
         let row = div()
             .id(("note", ix))
-            .role(Role::ListItem)
-            .aria_label(entry.title.clone())
-            .aria_selected(open)
             .flex()
             .items_center()
             .gap(px(8.))
             .w_full()
             .h(px(ROW_HEIGHT))
-            .px(px(12.))
+            .px(px(10.))
+            .border_2()
+            .border_color(gpui::transparent_black())
             .rounded(px(6.))
             .line_height(px(20.));
         if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
@@ -1185,6 +1279,18 @@ impl Workspace {
         }
         let path = entry.path.clone();
         let mut row = row
+            .role(Role::ListBoxOption)
+            .aria_label(entry.title.clone())
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(self.notes.len())
+            .aria_selected(open)
+            .when(!entry.folder.is_empty(), |el| {
+                el.aria_description(format!("in {}", entry.folder))
+            })
+            .when(open, |el| el.aria_active_descendant())
+            .when(open && self.list_focus.is_focused(window), |el| {
+                el.border_color(theme.accent)
+            })
             .cursor_pointer()
             .when(open, |el| el.bg(theme.row))
             .when(!open, |el| {
@@ -1219,7 +1325,7 @@ impl Workspace {
 
     /// One quiet line above the note, only when there is something to decide or
     /// to know.
-    fn notice(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn notice(&self, theme: Theme, cx: &mut Context<Self>) -> Option<(SharedString, AnyElement)> {
         let trouble = self.note.as_ref().and_then(|note| note.trouble.as_ref());
         let aside = self.note.as_ref().and_then(|note| note.aside.as_ref());
         let text: SharedString = match trouble {
@@ -1329,9 +1435,11 @@ impl Workspace {
         } else {
             24.
         };
-        Some(
+        Some((
+            text.clone(),
             div()
                 .id("notice")
+                .track_focus(&self.notice_focus)
                 .role(Role::Alert)
                 .aria_label(text.clone())
                 .flex()
@@ -1348,11 +1456,11 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .text_color(theme.ink_soft)
-                        .child(text),
+                        .child(text.clone()),
                 )
                 .children(buttons)
                 .into_any_element(),
-        )
+        ))
     }
 
     fn empty(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -1387,20 +1495,29 @@ impl Workspace {
     }
 }
 
+/// Room for the ring is always there, so nothing moves when it shows.
+fn focus_ring(el: gpui::Stateful<gpui::Div>, theme: Theme) -> gpui::Stateful<gpui::Div> {
+    el.border_2()
+        .border_color(gpui::transparent_black())
+        .focus_visible(|el| el.border_color(theme.accent))
+}
+
 fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {
-    div()
+    let el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label)
         .flex_none()
-        .px(px(10.))
-        .py(px(4.))
+        .tab_index(0)
+        .px(px(8.))
+        .py(px(2.))
         .rounded(px(6.))
         .text_color(theme.accent)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(|el| el.bg(theme.row_hover))
-        .child(label)
+        .child(label);
+    focus_ring(el, theme)
 }
 
 #[cfg(test)]
