@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "profiler")]
+mod bench;
 mod config;
 mod editor;
 mod keys;
@@ -57,8 +59,16 @@ fn main() {
                 });
                 workspace
             });
-            cx.spawn(async move |cx| {
-                if let Err(error) = opened.await {
+            cx.spawn(async move |cx| match opened.await {
+                #[cfg(feature = "profiler")]
+                Ok(window) => {
+                    if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {
+                        bench::type_into(window.into(), keys.parse().unwrap_or(0), cx).await;
+                    }
+                }
+                #[cfg(not(feature = "profiler"))]
+                Ok(_) => {}
+                Err(error) => {
                     log::error!("couldn't open a window: {error}");
                     cx.update(|cx| cx.quit());
                 }
@@ -78,7 +88,6 @@ fn quit(cx: &mut App) {
             let Ok(workspace) = root.downcast::<Workspace>() else {
                 return true;
             };
-            report(window);
             workspace.update(cx, |workspace, cx| workspace.closing(window, cx))
         });
         stay |= !closed.unwrap_or(true);
@@ -87,16 +96,6 @@ fn quit(cx: &mut App) {
         cx.quit();
     }
 }
-
-#[cfg(feature = "profiler")]
-fn report(window: &gpui::Window) {
-    let latency = window.input_latency_snapshot();
-    let frames = window.frame_duration_snapshot();
-    eprintln!("{latency:#?}\n{frames:#?}");
-}
-
-#[cfg(not(feature = "profiler"))]
-fn report(_: &gpui::Window) {}
 
 fn window_options(state: &State, cx: &App) -> WindowOptions {
     let default = size(px(1040.), px(760.));

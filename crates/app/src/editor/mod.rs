@@ -72,7 +72,7 @@ actions!(
 const PARSE_NOW: usize = 128 * 1024;
 const BLINK: Duration = Duration::from_millis(530);
 /// Then the caret stays lit, so an idle window draws nothing.
-const BLINKS: u32 = 20;
+const BLINKS: u32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
