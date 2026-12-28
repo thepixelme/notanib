@@ -31,6 +31,7 @@ jobs:
       # The ignored tests fill a small disk image and eject it.
       - run: cargo test --locked -- --include-ignored
       - run: cargo build --locked
+      - run: cargo test --locked --release -p notanib-core --test speed -- --nocapture
 
   # Reads the lock file only, so it runs on the cheapest machine.
   dependencies:
