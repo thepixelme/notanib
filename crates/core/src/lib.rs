@@ -6,6 +6,7 @@
 pub mod buffer;
 pub mod markdown;
 pub mod motion;
+pub mod note;
 pub mod recovery;
 pub mod store;
 pub mod watch;

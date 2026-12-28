@@ -1,0 +1,174 @@
+//! An open note's file: what the app last saw on disk, and whether it is safe
+//! to write over it.
+
+use crate::store::{self, Contents, LoadError, SaveError};
+use crop::Rope;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug)]
+pub struct NoteFile {
+    path: PathBuf,
+    /// What the file held when last read or written. Saving refuses to replace
+    /// anything else.
+    known: Contents,
+    /// The buffer version last written, so saves that finish out of order
+    /// can't put older text back.
+    version: u64,
+}
+
+/// What a fresh look at the file found.
+#[derive(Debug)]
+pub enum Disk {
+    Same,
+    Changed(Contents),
+    Missing,
+    Unreadable(LoadError),
+}
+
+impl NoteFile {
+    pub fn open(path: &Path) -> Result<Self, LoadError> {
+        Ok(Self {
+            path: path.to_owned(),
+            known: store::load(path)?,
+            version: 0,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn text(&self) -> &Rope {
+        &self.known.text
+    }
+
+    /// Writes `text`, unless the file changed since it was last seen or a newer
+    /// version was already written.
+    pub fn save(&mut self, text: &Rope, version: u64) -> Result<(), SaveError> {
+        if version <= self.version {
+            return Ok(());
+        }
+        self.write(text, version, true)
+    }
+
+    /// Writes `text` whatever the file holds now. Only for when the writer has
+    /// seen the conflict and chosen this.
+    pub fn overwrite(&mut self, text: &Rope, version: u64) -> Result<(), SaveError> {
+        self.write(text, version, false)
+    }
+
+    fn write(&mut self, text: &Rope, version: u64, check: bool) -> Result<(), SaveError> {
+        let new = Contents {
+            text: text.clone(),
+            bom: self.known.bom,
+        };
+        if !check || new != self.known {
+            store::save(&self.path, &new, check.then_some(&self.known))?;
+            self.known = new;
+        }
+        self.version = self.version.max(version);
+        Ok(())
+    }
+
+    pub fn look(&self) -> Disk {
+        match store::load(&self.path) {
+            Ok(contents) if contents == self.known => Disk::Same,
+            Ok(contents) => Disk::Changed(contents),
+            Err(LoadError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Disk::Missing,
+            Err(error) => Disk::Unreadable(error),
+        }
+    }
+
+    /// Takes the disk's version as the one to build on.
+    pub fn accept(&mut self, contents: Contents, version: u64) {
+        self.known = contents;
+        self.version = version;
+    }
+
+    pub fn save_beside(&self, text: &Rope) -> io::Result<PathBuf> {
+        let contents = Contents {
+            text: text.clone(),
+            bom: self.known.bom,
+        };
+        store::save_beside(&self.path, &contents)
+    }
+
+    pub fn save_as(&mut self, path: &Path, text: &Rope, version: u64) -> Result<(), SaveError> {
+        let contents = Contents {
+            text: text.clone(),
+            bom: self.known.bom,
+        };
+        store::save(path, &contents, None)?;
+        *self = Self {
+            path: path.to_owned(),
+            known: contents,
+            version,
+        };
+        Ok(())
+    }
+
+    pub fn rename(&mut self, title: &str) -> io::Result<()> {
+        self.path = store::rename(&self.path, title)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn note(text: &str) -> (tempfile::TempDir, NoteFile) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, text).unwrap();
+        let file = NoteFile::open(&path).unwrap();
+        (dir, file)
+    }
+
+    #[test]
+    fn a_late_save_cannot_put_older_text_back() {
+        let (_dir, mut file) = note("");
+        file.save(&Rope::from("newer"), 7).unwrap();
+        file.save(&Rope::from("older"), 5).unwrap();
+        assert_eq!(fs::read_to_string(file.path()).unwrap(), "newer");
+    }
+
+    #[test]
+    fn a_change_by_another_program_stops_saving_until_it_is_resolved() {
+        let (_dir, mut file) = note("start");
+        fs::write(file.path(), "theirs").unwrap();
+        let mine = Rope::from("mine");
+        assert!(matches!(file.save(&mine, 1), Err(SaveError::Changed)));
+        assert_eq!(fs::read_to_string(file.path()).unwrap(), "theirs");
+        assert!(matches!(file.look(), Disk::Changed(c) if c.text == "theirs"));
+        file.overwrite(&mine, 1).unwrap();
+        assert!(matches!(file.look(), Disk::Same));
+        file.save(&Rope::from("mine too"), 2).unwrap();
+        assert_eq!(fs::read_to_string(file.path()).unwrap(), "mine too");
+    }
+
+    #[test]
+    fn a_deleted_note_is_not_recreated_by_autosave() {
+        let (_dir, mut file) = note("start");
+        fs::remove_file(file.path()).unwrap();
+        assert!(matches!(
+            file.save(&Rope::from("x"), 1),
+            Err(SaveError::Missing)
+        ));
+        assert!(matches!(file.look(), Disk::Missing));
+        file.overwrite(&Rope::from("x"), 1).unwrap();
+        assert!(file.path().exists());
+    }
+
+    #[test]
+    fn saving_unchanged_text_does_not_touch_the_file() {
+        let (_dir, mut file) = note("same");
+        let before = fs::metadata(file.path()).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        file.save(&Rope::from("same"), 3).unwrap();
+        let after = fs::metadata(file.path()).unwrap().modified().unwrap();
+        assert_eq!(before, after);
+    }
+}

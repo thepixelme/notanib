@@ -1,1 +1,128 @@
-fn main() {}
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod editor;
+mod keys;
+mod theme;
+mod workspace;
+
+use config::{Paths, Settings, State, Typography};
+use gpui::{
+    App, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, point, px,
+    size,
+};
+use std::path::PathBuf;
+use std::time::Instant;
+use theme::Theme;
+use workspace::Workspace;
+
+fn main() {
+    let started = Instant::now();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    let open = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .map(|path| std::path::absolute(&path).unwrap_or(path));
+
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx| {
+            let paths = Paths::find();
+            let settings = Settings::load(&paths);
+            let state = State::load(&paths);
+            cx.set_global(Theme::for_appearance(cx.window_appearance()));
+            let fallback = Settings::default();
+            cx.set_global(Typography::new(
+                settings.as_ref().unwrap_or(&fallback),
+                state.zoom,
+            ));
+            keys::bind(cx);
+            cx.on_action(|_: &keys::Quit, cx| quit(cx));
+            cx.on_action(|_: &keys::Hide, cx| cx.hide());
+            cx.on_action(|_: &keys::HideOthers, cx| cx.hide_other_apps());
+            cx.on_action(|_: &keys::ShowAll, cx| cx.unhide_other_apps());
+            cx.set_menus(keys::menus());
+
+            let options = window_options(&state, cx);
+            let opened = cx.open_window(options, move |window, cx| {
+                let workspace =
+                    cx.new(|cx| Workspace::new(paths, settings, state, open, window, cx));
+                let weak = workspace.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    weak.update(cx, |workspace, cx| workspace.closing(window, cx))
+                        .unwrap_or(true)
+                });
+                window.on_next_frame(move |_, _| {
+                    log::info!("first frame after {:?}", started.elapsed());
+                });
+                workspace
+            });
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    log::error!("couldn't open a window: {error}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+}
+
+/// Closes the window the way its button does, which saves first. The app quits
+/// with its last window.
+fn quit(cx: &mut App) {
+    let windows = cx.windows();
+    let mut stay = false;
+    for window in windows {
+        let closed = window.update(cx, |root, window, cx| {
+            let Ok(workspace) = root.downcast::<Workspace>() else {
+                return true;
+            };
+            report(window);
+            workspace.update(cx, |workspace, cx| workspace.closing(window, cx))
+        });
+        stay |= !closed.unwrap_or(true);
+    }
+    if !stay {
+        cx.quit();
+    }
+}
+
+#[cfg(feature = "profiler")]
+fn report(window: &gpui::Window) {
+    let latency = window.input_latency_snapshot();
+    let frames = window.frame_duration_snapshot();
+    eprintln!("{latency:#?}\n{frames:#?}");
+}
+
+#[cfg(not(feature = "profiler"))]
+fn report(_: &gpui::Window) {}
+
+fn window_options(state: &State, cx: &App) -> WindowOptions {
+    let default = size(px(1040.), px(760.));
+    let bounds = match state.window {
+        // A display that is gone would leave the window out of reach.
+        Some([x, y, width, height])
+            if cx
+                .displays()
+                .iter()
+                .any(|display| display.bounds().contains(&point(px(x + 40.), px(y + 10.)))) =>
+        {
+            Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
+        }
+        _ => Bounds::centered(None, default, cx),
+    };
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(420.), px(320.))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("notanib".into()),
+            // The paper runs to the top edge on a Mac. Elsewhere the system's
+            // own bar stays, with its buttons.
+            appears_transparent: cfg!(target_os = "macos"),
+            traffic_light_position: cfg!(target_os = "macos").then(|| point(px(14.), px(13.))),
+        }),
+        app_id: Some("com.notanib.notanib".into()),
+        ..WindowOptions::default()
+    }
+}

@@ -1,0 +1,320 @@
+use super::*;
+use crate::config::Settings;
+use gpui::{Entity, EntityInputHandler, Modifiers, TestAppContext, VisualTestContext, point};
+
+fn note<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::light());
+        cx.set_global(Typography::new(&Settings::default(), 0));
+        crate::keys::bind(cx);
+    });
+    let text = Rope::from(text);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::note(text, window, cx));
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&editor.focus_handle(cx), cx);
+    });
+    cx.run_until_parked();
+    (editor, cx)
+}
+
+trait State {
+    /// The text with `|` at the caret, or `<` and `>` around the selection.
+    fn shown(&self, cx: &mut VisualTestContext) -> String;
+}
+
+impl State for Entity<Editor> {
+    fn shown(&self, cx: &mut VisualTestContext) -> String {
+        self.read_with(cx, |editor, _| {
+            let mut text = editor.buffer.rope().to_string();
+            let range = editor.selection.range();
+            if range.is_empty() {
+                text.insert(range.start, '|');
+            } else {
+                text.insert(range.end, '>');
+                text.insert(range.start, '<');
+            }
+            text
+        })
+    }
+}
+
+fn main_key(key: &str) -> String {
+    let main = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{main}-{key}")
+}
+
+#[gpui::test]
+fn types_moves_and_deletes(cx: &mut TestAppContext) {
+    let (editor, cx) = note("", cx);
+    cx.simulate_input("một hai");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("ba");
+    assert_eq!(editor.shown(cx), "một hai\nba|");
+    cx.simulate_keystrokes("left left left");
+    assert_eq!(editor.shown(cx), "một hai|\nba");
+    cx.simulate_keystrokes("shift-left shift-left shift-left");
+    assert_eq!(editor.shown(cx), "một <hai>\nba");
+    cx.simulate_keystrokes("left");
+    assert_eq!(editor.shown(cx), "một |hai\nba");
+    cx.simulate_keystrokes("backspace backspace delete");
+    assert_eq!(editor.shown(cx), "mộ|ai\nba");
+}
+
+#[gpui::test]
+fn undo_and_redo_restore_the_caret(cx: &mut TestAppContext) {
+    let (editor, cx) = note("start", cx);
+    cx.simulate_keystrokes(&main_key("a"));
+    cx.simulate_input("new");
+    assert_eq!(editor.shown(cx), "new|");
+    cx.simulate_keystrokes(&main_key("z"));
+    assert_eq!(editor.shown(cx), "<start>");
+    cx.simulate_keystrokes(&main_key("shift-z"));
+    assert_eq!(editor.shown(cx), "new|");
+}
+
+#[gpui::test]
+fn cut_copy_and_paste_keep_the_notes_line_endings(cx: &mut TestAppContext) {
+    let (editor, cx) = note("a\r\nb", cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("x\ny".into()));
+    cx.simulate_keystrokes(&main_key("v"));
+    assert_eq!(editor.shown(cx), "x\r\ny|a\r\nb");
+    cx.simulate_keystrokes(&main_key("a"));
+    cx.simulate_keystrokes(&main_key("x"));
+    assert_eq!(editor.shown(cx), "|");
+    let cut = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(cut.as_deref(), Some("x\r\nya\r\nb"));
+}
+
+#[gpui::test]
+fn an_input_method_composes_vietnamese_with_marked_text(cx: &mut TestAppContext) {
+    let (editor, cx) = note("chữ ", cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.selection = Selection::caret(editor.buffer.len());
+            for text in ["v", "vi", "vie", "viê", "viêt", "viết"] {
+                let end = text.encode_utf16().count();
+                editor.replace_and_mark_text_in_range(None, text, Some(end..end), window, cx);
+            }
+            assert_eq!(editor.marked_text_range(window, cx), Some(4..8));
+            editor.replace_text_in_range(None, "viết", window, cx);
+            assert_eq!(editor.marked_text_range(window, cx), None);
+        });
+    });
+    assert_eq!(editor.shown(cx), "chữ viết|");
+    cx.simulate_keystrokes(&main_key("z"));
+    assert_eq!(editor.shown(cx), "chữ |");
+}
+
+#[gpui::test]
+fn an_input_method_composes_vietnamese_by_replacing_ranges(cx: &mut TestAppContext) {
+    // Others never mark text. They put accents on by replacing what was typed.
+    let (editor, cx) = note("", cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            for (range, text) in [
+                (None, "v"),
+                (None, "i"),
+                (None, "e"),
+                (Some(2..3), "ê"),
+                (None, "t"),
+                (Some(2..4), "ết"),
+            ] {
+                editor.replace_text_in_range(range, text, window, cx);
+            }
+        });
+    });
+    assert_eq!(editor.shown(cx), "viết|");
+    cx.simulate_keystrokes(&main_key("z"));
+    assert_eq!(editor.shown(cx), "|");
+}
+
+#[gpui::test]
+fn input_method_ranges_count_utf16(cx: &mut TestAppContext) {
+    let (editor, cx) = note("👩‍🚀ế!", cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            // The astronaut is five UTF-16 units and ế is one.
+            assert_eq!(editor.text_length_utf16(window, cx), Some(7));
+            let mut adjusted = None;
+            let text = editor.text_for_range(5..6, &mut adjusted, window, cx);
+            assert_eq!(text.as_deref(), Some("ế"));
+            // A range that splits a character is widened to whole ones.
+            editor.text_for_range(1..5, &mut adjusted, window, cx);
+            assert_eq!(adjusted, Some(0..5));
+            editor.set_selected_text_range(0..5, window, cx);
+            editor.replace_text_in_range(None, "", window, cx);
+        });
+    });
+    assert_eq!(editor.shown(cx), "|ế!");
+}
+
+#[gpui::test]
+fn up_and_down_follow_wrapped_rows_and_keep_the_column(cx: &mut TestAppContext) {
+    let long = "word ".repeat(100);
+    let (editor, cx) = note(&format!("{long}\nx\n{long}"), cx);
+    let rows = cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        editor.line(0, window, cx).rows.len()
+    });
+    assert!(rows > 2, "the line should wrap, but has {rows} rows");
+    cx.simulate_keystrokes("right right right right right right down");
+    let (head, line) = editor.read_with(cx, |e, _| {
+        (e.selection.head, e.buffer.line_of(e.selection.head))
+    });
+    assert_eq!(line, 0);
+    assert!(head > 20);
+    // Through the short line and out the other side, at the same column.
+    for _ in 0..rows {
+        cx.simulate_keystrokes("down");
+    }
+    let start = long.len() + 3;
+    let head = editor.read_with(cx, |e, _| e.selection.head);
+    assert_eq!(head, start + 6);
+    for _ in 0..=rows {
+        cx.simulate_keystrokes("up");
+    }
+    assert_eq!(editor.read_with(cx, |e, _| e.selection.head), 6);
+}
+
+#[gpui::test]
+fn the_end_of_a_wrapped_row_is_not_the_start_of_the_next(cx: &mut TestAppContext) {
+    let (editor, cx) = note(&"word ".repeat(100), cx);
+    cx.simulate_keystrokes("end");
+    let first = editor.read_with(cx, |e, _| (e.selection.head, e.upstream));
+    assert!(first.0 > 0 && first.1);
+    cx.simulate_keystrokes("end");
+    assert_eq!(
+        editor.read_with(cx, |e, _| (e.selection.head, e.upstream)),
+        first
+    );
+    cx.simulate_keystrokes("home");
+    assert_eq!(editor.read_with(cx, |e, _| e.selection.head), 0);
+}
+
+#[gpui::test]
+fn clicks_select_a_place_a_word_and_a_line(cx: &mut TestAppContext) {
+    let (editor, cx) = note("one two\nthree", cx);
+    let at = |offset: usize, cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, _| {
+            let frame = e.frame.borrow().clone().unwrap();
+            let caret = frame.caret_bounds(offset, false).unwrap();
+            point(caret.left() + px(1.), caret.center().y)
+        })
+    };
+    let position = at(4, cx);
+    cx.simulate_click(position, Modifiers::none());
+    assert_eq!(editor.shown(cx), "one |two\nthree");
+    let click = |count, cx: &mut VisualTestContext| {
+        cx.simulate_event(MouseDownEvent {
+            position,
+            click_count: count,
+            button: gpui::MouseButton::Left,
+            ..MouseDownEvent::default()
+        });
+    };
+    click(2, cx);
+    assert_eq!(editor.shown(cx), "one <two>\nthree");
+    click(3, cx);
+    assert_eq!(editor.shown(cx), "<one two\n>three");
+    let end = at(10, cx);
+    cx.simulate_mouse_down(position, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    assert_eq!(editor.shown(cx), "one <two\nth>ree");
+}
+
+#[gpui::test]
+fn the_caret_stays_in_view(cx: &mut TestAppContext) {
+    let (editor, cx) = note(&"line\n".repeat(500), cx);
+    let visible = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, _| {
+            let frame = e.frame.borrow().clone().unwrap();
+            let caret = frame.caret_bounds(e.selection.head, e.upstream);
+            caret.is_some_and(|caret| {
+                caret.top() >= frame.bounds.top() && caret.bottom() <= frame.bounds.bottom()
+            })
+        })
+    };
+    let (end, start) = if cfg!(target_os = "macos") {
+        ("cmd-down", "cmd-up")
+    } else {
+        ("ctrl-end", "ctrl-home")
+    };
+    cx.simulate_keystrokes(end);
+    cx.run_until_parked();
+    assert!(visible(cx));
+    cx.simulate_keystrokes("pageup pageup up");
+    cx.run_until_parked();
+    assert!(visible(cx));
+    cx.simulate_keystrokes(start);
+    cx.run_until_parked();
+    assert!(visible(cx));
+    assert_eq!(editor.read_with(cx, |e, _| e.scroll.line), 0);
+}
+
+#[gpui::test]
+fn scrolling_stops_at_both_ends(cx: &mut TestAppContext) {
+    let (editor, cx) = note(&"line\n".repeat(500), cx);
+    let scroll = |by: f32, cx: &mut VisualTestContext| {
+        editor.update(cx, |e, cx| e.scroll_by(px(by), cx));
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| e.scroll)
+    };
+    let top = scroll(0., cx);
+    assert_eq!(scroll(-500., cx), top);
+    let end = scroll(1e7, cx);
+    assert!(end.line > 450 && end.line < 500);
+    assert_eq!(scroll(500., cx), end);
+    // Down and back the same distance is the same place.
+    scroll(-1e7, cx);
+    scroll(1234., cx);
+    assert_eq!(scroll(-1234., cx), top);
+}
+
+#[gpui::test]
+fn a_reload_above_the_view_does_not_move_it(cx: &mut TestAppContext) {
+    let text = "line\n".repeat(500);
+    let (editor, cx) = note(&text, cx);
+    editor.update(cx, |e, cx| e.scroll_by(px(5000.), cx));
+    cx.run_until_parked();
+    let before = editor.read_with(cx, |e, _| e.scroll);
+    let new = Rope::from(format!("new\nnew\n{text}"));
+    editor.update(cx, |e, cx| e.reload(&new, cx));
+    cx.run_until_parked();
+    let after = editor.read_with(cx, |e, _| e.scroll);
+    assert_eq!((after.line, after.offset), (before.line + 2, before.offset));
+}
+
+#[gpui::test]
+fn a_large_note_is_styled_in_the_background(cx: &mut TestAppContext) {
+    let text = "Some **strong** words.\n\n".repeat(10_000);
+    let (editor, cx) = note(&text, cx);
+    let spans = editor.read_with(cx, |e, _| {
+        assert!(e.parsing.is_none());
+        e.highlights.spans().len()
+    });
+    assert_eq!(spans, 30_000);
+    cx.simulate_input("*new* ");
+    cx.run_until_parked();
+    let spans = editor.read_with(cx, |e, _| e.highlights.spans().len());
+    assert_eq!(spans, 30_003);
+}
+
+#[gpui::test]
+fn a_name_field_stays_on_one_line(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Theme::light());
+        cx.set_global(Typography::new(&Settings::default(), 0));
+        crate::keys::bind(cx);
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::field("Old", window, cx));
+    cx.update(|window, cx| window.focus(&editor.focus_handle(cx), cx));
+    cx.write_to_clipboard(ClipboardItem::new_string("two\nlines".into()));
+    cx.simulate_keystrokes(&main_key("v"));
+    assert_eq!(editor.shown(cx), "two lines|");
+}

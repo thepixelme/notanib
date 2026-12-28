@@ -1,0 +1,294 @@
+use super::*;
+use gpui::{TestAppContext, VisualTestContext};
+use std::fs;
+
+struct Desk {
+    dir: tempfile::TempDir,
+    workspace: Entity<Workspace>,
+}
+
+impl Desk {
+    /// A folder of notes in a window, with nothing else the app remembers.
+    fn open<'a>(
+        files: &[(&str, &str)],
+        cx: &'a mut TestAppContext,
+    ) -> (Self, &'a mut VisualTestContext) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("notes")).unwrap();
+        for (name, text) in files {
+            fs::write(dir.path().join("notes").join(name), text).unwrap();
+        }
+        Self::reopen(dir, cx)
+    }
+
+    fn reopen(dir: tempfile::TempDir, cx: &mut TestAppContext) -> (Self, &mut VisualTestContext) {
+        cx.executor().allow_parking();
+        let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
+        let mut state = State::load(&paths);
+        state.folder = Some(dir.path().join("notes"));
+        cx.update(|cx| {
+            cx.set_global(Theme::light());
+            cx.set_global(Typography::new(&Settings::default(), 0));
+            crate::keys::bind(cx);
+        });
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            let mut this = Workspace::new(paths, Ok(Settings::default()), state, None, window, cx);
+            // Tests look at the disk when they mean to, not when it says so.
+            this.watch = None;
+            this
+        });
+        cx.run_until_parked();
+        (Self { dir, workspace }, cx)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join("notes").join(name)
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.path(name)).unwrap()
+    }
+
+    fn show(&self, name: &str, cx: &mut VisualTestContext) {
+        let path = self.path(name);
+        self.workspace
+            .update_in(cx, |this, window, cx| this.open_note(&path, window, cx));
+        cx.run_until_parked();
+    }
+
+    fn look(&self, cx: &mut VisualTestContext) {
+        self.workspace
+            .update_in(cx, |this, window, cx| this.look_at_disk(window, cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(SETTLE * 2);
+        cx.run_until_parked();
+    }
+
+    fn wait(&self, cx: &mut VisualTestContext) {
+        cx.executor().advance_clock(SAVE_AFTER * 2);
+        cx.run_until_parked();
+    }
+
+    fn text(&self, cx: &mut VisualTestContext) -> String {
+        self.workspace.read_with(cx, |this, cx| {
+            let note = this.note.as_ref().unwrap();
+            note.editor.read(cx).text().to_string()
+        })
+    }
+
+    fn trouble(&self, cx: &mut VisualTestContext) -> Option<String> {
+        self.workspace.read_with(cx, |this, _| {
+            let trouble = this.note.as_ref()?.trouble.as_ref()?;
+            Some(format!("{trouble:?}"))
+        })
+    }
+}
+
+#[gpui::test]
+async fn writes_a_new_note_and_finds_it_again(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    cx.dispatch_action(NewNote);
+    cx.run_until_parked();
+    cx.simulate_input("# Buổi sáng");
+    desk.wait(cx);
+    assert_eq!(desk.read("Untitled.md"), "# Buổi sáng");
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.text(cx), "# Buổi sáng");
+}
+
+#[gpui::test]
+async fn switching_notes_saves_the_first(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("words");
+    desk.show("b.md", cx);
+    assert_eq!(desk.read("a.md"), "words");
+    assert_eq!(desk.read("b.md"), "b");
+    desk.show("a.md", cx);
+    cx.simulate_input("!");
+    desk.wait(cx);
+    // The caret came back to where it was.
+    assert_eq!(desk.read("a.md"), "words!");
+}
+
+#[gpui::test]
+async fn long_typing_is_saved_before_it_pauses(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("x");
+    // Real time passes between keystrokes, not only the test's clock.
+    desk.workspace.update(cx, |this, _| {
+        let note = this.note.as_mut().unwrap();
+        note.dirty_since = Instant::now().checked_sub(SAVE_WITHIN);
+    });
+    cx.simulate_input("y");
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "xy");
+}
+
+#[gpui::test]
+async fn an_outside_change_reloads_a_note_with_no_edits(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "old")], cx);
+    desk.show("a.md", cx);
+    fs::write(desk.path("a.md"), "new").unwrap();
+    desk.look(cx);
+    assert_eq!(desk.text(cx), "new");
+    assert_eq!(desk.trouble(cx), None);
+    cx.simulate_input("x");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md").len(), 4);
+}
+
+/// Unsaved "mine" on screen, "theirs" in the file.
+async fn conflict(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("mine");
+    fs::write(desk.path("a.md"), "theirs").unwrap();
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Changed"));
+    // Writing on doesn't change that.
+    cx.simulate_input("!");
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Changed"));
+    (desk, cx)
+}
+
+#[gpui::test]
+async fn a_conflict_can_keep_mine(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    assert_eq!(desk.read("a.md"), "mine!");
+    cx.simulate_input("!");
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), "mine!!");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[gpui::test]
+async fn a_conflict_can_use_the_file_and_undo_that(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    desk.workspace.update(cx, |this, cx| this.use_disk(cx));
+    assert_eq!(desk.text(cx), "theirs");
+    cx.dispatch_action(crate::editor::Undo);
+    assert_eq!(desk.text(cx), "mine!");
+}
+
+#[gpui::test]
+async fn a_conflict_can_keep_both(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.keep_both(window, cx));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(desk.read("a (my version).md"), "mine!");
+    assert_eq!(desk.text(cx), "mine!");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[gpui::test]
+async fn an_unresolved_conflict_survives_a_restart(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    cx.simulate_input("?");
+    assert!(desk.workspace.update(cx, |this, cx| this.flush(cx)));
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.text(cx), "mine!?");
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Recovered"));
+}
+
+#[gpui::test]
+async fn a_deleted_note_keeps_its_text_and_can_be_saved_again(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "words")], cx);
+    desk.show("a.md", cx);
+    fs::remove_file(desk.path("a.md")).unwrap();
+    desk.look(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    assert_eq!(desk.text(cx), "words");
+    assert!(!desk.path("a.md").exists());
+    desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    assert_eq!(desk.read("a.md"), "words");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_failed_save_keeps_a_copy_and_tries_again(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    fs::set_permissions(desk.path("a.md"), fs::Permissions::from_mode(0o444)).unwrap();
+    cx.simulate_input("x");
+    desk.wait(cx);
+    assert!(desk.trouble(cx).unwrap().starts_with("Failed"));
+    let copy = desk.workspace.read_with(cx, |this, _| {
+        recovery::read(&this.paths.recovery, &desk.path("a.md"))
+    });
+    assert_eq!(copy.unwrap(), "x");
+    fs::set_permissions(desk.path("a.md"), fs::Permissions::from_mode(0o644)).unwrap();
+    cx.simulate_input("y");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md"), "xy");
+}
+
+#[gpui::test]
+async fn renames_the_open_note_and_keeps_saving_to_it(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("1");
+    cx.dispatch_action(RenameNote);
+    cx.run_until_parked();
+    cx.simulate_input("Bút máy");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.simulate_input("2");
+    desk.wait(cx);
+    assert_eq!(desk.read("Bút máy.md"), "12");
+    assert!(!desk.path("a.md").exists());
+    // A name in use is refused, and nothing is replaced.
+    cx.dispatch_action(RenameNote);
+    cx.run_until_parked();
+    cx.simulate_input("b");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(desk.read("b.md"), "b");
+    assert_eq!(desk.read("Bút máy.md"), "12");
+    assert!(
+        desk.workspace
+            .read_with(cx, |this, _| this.message.is_some())
+    );
+}
+
+#[gpui::test]
+async fn save_as_moves_to_the_new_file(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("1");
+    cx.dispatch_action(SaveAs);
+    let target = desk.path("c");
+    cx.simulate_new_path_selection(|_| Some(target));
+    cx.run_until_parked();
+    cx.simulate_input("2");
+    desk.wait(cx);
+    assert_eq!(desk.read("c.md"), "12");
+}
+
+#[gpui::test]
+async fn refuses_a_file_that_is_not_text(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    fs::write(desk.path("bad.md"), [0xff, 0xfe, 0x00]).unwrap();
+    desk.show("bad.md", cx);
+    assert!(desk.workspace.read_with(cx, |this, _| {
+        this.note.is_none() && this.message.is_some()
+    }));
+    assert_eq!(fs::read(desk.path("bad.md")).unwrap(), [0xff, 0xfe, 0x00]);
+}

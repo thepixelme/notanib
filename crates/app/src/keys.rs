@@ -1,0 +1,180 @@
+//! Shortcuts and menus, following each platform's own habits.
+
+use crate::editor::*;
+use crate::workspace::*;
+use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
+
+actions!(app, [Quit, Hide, HideOthers, ShowAll]);
+
+/// Command on a Mac, Control elsewhere.
+macro_rules! main_key {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+pub fn bind(cx: &mut App) {
+    const E: Option<&str> = Some("Editor");
+    const W: Option<&str> = Some("Workspace");
+    const NAME: Option<&str> = Some("Field");
+    cx.bind_keys([
+        KeyBinding::new("left", MoveLeft, E),
+        KeyBinding::new("right", MoveRight, E),
+        KeyBinding::new("up", MoveUp, E),
+        KeyBinding::new("down", MoveDown, E),
+        KeyBinding::new("shift-left", SelectLeft, E),
+        KeyBinding::new("shift-right", SelectRight, E),
+        KeyBinding::new("shift-up", SelectUp, E),
+        KeyBinding::new("shift-down", SelectDown, E),
+        KeyBinding::new("home", MoveToRowStart, E),
+        KeyBinding::new("end", MoveToRowEnd, E),
+        KeyBinding::new("shift-home", SelectToRowStart, E),
+        KeyBinding::new("shift-end", SelectToRowEnd, E),
+        KeyBinding::new("pageup", PageUp, E),
+        KeyBinding::new("pagedown", PageDown, E),
+        KeyBinding::new("shift-pageup", SelectPageUp, E),
+        KeyBinding::new("shift-pagedown", SelectPageDown, E),
+        KeyBinding::new("backspace", Backspace, E),
+        KeyBinding::new("shift-backspace", Backspace, E),
+        KeyBinding::new("delete", Delete, E),
+        KeyBinding::new("enter", NewLine, E),
+        KeyBinding::new("shift-enter", NewLine, E),
+        KeyBinding::new("tab", Indent, E),
+        KeyBinding::new(main_key!("a"), SelectAll, E),
+        KeyBinding::new(main_key!("c"), Copy, E),
+        KeyBinding::new(main_key!("x"), Cut, E),
+        KeyBinding::new(main_key!("v"), Paste, E),
+        KeyBinding::new(main_key!("z"), Undo, E),
+        KeyBinding::new(main_key!("shift-z"), Redo, E),
+        // After the editor's own keys, so a name takes these first.
+        KeyBinding::new("enter", ConfirmName, NAME),
+        KeyBinding::new("escape", CancelName, NAME),
+        KeyBinding::new(main_key!("o"), OpenFolder, W),
+        KeyBinding::new(main_key!("n"), NewNote, W),
+        KeyBinding::new(main_key!("s"), Save, W),
+        KeyBinding::new(main_key!("shift-s"), SaveAs, W),
+        KeyBinding::new(main_key!("\\"), ToggleSidebar, W),
+        KeyBinding::new(main_key!("="), ZoomIn, W),
+        KeyBinding::new(main_key!("+"), ZoomIn, W),
+        KeyBinding::new(main_key!("-"), ZoomOut, W),
+        KeyBinding::new(main_key!("0"), ZoomReset, W),
+        KeyBinding::new(main_key!(","), OpenSettings, W),
+        KeyBinding::new(main_key!("alt-up"), PreviousNote, W),
+        KeyBinding::new(main_key!("alt-down"), NextNote, W),
+        KeyBinding::new(main_key!("q"), Quit, None),
+        KeyBinding::new(main_key!("w"), Quit, None),
+        KeyBinding::new("f2", RenameNote, W),
+    ]);
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([
+            KeyBinding::new("alt-left", MoveWordLeft, E),
+            KeyBinding::new("alt-right", MoveWordRight, E),
+            KeyBinding::new("alt-shift-left", SelectWordLeft, E),
+            KeyBinding::new("alt-shift-right", SelectWordRight, E),
+            KeyBinding::new("cmd-left", MoveToRowStart, E),
+            KeyBinding::new("cmd-right", MoveToRowEnd, E),
+            KeyBinding::new("cmd-shift-left", SelectToRowStart, E),
+            KeyBinding::new("cmd-shift-right", SelectToRowEnd, E),
+            KeyBinding::new("cmd-up", MoveToStart, E),
+            KeyBinding::new("cmd-down", MoveToEnd, E),
+            KeyBinding::new("cmd-shift-up", SelectToStart, E),
+            KeyBinding::new("cmd-shift-down", SelectToEnd, E),
+            KeyBinding::new("alt-backspace", DeleteWordLeft, E),
+            KeyBinding::new("alt-delete", DeleteWordRight, E),
+            KeyBinding::new("cmd-backspace", DeleteToRowStart, E),
+            KeyBinding::new("cmd-delete", DeleteToRowEnd, E),
+            // The Emacs keys every Mac text field has.
+            KeyBinding::new("ctrl-a", MoveToRowStart, E),
+            KeyBinding::new("ctrl-e", MoveToRowEnd, E),
+            KeyBinding::new("ctrl-b", MoveLeft, E),
+            KeyBinding::new("ctrl-f", MoveRight, E),
+            KeyBinding::new("ctrl-p", MoveUp, E),
+            KeyBinding::new("ctrl-n", MoveDown, E),
+            KeyBinding::new("ctrl-h", Backspace, E),
+            KeyBinding::new("ctrl-d", Delete, E),
+            KeyBinding::new("ctrl-k", DeleteToRowEnd, E),
+            KeyBinding::new("cmd-shift-r", RenameNote, W),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("cmd-alt-h", HideOthers, None),
+        ]);
+    } else {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-left", MoveWordLeft, E),
+            KeyBinding::new("ctrl-right", MoveWordRight, E),
+            KeyBinding::new("ctrl-shift-left", SelectWordLeft, E),
+            KeyBinding::new("ctrl-shift-right", SelectWordRight, E),
+            KeyBinding::new("ctrl-home", MoveToStart, E),
+            KeyBinding::new("ctrl-end", MoveToEnd, E),
+            KeyBinding::new("ctrl-shift-home", SelectToStart, E),
+            KeyBinding::new("ctrl-shift-end", SelectToEnd, E),
+            KeyBinding::new("ctrl-backspace", DeleteWordLeft, E),
+            KeyBinding::new("ctrl-delete", DeleteWordRight, E),
+            KeyBinding::new("ctrl-y", Redo, E),
+            KeyBinding::new("ctrl-insert", Copy, E),
+            KeyBinding::new("shift-insert", Paste, E),
+            KeyBinding::new("shift-delete", Cut, E),
+        ]);
+    }
+}
+
+pub fn menus() -> Vec<Menu> {
+    let mut app = vec![
+        MenuItem::action("Settings\u{2026}", OpenSettings),
+        MenuItem::separator(),
+    ];
+    if cfg!(target_os = "macos") {
+        app.extend([
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::separator(),
+            MenuItem::action("Hide notanib", Hide),
+            MenuItem::action("Hide Others", HideOthers),
+            MenuItem::action("Show All", ShowAll),
+            MenuItem::separator(),
+        ]);
+    }
+    app.push(MenuItem::action("Quit notanib", Quit));
+    vec![
+        Menu::new("notanib").items(app),
+        Menu::new("File").items([
+            MenuItem::action("New Note", NewNote),
+            MenuItem::action("Open Folder\u{2026}", OpenFolder),
+            MenuItem::separator(),
+            MenuItem::action("Save", Save),
+            MenuItem::action("Save As\u{2026}", SaveAs),
+            MenuItem::action("Rename\u{2026}", RenameNote),
+            MenuItem::separator(),
+            MenuItem::action(
+                if cfg!(target_os = "macos") {
+                    "Show in Finder"
+                } else {
+                    "Show in Folder"
+                },
+                RevealNote,
+            ),
+        ]),
+        Menu::new("Edit").items([
+            MenuItem::os_action("Undo", Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", Paste, OsAction::Paste),
+            MenuItem::separator(),
+            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Show or Hide Notes", ToggleSidebar),
+            MenuItem::separator(),
+            MenuItem::action("Previous Note", PreviousNote),
+            MenuItem::action("Next Note", NextNote),
+            MenuItem::separator(),
+            MenuItem::action("Larger Text", ZoomIn),
+            MenuItem::action("Smaller Text", ZoomOut),
+            MenuItem::action("Normal Size", ZoomReset),
+        ]),
+    ]
+}
