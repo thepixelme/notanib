@@ -62,7 +62,7 @@ A theme with only one of the two uses it for both. Colours are six digits, like 
 | `ink` | **Needed.** What you write |
 | `accent` | **Needed.** Links, buttons and the caret |
 | `list` | The list of notes, and blocks of code |
-| `row` | The note that is open, in the list |
+| `row` | The note that is open, in the list, and the line beside quotes |
 | `heading` | Headings |
 | `soft` | Code, quotes, and the other notes in the list |
 | `faint` | Markdown marks and hints |
@@ -80,6 +80,7 @@ Leave out any that isn't needed and notanib works it out from the three that are
 ## What a theme can't do
 
 - **Hide words.** A colour too close to what is behind it is moved until it reaches 4.5. notanib names the ones it moved. The file isn't touched.
+- **Stand in the way of more contrast.** When the system asks for increased contrast, notanib draws a clearer version of any theme. The file isn't touched.
 - **Change a warning.** Words that aren't saved are announced in burnt orange or amber, whichever stands out more from the paper. Themes have no say in it.
 - **Do anything.** There are no scripts, links, fonts, images or sizes. An unknown line is a mistake, not ignored.
 

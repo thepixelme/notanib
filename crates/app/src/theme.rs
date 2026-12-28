@@ -27,6 +27,9 @@ pub struct Theme {
     /// Words that aren't in their file. No theme can set these two.
     pub alarm: Hsla,
     pub on_alarm: Hsla,
+    /// Drawn around what a tint alone tells apart, when the system asks for more
+    /// contrast.
+    pub edge: Option<Hsla>,
 }
 
 impl Global for Theme {}
@@ -47,6 +50,10 @@ pub struct Colors {
 
 /// The least contrast for text, from WCAG 2.
 const READABLE: f32 = 4.5;
+/// The same when the system asks for more, from WCAG 2's stricter level.
+const CLEAR: f32 = 7.;
+/// The least for a line that has a meaning.
+const VISIBLE: f32 = 3.;
 
 impl Theme {
     /// Fills in what the file leaves out, then moves any colour that can't be
@@ -130,8 +137,67 @@ impl Theme {
             notice: notice.into(),
             alarm: alarm.0.into(),
             on_alarm: alarm.1.into(),
+            edge: None,
         };
         (theme, moved)
+    }
+
+    /// The same theme for a system set to increase contrast: clearer text, and
+    /// lines around what only a tint told apart.
+    pub fn clearer(self) -> Self {
+        let paper: Rgba = self.paper.into();
+        let (black, white) = (rgb(0x000000), rgb(0xffffff));
+        let far = [black, white]
+            .into_iter()
+            .max_by(|a, b| contrast(*a, paper).total_cmp(&contrast(*b, paper)))
+            .unwrap_or(black);
+        // Paper of a middling grey can't have 7 on it. It gets all there is.
+        let goal = CLEAR.min(contrast(far, paper) - 0.01);
+        let ground = |color: Hsla| nudge(color.into(), paper, |color| contrast(far, color) >= goal);
+        let [list, row, hover, notice, selection, idle] = [
+            self.list,
+            self.row,
+            self.hover,
+            self.notice,
+            self.selection,
+            self.selection_idle,
+        ]
+        .map(ground);
+        let all = [paper, list, row, hover, notice, selection, idle];
+        let against = |color: Hsla, least: f32| -> Hsla {
+            nudge(color.into(), far, |color| {
+                all.iter().all(|ground| contrast(color, *ground) >= least)
+            })
+            .into()
+        };
+        let edge = against(self.row, VISIBLE);
+        let on_alarm: Rgba = self.on_alarm.into();
+        let away = if contrast(on_alarm, white) > contrast(on_alarm, black) {
+            white
+        } else {
+            black
+        };
+        let alarm = nudge(self.alarm.into(), away, |color| {
+            contrast(color, on_alarm) >= CLEAR
+        });
+        Self {
+            paper: self.paper,
+            list: list.into(),
+            row: row.into(),
+            hover: hover.into(),
+            notice: notice.into(),
+            selection: selection.into(),
+            selection_idle: idle.into(),
+            ink: against(self.ink, goal),
+            heading: against(self.heading, goal),
+            soft: against(self.soft, goal),
+            faint: against(self.faint, goal),
+            accent: against(self.accent, goal),
+            scrollbar: edge,
+            alarm: alarm.into(),
+            on_alarm: self.on_alarm,
+            edge: Some(edge),
+        }
     }
 
     /// The same theme for what sits on an alarm: its buttons.
@@ -225,10 +291,31 @@ pub mod tests {
                 assert!(ratio >= READABLE - 0.01, "{what}: {name} is at {ratio}");
             }
         }
+        // Clearer themes have edges for this.
+        if t.edge.is_some() {
+            return;
+        }
         assert!(contrast(t.alarm.into(), t.paper.into()) > 1.75, "{what}");
         for (a, b) in [(t.selection, t.paper), (t.row, t.list)] {
             assert!(apart(a.into(), b.into()) > 0.029, "{what}");
         }
+    }
+
+    /// What `clearer` promises, on any paper.
+    pub fn assert_clear(t: &Theme, what: &str) {
+        assert_readable(t, what);
+        let paper: Rgba = t.paper.into();
+        let most = contrast(rgb(0), paper).max(contrast(rgb(0xffffff), paper));
+        let goal = CLEAR.min(most) - 0.05;
+        for ground in [t.paper, t.list, t.row, t.selection, t.selection_idle] {
+            for text in [t.ink, t.soft, t.accent, t.faint] {
+                let ratio = contrast(text.into(), ground.into());
+                assert!(ratio >= goal, "{what}: {ratio}, not {goal}");
+            }
+            let edge = contrast(t.edge.unwrap().into(), ground.into());
+            assert!(edge >= VISIBLE - 0.01, "{what}: an edge is at {edge}");
+        }
+        assert!(contrast(t.on_alarm.into(), t.alarm.into()) >= CLEAR - 0.05);
     }
 
     pub fn ink_on_paper(t: &Theme) -> f32 {
@@ -255,7 +342,9 @@ pub mod tests {
                 faint: Some(color()),
                 selection: Some(color()),
             };
-            assert_readable(&Theme::new(&c).0, "random");
+            let theme = Theme::new(&c).0;
+            assert_readable(&theme, "random");
+            assert_clear(&theme.clearer(), "random, clearer");
         }
         for paper in 0..=255 {
             let paper = rgb(paper * 0x010101);

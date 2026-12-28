@@ -9,7 +9,7 @@ use gpui::{
     A11ySubtreeBuilder, App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun,
+    PaintQuad, Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun,
     UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
 };
 use notanib_core::markdown;
@@ -32,17 +32,25 @@ pub const TOP_STRIP: Pixels = if cfg!(target_os = "macos") {
 } else {
     px(0.)
 };
-/// Headings next to ordinary text. Below the third level only weight tells.
-const HEADINGS: [(markdown::Style, f32); 3] = [
-    (markdown::Style::LEVEL_1, 1.5),
-    (markdown::Style::LEVEL_2, 1.25),
-    (markdown::Style::LEVEL_3, 1.1),
+/// Headings next to ordinary text, and the space above them next to a row of
+/// it. Below the third level only weight and space tell.
+const HEADINGS: [(markdown::Style, f32, f32); 4] = [
+    (markdown::Style::LEVEL_1, 1.5, 0.5),
+    (markdown::Style::LEVEL_2, 1.25, 0.4),
+    (markdown::Style::LEVEL_3, 1.1, 0.2),
+    (markdown::Style::HEADING, 1., 0.2),
 ];
+/// The least paper left beside marks that hang in the margin.
+const HANG_CLEAR: Pixels = px(4.);
 /// A block of code next to ordinary text, its rows as well as its letters.
 /// Inline code is not set by this: see code_scale.
 pub const BLOCK_SCALE: f32 = 0.88;
 /// How far the ground behind a block of code reaches past its text.
 const CODE_EDGE: Size<Pixels> = size(px(16.), px(4.));
+const CODE_CORNER: Pixels = px(6.);
+/// The line beside a quote, and how far it stands from the text.
+const QUOTE_LINE: Pixels = px(2.);
+const QUOTE_GAP: Pixels = px(14.);
 /// Ordinary words, for measuring how wide a character is.
 const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
 /// The caret next to the letters.
@@ -74,7 +82,7 @@ impl Frame {
             .rev()
             .find(|(top, _)| *top <= y)
             .or(self.lines.first())?;
-        let row = ((y - *top).max(px(0.)) / line.row_height) as usize;
+        let row = ((y - *top - line.lead).max(px(0.)) / line.row_height) as usize;
         Some((line, row.min(line.rows.len() - 1)))
     }
 
@@ -109,10 +117,7 @@ impl Frame {
         let row = line.row_of(offset, upstream);
         let height = line.row_height;
         Some(Bounds::new(
-            point(
-                self.left + line.x_of(offset, row),
-                *top + height * row as f32,
-            ),
+            point(self.left + line.x_of(offset, row), *top + line.top_of(row)),
             size(CARET_WIDTH, height),
         ))
     }
@@ -260,20 +265,35 @@ impl Element for EditorElement {
                 theme.selection_idle
             };
             let frame = &prepaint.frame;
-            for (top, line) in &frame.lines {
-                if line.setting.block {
-                    let ground = Bounds::new(
-                        point(frame.left - CODE_EDGE.width, *top - CODE_EDGE.height),
-                        size(
-                            frame.width + CODE_EDGE.width * 2.,
-                            line.height() + CODE_EDGE.height * 2.,
-                        ),
-                    );
-                    window.paint_quad(fill(ground, theme.list));
-                }
+            let code = |line: &Line| line.setting.block;
+            for (top, bottom) in stretches(&frame.lines, code) {
+                let ground = Bounds::from_corners(
+                    point(frame.left - CODE_EDGE.width, top - CODE_EDGE.height),
+                    point(
+                        frame.left + frame.width + CODE_EDGE.width,
+                        bottom + CODE_EDGE.height,
+                    ),
+                );
+                window.paint_quad(outlined(ground, theme.list, CODE_CORNER, theme.edge));
+            }
+            let quote = |line: &Line| line.setting.quote;
+            for (top, bottom) in stretches(&frame.lines, quote) {
+                let left = frame.left - QUOTE_GAP;
+                let line = Bounds::from_corners(
+                    point(left, top + QUOTE_GAP / 4.),
+                    point(left + QUOTE_LINE, bottom - QUOTE_GAP / 4.),
+                );
+                let color = theme.edge.unwrap_or(theme.row);
+                window.paint_quad(fill(line, color).corner_radii(QUOTE_LINE / 2.));
             }
             for bounds in &prepaint.selection {
                 window.paint_quad(fill(*bounds, color));
+                if let Some(edge) = theme.edge {
+                    let mut line = *bounds;
+                    line.origin.y = line.bottom() - px(2.);
+                    line.size.height = px(2.);
+                    window.paint_quad(fill(line, edge));
+                }
             }
             if let Some(line) = &prepaint.placeholder {
                 let origin = point(frame.left, frame.lines.first().map_or(px(0.), |l| l.0));
@@ -294,6 +314,31 @@ impl Element for EditorElement {
     }
 }
 
+/// The top and bottom of each unbroken stretch of lines of one kind.
+fn stretches(
+    lines: &[(Pixels, Rc<Line>)],
+    kind: impl Fn(&Line) -> bool + Clone,
+) -> impl Iterator<Item = (Pixels, Pixels)> {
+    lines
+        .chunk_by({
+            let kind = kind.clone();
+            move |a, b| kind(&a.1) == kind(&b.1)
+        })
+        .filter(move |chunk| kind(&chunk[0].1))
+        .map(|chunk| {
+            let last = &chunk[chunk.len() - 1];
+            (chunk[0].0 + chunk[0].1.lead, last.0 + last.1.height())
+        })
+}
+
+fn outlined(bounds: Bounds<Pixels>, color: Hsla, corner: Pixels, edge: Option<Hsla>) -> PaintQuad {
+    let ground = fill(bounds, color).corner_radii(corner);
+    match edge {
+        Some(edge) => ground.border_widths(px(1.)).border_color(edge),
+        None => ground,
+    }
+}
+
 fn paint_line(
     line: &Line,
     origin: gpui::Point<Pixels>,
@@ -301,12 +346,14 @@ fn paint_line(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let origin = point(origin.x, origin.y + line.lead);
     let height = line.row_height;
     // The font decides where letters stand in a row, not what is typed there,
     // so no character can nudge the words beside it up or down.
     let baseline = height / 2. + frame.rise * line.setting.scale;
     if let Some(marker) = &line.marker {
-        marker.paint(origin, height, baseline, window, cx);
+        let marks = point(origin.x + line.marker_x, origin.y);
+        marker.paint(marks, height, baseline, window, cx);
     }
     let words = point(origin.x + line.indent, origin.y);
     line.words.paint(words, height, baseline, window, cx);
@@ -364,6 +411,32 @@ impl EditorElement {
     }
 }
 
+/// Where the words go in a window.
+pub struct Page {
+    pub width: Pixels,
+    pub top_margin: Pixels,
+}
+
+impl Page {
+    pub fn new(typography: &Typography, view: Size<Pixels>, window: &Window) -> Self {
+        let text = window.text_system();
+        let font = text.resolve_font(&typography.text);
+        let sample: Pixels = SAMPLE
+            .chars()
+            .map(|c| text.layout_width(font, typography.size, c))
+            .fold(px(0.), |a, b| a + b);
+        let character = sample / SAMPLE.len() as f32;
+        let longest = character * typography.line_length;
+        let margin = (view.width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end);
+        Self {
+            width: (view.width - margin * 2.).min(longest).max(character * 8.),
+            top_margin: (view.height / 10.)
+                .clamp(TOP_MARGIN.start, TOP_MARGIN.end)
+                .round(),
+        }
+    }
+}
+
 /// Everything needed to shape a line the way this frame draws it.
 pub struct Shaper {
     typography: Typography,
@@ -376,6 +449,9 @@ pub struct Shaper {
     rise: Pixels,
     /// Inline code next to the words around it.
     code_scale: f32,
+    /// How far marks may reach into the margin. Nothing, if there isn't room for
+    /// the marks of every common heading: they all hang or none does.
+    hang: Pixels,
 }
 
 impl Shaper {
@@ -385,22 +461,8 @@ impl Shaper {
         let theme = Theme::get(cx);
         let (width, line_height, top_margin) = match editor.mode {
             Mode::Note => {
-                let text = window.text_system();
-                let font = text.resolve_font(&typography.text);
-                let sample: Pixels = SAMPLE
-                    .chars()
-                    .map(|c| text.layout_width(font, typography.size, c))
-                    .fold(px(0.), |a, b| a + b);
-                let character = sample / SAMPLE.len() as f32;
-                let longest = character * typography.line_length;
-                let margin = (available / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end);
-                (
-                    (available - margin * 2.).min(longest).max(character * 8.),
-                    typography.line_height,
-                    (view.height / 10.)
-                        .clamp(TOP_MARGIN.start, TOP_MARGIN.end)
-                        .round(),
-                )
+                let page = Page::new(&typography, view, window);
+                (page.width, typography.line_height, page.top_margin)
             }
             Mode::Field => {
                 let style = window.text_style();
@@ -415,6 +477,10 @@ impl Shaper {
         let size = typography.size;
         let rise = (text.ascent(font, size) - text.descent(font, size).abs()) / 2.;
         let code_scale = code_scale(text.x_height(font, size), text.x_height(code, size));
+        let beside = (available - width) / 2. - HANG_CLEAR;
+        let third = size * HEADINGS[2].1;
+        let marks = text.layout_width(font, third, '#') * 3. + text.layout_width(font, third, ' ');
+        let hang = if beside >= marks { beside } else { px(0.) };
         Self {
             typography,
             theme,
@@ -424,6 +490,7 @@ impl Shaper {
             top_margin,
             rise,
             code_scale,
+            hang,
         }
     }
 
@@ -433,7 +500,20 @@ impl Shaper {
         let runs = self.runs(editor, range.clone());
         // With its line break, or a blank line in a block of code has no style.
         let spans = editor.highlights.in_range(range.start..range.end + 1);
-        let setting = setting(spans.iter().map(|span| span.style));
+        let mut setting = setting(spans.iter().map(|span| span.style));
+        // The first line has the margin above it, and a heading underlined with
+        // === can have several lines, of which the first gets the space.
+        let goes_on = || {
+            let before = range.start.saturating_sub(2)..range.start;
+            let before = editor.highlights.in_range(before);
+            !text.trim_start().starts_with('#')
+                && before
+                    .iter()
+                    .any(|span| span.style.has(markdown::Style::HEADING))
+        };
+        if setting.lead > 0. && (number == 0 || self.mode == Mode::Field || goes_on()) {
+            setting.lead = 0.;
+        }
         let marker = if self.mode == Mode::Note && !setting.block {
             marker_len(&text)
         } else {
@@ -473,13 +553,33 @@ impl Shaper {
             self.line_height + words - self.typography.size
         };
         let row_height = row_height.round();
+        let lead = (self.line_height * setting.lead).round();
         let wrap = (self.mode == Mode::Note).then_some(self.width);
         if marker > 0 {
-            let (before, after) = split(runs, marker);
+            let (before, mut after) = split(runs, marker);
+            // Code's spaces are wide enough to bring a nested item under the
+            // words of the one it belongs to.
+            let blank = marker - text[..marker].trim_start_matches(' ').len();
+            let (mut spaces, marks) = split(&before, blank);
+            for run in &mut spaces {
+                run.font = self.typography.code.clone();
+            }
+            let before = [spaces, marks].concat();
             let shaped = part(text[..marker].to_owned().into(), &before, None);
-            let indent = shaped.layout.width;
+            let hang = text.trim_start().starts_with('#');
+            let indent = if hang { px(0.) } else { shaped.layout.width };
+            // What is done steps back.
+            if ["[x] ", "[X] "]
+                .iter()
+                .any(|box_| text[..marker].ends_with(box_))
+            {
+                for run in after.iter_mut().filter(|run| run.color == self.theme.ink) {
+                    run.color = self.theme.soft;
+                }
+            }
             // Deep in a narrow window, words need the room more.
-            if indent <= self.width / 2. {
+            let room = if hang { self.hang } else { self.width / 2. };
+            if shaped.layout.width <= room {
                 let words = text[marker..].to_owned().into();
                 let words = part(words, &after, Some(self.width - indent));
                 return Line::new(
@@ -488,13 +588,17 @@ impl Shaper {
                     text,
                     setting,
                     row_height,
+                    lead,
                     Some(shaped),
+                    hang,
                     words,
                 );
             }
         }
         let words = part(text.clone(), runs, wrap);
-        Line::new(number, start, text, setting, row_height, None, words)
+        Line::new(
+            number, start, text, setting, row_height, lead, None, false, words,
+        )
     }
 
     fn placeholder(&self, text: &SharedString, _: &App, window: &Window) -> Option<Line> {
@@ -510,7 +614,9 @@ impl Shaper {
         } else {
             self.typography.text.clone()
         };
-        if style.has(S::STRONG) || style.has(S::HEADING) {
+        // Marks are there to be read past.
+        let words = !style.has(S::SYNTAX);
+        if (style.has(S::STRONG) || style.has(S::HEADING)) && words {
             font.weight = FontWeight::BOLD;
         }
         if style.has(S::EMPHASIS) {
@@ -521,8 +627,13 @@ impl Shaper {
             font,
             color,
             background_color: None,
-            underline: None,
-            strikethrough: style.has(S::STRIKE).then_some(StrikethroughStyle {
+            // Colour alone doesn't say it's a link.
+            underline: (style.has(S::LINK) && words).then_some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(color.opacity(0.5)),
+                wavy: false,
+            }),
+            strikethrough: (style.has(S::STRIKE) && words).then_some(StrikethroughStyle {
                 thickness: px(1.),
                 color: None,
             }),
@@ -584,29 +695,41 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
     let mut setting = Setting {
         scale: 1.,
         block: false,
+        quote: false,
+        lead: 0.,
     };
     for style in styles {
         if style.has(S::BLOCK) {
             return Setting {
                 scale: BLOCK_SCALE,
                 block: true,
+                ..setting
             };
         }
-        for (level, scale) in HEADINGS {
-            if style.has(level) {
-                setting.scale = scale;
-            }
+        setting.quote |= style.has(S::QUOTE);
+        if let Some((_, scale, lead)) = HEADINGS.iter().find(|(level, ..)| style.has(*level)) {
+            setting.scale = *scale;
+            setting.lead = *lead;
         }
     }
     setting
 }
 
-/// The length of what comes before a line's words: spaces, quote marks, a list
-/// marker, a task box. From the text alone, so it holds still while a large note
+/// The length of what comes before a line's words: a heading's marks, or spaces,
+/// quote marks, a list marker, a task box. From the text alone, so it holds still while a large note
 /// is parsed again.
 pub fn marker_len(text: &str) -> usize {
     let blank = |text: &str| text.len() - text.trim_start_matches([' ', '\t']).len();
     let mut at = blank(text);
+    let marks = text[at..].bytes().take_while(|b| *b == b'#').count();
+    if (1..=6).contains(&marks) && at < 4 {
+        let space = blank(&text[at + marks..]);
+        return if space > 0 {
+            whole(text, at + marks + space)
+        } else {
+            0
+        };
+    }
     while text[at..].starts_with('>') {
         at += 1;
         at += blank(&text[at..]);
@@ -626,18 +749,14 @@ pub fn marker_len(text: &str) -> usize {
             }
         }
     }
+    whole(text, at)
+}
+
+/// Where a line can be split at `at`, or nowhere.
+fn whole(text: &str, at: usize) -> usize {
     // A mark drawn over the last space belongs to it.
-    let whole = text
-        .grapheme_indices(true)
-        .map(|(ix, _)| ix)
-        .take_while(|ix| *ix <= at)
-        .last()
-        .unwrap_or(0);
-    if whole == at && at < text.len() {
-        at
-    } else {
-        0
-    }
+    let split = text.grapheme_indices(true).any(|(ix, _)| ix == at);
+    if split && at < text.len() { at } else { 0 }
 }
 
 fn split(runs: &[TextRun], at: usize) -> (Vec<TextRun>, Vec<TextRun>) {
@@ -672,11 +791,15 @@ fn underline(
             if !range.is_empty() {
                 out.push(TextRun {
                     len: range.len(),
-                    underline: inside.then_some(UnderlineStyle {
-                        thickness: px(1.),
-                        color: Some(color),
-                        wavy: false,
-                    }),
+                    underline: if inside {
+                        Some(UnderlineStyle {
+                            thickness: px(1.),
+                            color: Some(color),
+                            wavy: false,
+                        })
+                    } else {
+                        run.underline
+                    },
                     ..run.clone()
                 });
             }
@@ -720,9 +843,15 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
                 span.end
             };
             if end > span.start {
+                // The space above a heading is selected with what is before it.
+                let above = if row == 0 && range.start < line.start {
+                    line.lead
+                } else {
+                    px(0.)
+                };
                 out.push(Bounds::from_corners(
-                    point(frame.left + span.start, *top + height * row as f32),
-                    point(frame.left + end, *top + height * (row + 1) as f32),
+                    point(frame.left + span.start, *top + line.top_of(row) - above),
+                    point(frame.left + end, *top + line.top_of(row) + height),
                 ));
             }
         }
@@ -760,13 +889,16 @@ fn scrollbar(
     ))
 }
 
-/// Describes the rows on screen to a screen reader.
+/// Describes the rows on screen to a screen reader. `scale` turns points into
+/// the pixels it measures in.
 pub fn describe(
     frame: &Frame,
+    scale: f32,
     selection: notanib_core::Selection,
     upstream: bool,
     builder: &mut A11ySubtreeBuilder,
 ) {
+    let pixels = |points: Pixels| f32::from(points) * scale;
     let mut anchor = None;
     let mut focus = None;
     for (place, (top, line)) in frame.lines.iter().enumerate() {
@@ -804,17 +936,40 @@ pub fn describe(
                     });
                 }
             }
+            let stops = line.places(ix);
+            let left = stops.first().copied().unwrap_or_default();
+            let from = frame.left + left;
+            let y = *top + line.top_of(ix);
+            node.set_bounds(accesskit::Rect {
+                x0: pixels(from).into(),
+                y0: pixels(y).into(),
+                x1: pixels(frame.left + frame.width).into(),
+                y1: pixels(y + height).into(),
+            });
+            node.set_text_direction(accesskit::TextDirection::LeftToRight);
+            // One for each character. The line's end, when it has one, is the
+            // last stop and takes no room.
+            if stops.len() == lengths.len() + usize::from(!last) {
+                let ends = stops.iter().skip(1).chain(stops.last());
+                node.set_character_widths(
+                    stops
+                        .iter()
+                        .zip(ends)
+                        .take(lengths.len())
+                        .map(|(from, to)| pixels(*to - *from))
+                        .collect::<Vec<_>>(),
+                );
+                node.set_character_positions(
+                    stops
+                        .iter()
+                        .take(lengths.len())
+                        .map(|x| pixels(*x - left))
+                        .collect::<Vec<_>>(),
+                );
+            }
             node.set_value(value);
             node.set_character_lengths(lengths);
             node.set_word_starts(words);
-            let y = f64::from(f32::from(*top + height * ix as f32));
-            let x = f64::from(f32::from(frame.left));
-            node.set_bounds(accesskit::Rect {
-                x0: x,
-                y0: y,
-                x1: x + f64::from(f32::from(frame.width)),
-                y1: y + f64::from(f32::from(height)),
-            });
             builder.push_child(id, node);
         }
     }

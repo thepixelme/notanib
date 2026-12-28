@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface) and 3.2 (colour and themes) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) and 3.3 (Markdown on the page, the list, empty screens, increased contrast) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -21,6 +21,8 @@ Phases 1, 2, 3.1 (typography and the writing surface) and 3.2 (colour and themes
 - **Warnings can't be themed** (2026-12-28). A shared theme must never be able to hide that words aren't saved. For the same reason unreadable colours are moved, not refused: someone's theme should still work.
 - **The chosen theme is in `state.toml`** (2026-12-28), since the app never writes the settings file.
 - **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
+- **Heading marks hang in the margin** (2026-12-28), so headings and text share an edge while every character stays visible. In a narrow window they go back into the line.
+- **Increased contrast is worked out from the theme, not a theme of its own** (2026-12-28), so it holds for themes people make.
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
 
@@ -49,3 +51,5 @@ Phases 1, 2, 3.1 (typography and the writing surface) and 3.2 (colour and themes
 - GPUI 0.3 doesn't tell macOS what has the keyboard, so VoiceOver would only hear "the window". `main.rs` has two workarounds. Check both at every GPUI upgrade ([EDITOR](docs/EDITOR.md#screen-readers)).
 - The app's accessibility tree is empty until something asks for it, and needs a drawn frame. With the Mac's screen locked it can't be read at all, and the app appears to contain itself.
 - Don't retry a failed save on folder events. The failed attempt can touch the folder itself, and it would never stop. Use the timer.
+- GPUI doesn't say when the system wants more contrast, and macOS reports the ordinary appearance either way. `contrast.rs` asks AppKit itself, at launch and when the window comes to the front.
+- `accesskit` measures in physical pixels, not points. Forgetting it put everything a screen reader pointed at in the wrong place on a Retina display, and the text it read out was still right, so nobody noticed. Found 2026-12-28 when a click sent through accessibility landed on the wrong line.

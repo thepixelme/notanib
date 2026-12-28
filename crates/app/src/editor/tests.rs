@@ -434,6 +434,11 @@ fn a_marker_is_only_what_markdown_says() {
         ("- [x] a", "- [x] "),
         (">> - a", ">> - "),
         ("  a", "  "),
+        ("# a", "# "),
+        ("   ###   a", "   ###   "),
+        ("#a", ""),
+        ("####### a", ""),
+        ("    # a", "    "),
         ("-5 degrees", ""),
         ("1984 was", ""),
         ("3.5 kg", ""),
@@ -460,6 +465,10 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
             [1.5, 1., 1., 1.25, 1.1, 1., code, code, code, code, code, 1.]
         );
         assert_eq!(settings.iter().filter(|s| s.block).count(), 5);
+        // The first line has the margin above it.
+        let leads: Vec<_> = settings.iter().map(|s| s.lead > 0.).collect();
+        let spaced: Vec<_> = (0..leads.len()).filter(|ix| leads[*ix]).collect();
+        assert_eq!(spaced, [3, 4, 5]);
         // Larger letters, but no more space between their rows.
         let size = px(18.);
         let space = frame.line_height - size;
@@ -472,7 +481,8 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
             let bottom = pair[0].0 + pair[0].1.height();
             assert_eq!(bottom, pair[1].0);
             for y in [pair[0].0 + px(1.), bottom - px(1.)] {
-                let (offset, _) = frame.offset_at(point(frame.left, y)).unwrap();
+                let left = frame.left + pair[0].1.marker_x;
+                let (offset, _) = frame.offset_at(point(left, y)).unwrap();
                 assert_eq!(offset, pair[0].1.start);
             }
         }
@@ -534,6 +544,22 @@ fn a_screen_reader_can_move_the_caret(cx: &mut TestAppContext) {
     assert!(upstream);
     // A row that is no longer there changes nothing.
     assert_eq!(select(at(9, 0), at(9, 0), cx), (selection, true));
+}
+
+#[gpui::test]
+fn every_character_has_a_place_for_a_screen_reader(cx: &mut TestAppContext) {
+    let long = "chữ ".repeat(60);
+    let (editor, cx) = note(&format!("## một\n\n- {long}\n"), cx);
+    drawn(&editor, cx, |frame| {
+        for (_, line) in frame.lines.iter() {
+            for (ix, row) in line.rows.iter().enumerate() {
+                let places = line.places(ix);
+                let characters = line.text[row.range.clone()].graphemes(true).count();
+                assert_eq!(places.len(), characters + 1, "{:?} {ix}", line.text);
+                assert!(places.is_sorted(), "{places:?}");
+            }
+        }
+    });
 }
 
 /// Two fonts with the proportions of Georgia and Menlo. The test platform's own
@@ -756,4 +782,41 @@ fn a_note_at_its_top_stays_there_as_the_window_grows(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(700.), px(2000.)));
     cx.run_until_parked();
     assert_eq!(above(cx), px(70.));
+}
+
+#[gpui::test]
+fn a_headings_marks_hang_in_the_margin_when_there_is_room(cx: &mut TestAppContext) {
+    let (editor, cx) = note("# One\n\ntext", cx);
+    drawn(&editor, cx, |frame| {
+        let (heading, text) = (&frame.lines[0].1, &frame.lines[2].1);
+        // The words start where all words do, and the marks before them.
+        assert_eq!(heading.x_of(2, 0), text.x_of(text.start, 0));
+        assert!(heading.x_of(0, 0) < px(-10.));
+        assert_eq!(heading.offset_at(0, heading.marker_x).0, 0);
+        assert_eq!(heading.offset_at(0, px(0.)).0, 2);
+        assert!(frame.left + heading.marker_x > frame.bounds.left());
+    });
+    cx.simulate_resize(size(px(420.), px(600.)));
+    drawn(&editor, cx, |frame| {
+        assert_eq!(frame.lines[0].1.x_of(0, 0), px(0.));
+        assert!(frame.lines[0].1.x_of(2, 0) > px(10.));
+    });
+}
+
+#[gpui::test]
+fn a_heading_of_two_lines_is_one_heading(cx: &mut TestAppContext) {
+    let (editor, cx) = note("text\n\nOne\nheading\n===\n", cx);
+    drawn(&editor, cx, |frame| {
+        let leads: Vec<_> = frame.lines.iter().map(|(_, l)| l.lead > px(0.)).collect();
+        assert_eq!(leads[..5], [false, false, true, false, false]);
+    });
+}
+
+#[gpui::test]
+fn a_nested_item_is_deeper_than_the_one_above(cx: &mut TestAppContext) {
+    let (editor, cx) = note("- one\n  - two\n    - three", cx);
+    drawn(&editor, cx, |frame| {
+        let indents: Vec<_> = frame.lines.iter().map(|(_, l)| l.indent).collect();
+        assert!(indents[1] > indents[0] && indents[2] > indents[1]);
+    });
 }

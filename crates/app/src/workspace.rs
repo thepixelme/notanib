@@ -2,7 +2,8 @@
 //! keeping what is on screen and what is on disk the same.
 
 use crate::config::{Paths, Settings, State, Typography};
-use crate::editor::{Editor, EditorEvent, Scroll};
+use crate::editor::{Editor, EditorEvent, Page, Scroll};
+use crate::keys;
 use crate::theme::Theme;
 use crate::themes::Themes;
 use futures::StreamExt;
@@ -70,7 +71,13 @@ const SIDEBAR_WIDTH: f32 = 240.;
 /// The narrowest window that has room for the list, 320 px of text and margins.
 const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 24.;
 const TITLEBAR_HEIGHT: f32 = 38.;
-const ROW_HEIGHT: f32 = 30.;
+const ROW_HEIGHT: f32 = 32.;
+/// Where the names in the list start.
+const LIST_MARGIN: f32 = 20.;
+/// The line around what has the keyboard, border_2.
+const RING: f32 = 2.;
+/// The stroke beside the open note.
+const STROKE: f32 = 3.;
 
 /// Why the note on screen isn't being saved.
 #[derive(Debug, PartialEq)]
@@ -226,9 +233,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe_window_appearance(window, |this, window, cx| this.recolor(window, cx)),
+            cx.observe_window_appearance(window, |this, window, cx| this.look_again(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    this.look_again(window, cx);
                     this.reload_settings(window, cx);
                     this.reload_themes(window, cx);
                     this.look_at_disk(cx);
@@ -1404,11 +1412,19 @@ impl Workspace {
         window.refresh();
     }
 
+    /// Follows the system's appearance and contrast.
+    fn look_again(&mut self, window: &mut Window, cx: &mut App) {
+        self.themes.clearer = crate::contrast::is_increased();
+        if self.themes.at(window.appearance()) != Theme::get(cx) {
+            self.recolor(window, cx);
+        }
+    }
+
     /// Shows the themes as they are now, and says what is wrong with the chosen
     /// one, if anything.
     fn retheme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.recolor(window, cx);
-        cx.set_menus(crate::keys::menus(&self.themes));
+        cx.set_menus(keys::menus(&self.themes));
         self.over(About::Theme);
         let remark = self.themes.chosen().and_then(|entry| entry.remark());
         if let Some(remark) = self.themes.problem().or(remark) {
@@ -1666,7 +1682,7 @@ impl Render for Workspace {
                     .child(div().flex_1().min_h_0().child(match &self.note {
                         Some(note) => note.editor.clone().into_any_element(),
                         None if self.opening.is_some() => div().into_any_element(),
-                        None => self.empty(theme, cx),
+                        None => self.empty(theme, window, cx),
                     })),
             )
     }
@@ -1697,6 +1713,7 @@ impl Workspace {
         let chosen = self
             .current()
             .is_some_and(|path| self.notes.iter().any(|entry| entry.path == path));
+        let ring = if chosen { 0. } else { RING };
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -1712,13 +1729,16 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .h(px(36.))
-                    .pl(px(20.))
+                    .h(px(44.))
+                    .pl(px(LIST_MARGIN))
                     .pr(px(10.))
                     .child(
                         div()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font(Typography::get(cx).text)
+                            .text_size(px(17.))
+                            .line_height(px(24.))
+                            .text_color(theme.heading)
                             .child(name),
                     )
                     .child(
@@ -1741,21 +1761,19 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     // The open note wears the ring, when there is one.
-                    .when(!chosen, |el| focus_ring(el, theme))
+                    .when(!chosen, |el| focus_ring(el, theme).mt(px(-RING)))
                     .child(
                         uniform_list(
                             "notes",
                             self.notes.len(),
                             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                                 range
-                                    .filter_map(|ix| this.row(ix, theme, window, cx))
+                                    .filter_map(|ix| this.row(ix, ring, theme, window, cx))
                                     .collect::<Vec<_>>()
                             }),
                         )
                         .track_scroll(&self.list)
-                        .size_full()
-                        .px(px(8.))
-                        .pt(px(4.)),
+                        .size_full(),
                     ),
             )
     }
@@ -1763,6 +1781,8 @@ impl Workspace {
     fn row(
         &self,
         ix: usize,
+        // The list's own ring, when it has one, is outside this row.
+        ring: f32,
         theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1776,15 +1796,18 @@ impl Workspace {
             .gap(px(8.))
             .w_full()
             .h(px(ROW_HEIGHT))
-            .px(px(10.))
+            .pl(px(LIST_MARGIN - RING - ring))
+            .pr(px(12.))
             .border_2()
             .border_color(gpui::transparent_black())
-            .rounded(px(6.))
-            .line_height(px(20.));
+            .font(Typography::get(cx).text)
+            .text_size(px(14.))
+            .line_height(px(22.));
         if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
             return Some(
                 row.bg(theme.paper)
-                    .child(renaming.editor.clone())
+                    .when(open, |el| el.child(stroke(theme.accent)))
+                    .child(div().flex_1().h(px(22.)).child(renaming.editor.clone()))
                     .into_any_element(),
             );
         }
@@ -1803,7 +1826,7 @@ impl Workspace {
                 el.border_color(theme.accent)
             })
             .cursor_pointer()
-            .when(open, |el| el.bg(theme.row))
+            .when(open, |el| el.bg(theme.row).child(stroke(theme.accent)))
             .when(!open, |el| {
                 el.text_color(theme.soft).hover(|el| el.bg(theme.hover))
             })
@@ -1816,6 +1839,7 @@ impl Workspace {
                 div()
                     .min_w_0()
                     .truncate()
+                    .font_family(".SystemUIFont")
                     .text_size(px(11.))
                     .text_color(theme.soft)
                     .child(entry.folder.clone()),
@@ -1986,36 +2010,93 @@ impl Workspace {
         ))
     }
 
-    fn empty(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let (text, id, label) = if self.folder.is_none() {
+    /// What the page says when no note is on it, set where a note would be.
+    fn empty(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let folder = self.folder.is_none();
+        let (title, text) = if folder {
             (
-                "Your notes stay in a folder you choose.",
-                "open",
-                "Open a folder",
+                "Somewhere to write",
+                "Your notes are plain text files. They stay in a folder you choose, where other programs can read them too.",
+            )
+        } else if self.notes.is_empty() {
+            (
+                "A clean page",
+                "There are no notes in this folder yet. The first one starts here.",
             )
         } else {
-            ("Pick a note, or start one.", "start", "New note")
+            ("Nothing open", "Pick a note from the list, or start one.")
         };
-        let folder = self.folder.is_none();
+        let (id, label, keys) = if folder {
+            ("open", "Open a folder", keys::shown("O"))
+        } else {
+            ("start", "New note", keys::shown("N"))
+        };
+        let typography = Typography::get(cx);
+        let mut view = window.viewport_size();
+        if !folder && self.list_shown() {
+            view.width -= px(SIDEBAR_WIDTH);
+        }
+        let page = Page::new(&typography, view, window);
         div()
             .flex()
             .flex_col()
+            .items_start()
             .size_full()
-            .items_center()
-            .justify_center()
-            .gap(px(12.))
-            .child(div().text_color(theme.soft).child(text))
+            .pt(page.top_margin)
+            .pl((view.width - page.width) / 2.)
             .child(
-                button(id, label, theme).on_click(cx.listener(move |this, _, window, cx| {
-                    if folder {
-                        this.open_folder(&OpenFolder, window, cx);
-                    } else {
-                        this.new_note(&NewNote, window, cx);
-                    }
-                })),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .w(page.width)
+                    .font(typography.text.clone())
+                    .text_size(typography.size)
+                    .line_height(typography.line_height)
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(typography.size * 1.5)
+                            .line_height(typography.line_height + typography.size * 0.5)
+                            .text_color(theme.heading)
+                            .child(title),
+                    )
+                    .child(div().text_color(theme.soft).child(text)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .mt(px(16.))
+                    // The button's own edge, so that its words line up.
+                    .ml(px(-10.))
+                    .child(
+                        button(id, label, theme)
+                            .text_size(px(15.))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if folder {
+                                    this.open_folder(&OpenFolder, window, cx);
+                                } else {
+                                    this.new_note(&NewNote, window, cx);
+                                }
+                            })),
+                    )
+                    .child(div().text_color(theme.faint).child(keys)),
             )
             .into_any_element()
     }
+}
+
+/// Marks the open note, at the list's own edge.
+fn stroke(color: gpui::Hsla) -> gpui::Div {
+    div()
+        .absolute()
+        .left(px(-RING))
+        .top(px(-RING))
+        .w(px(STROKE))
+        .h(px(ROW_HEIGHT))
+        .bg(color)
 }
 
 /// Room for the ring is always there, so nothing moves when it shows.

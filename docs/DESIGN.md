@@ -8,7 +8,7 @@ Values here have one of three standings:
 - **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
-The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1, and the colours in Phase 3.2. All of it stays open to what a day of real writing shows.
+The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1, the colours in 3.2, and how Markdown, the list and the empty screens look in 3.3. All of it stays open to what a day of real writing shows.
 
 ## Principles
 
@@ -29,7 +29,7 @@ Settled in Phase 3.1, 2026-12-28, by looking at the real app. All of it is **now
 | Writing | Georgia 18 (Mac, Windows), DejaVu Serif (Linux) | The same |
 | Line height | 1.65: 30 px | 1.6: 29 px |
 | Line length | 68 average characters, 537 px at 18. Full rows hold about 66 in English and 63 in Vietnamese | 66, which held 63 and 62 |
-| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the size of text. All bold. The space between rows is the same 12 px as in text | The same sizes, with space that grew with the letters |
+| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the size of text. All bold. The space between rows is the same 12 px as in text. Space above since 3.3, see [Markdown](#markdown-on-the-page) | The same sizes, with space that grew with the letters |
 | Code in a sentence | Menlo, sized so that its x is as tall as Georgia's: 0.88, or 15.8 px beside 18. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
 | Code in a block | 0.88 of the text, letters and rows, on the list's colour with 4 px above and below | The same, with no space above and below |
 | Controls | System font 13 | The same |
@@ -67,7 +67,25 @@ The choice is the balanced one with a little more air and a little more line. Co
 
 The column is centred in the space it has. Blank lines in the file are the space between paragraphs: we show what is there and don't add space that isn't.
 
-Markdown marks stay visible and quiet, in the faint colour. Making them step back is Phase 5 work and starts with a prototype.
+## Markdown on the page
+
+Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**. Every character of the file is on screen, in its order. Only how it is drawn changed. Making marks step back is Phase 5 work and starts with a prototype.
+
+![Before and after](images/markdown/before-after.png)
+
+| | Now | Before |
+| --- | --- | --- |
+| Heading marks | Hang in the margin, so headings start where the text does. Where the margin is too narrow for `###`, they stay in the line | In the line, pushing the heading right |
+| Space above a heading | H1 0.5, H2 0.4, the rest 0.2 of a row, besides the blank lines in the file. None at the top of a note | None |
+| Marks | The faint colour, never bold and never struck through | Took on the style of the words |
+| Links | The words are underlined in a lighter accent. The address is quiet | The accent alone |
+| Nested items | Start to the right of the words of the item above | Started to the left of them, so depth was hard to see |
+| Finished tasks | Soft ink | Like the rest |
+| Quotes | Soft ink, with a 2 px line in the margin | Soft ink |
+| Blocks of code | One rounded ground for the whole block, corner 6 | Square |
+
+- The extra space above a heading belongs to it: a click there lands in the heading, and a selection covers it.
+- A heading that wraps goes back to the text's edge.
 
 ## Colour
 
@@ -121,7 +139,17 @@ Calculated with the WCAG 2 formula, from the theme files. "Lowest" is the worst 
 | Original, light | 15.2 | 12.0 | 15.2 | 7.2 | 5.9 | 9.0 | 4.6 | 6.4 | 6.2 |
 | Original, dark | 12.5 | 8.3 | 12.5 | 8.3 | 6.8 | 8.5 | 4.5 | 9.0 | 8.8 |
 
-**Below 3:1, on purpose.** The open row beside the list (1.1 to 1.3) and selected text beside the paper (1.2 to 1.6) are quiet tints. The open row's name also changes from soft ink to ink, and screen readers are told. Someone who can't see a faint tint may still find a selection hard to spot. Following the system's increased contrast setting would answer that, and isn't built.
+**Below 3:1, on purpose.** The open row beside the list (1.1 to 1.3) and selected text beside the paper (1.2 to 1.6) are quiet tints. The open row's name also changes from soft ink to ink, and screen readers are told. Someone who can't see a faint tint may still find a selection hard to spot. The system's increased contrast setting answers that.
+
+### Increased contrast
+
+When the system asks for more contrast, every theme gets a clearer version, worked out by the app. It is looked up at launch and each time the window comes to the front. macOS only.
+
+- All text reaches 7:1 on every surface it appears on, or as near as black or white on that surface can get.
+- Tints keep their colour and gain an edge of at least 3:1: under selected text, around blocks of code, and beside quotes.
+- The theme's file isn't touched, and no message appears.
+
+![As usual, and with increased contrast](images/markdown/contrast.png)
 
 ### Rules
 
@@ -145,10 +173,20 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 | | Now | Proposed |
 | --- | --- | --- |
 | Width | 240 | 240, narrower only if a trial shows it helps |
-| Row | 30 high, corner 6, one line, cut with "…" | The same |
+| Names | The writing typeface at 14, on the same left edge as the folder's name at 17 | The same |
+| Row | 32 high, one line, cut with "…" | The same |
+| Open note | A band across the whole list with a 3 px stroke of the accent at its left edge, and ink in place of soft ink | The same |
 | Order | Newest change first. Moves as soon as a note saves | Newest first, but the note you are writing holds its place until you leave it |
 | Making a note | The word "New" in the accent colour | The same until Phase 6 |
 | Keyboard | ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page | The same |
+
+Names, the open note and the folder were redrawn in Phase 3.3. The list was a system sidebar with a rounded pill, which is what made the app look like Apple's Notes.
+
+## Empty screens
+
+Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so where a note would start, in the same type and on the same edges: a heading, a sentence, one action and its shortcut. There are three: no folder chosen, a folder with no notes, and no note open.
+
+![Empty screens](images/markdown/empty.png)
 
 ## Caret and selection
 
@@ -172,7 +210,7 @@ None in the window today, and words are clearer for so few actions. If icons com
 - Everything works from the keyboard, with visible focus.
 - Every control has a name and a role. The list is a list, and says which note is selected.
 - Text scales with ⌘+ and ⌘-. Layout holds at twice the default size.
-- Meet the contrast rules above, and try the system's increased contrast setting.
+- Meet the contrast rules above, and follow the system's increased contrast setting.
 
 ## Native habits
 

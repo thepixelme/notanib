@@ -18,6 +18,15 @@ macro_rules! main_key {
     };
 }
 
+/// A shortcut with the main key, as the platform writes it.
+pub fn shown(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("\u{2318}{key}")
+    } else {
+        format!("Ctrl+{key}")
+    }
+}
+
 pub fn bind(cx: &mut App) {
     const E: Option<&str> = Some("Editor");
     const W: Option<&str> = Some("Workspace");

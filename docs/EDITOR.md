@@ -47,8 +47,10 @@ The note is a text area with its visible lines, caret and selection, and a scree
 
 Checked on 2026-12-28 by asking macOS what it tells a screen reader, in the running app. **VoiceOver itself has not been tried.** Two things GPUI 0.3 gets wrong, both worked around in `main.rs`:
 
-- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`, the one place the app uses unsafe code.
+- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`. That and asking macOS for its contrast setting (`contrast.rs`) are the only places the app uses unsafe code.
 - A window focused as it opens is never reported as focused. We open it first and focus it after.
+
+Every character also has its place on screen, in physical pixels, so a reader or a magnifier can point at it. Checked by clicking through accessibility in the running app: the caret landed on the letter.
 
 What is left: only what is on screen can be read. A long note is read a screenful at a time, and rows of the list that are scrolled away don't exist for a screen reader.
 

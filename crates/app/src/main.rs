@@ -3,6 +3,7 @@
 #[cfg(feature = "profiler")]
 mod bench;
 mod config;
+mod contrast;
 mod editor;
 mod keys;
 mod theme;
@@ -33,7 +34,8 @@ fn main() {
             let paths = Paths::find();
             let settings = Settings::load(&paths);
             let state = State::load(&paths);
-            let themes = Themes::load(&paths.themes, state.theme.as_deref());
+            let mut themes = Themes::load(&paths.themes, state.theme.as_deref());
+            themes.clearer = contrast::is_increased();
             cx.set_global(themes.at(cx.window_appearance()));
             let fallback = Settings::default();
             cx.set_global(Typography::new(

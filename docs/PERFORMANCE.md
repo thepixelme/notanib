@@ -71,6 +71,24 @@ No difference beyond what two runs of the same program show.
 - **Changing theme** takes about 3 to handle, 6 at worst. The new colours then reach the screen in 5 typically and 21 at worst, over 100 changes in a 10 KB note, and no slower in a 1 MB one.
 - **The system changing between light and dark** takes about 2.5 to handle, and 4 more to the screen, 12 at worst. Both were timed with a temporary build that is not in the repository.
 
+## After Phase 3.3
+
+2026-12-28, against a build of 3.2, one after the other on the same Mac. Milliseconds.
+
+| | Before | After |
+| --- | --- | --- |
+| Start, first run of a copy | 312, 319, 275 | 287, 283, 271 |
+| Start, warm, median at 10 KB / 1 MB / 10 MB | 180 / 166 / 186 | 177 / 175 / 177 |
+| Memory at rest, resident | 56 MB, 97 MB | 55 MB, 97 MB |
+| CPU at rest | 0.00% | 0.00% |
+| Key to frame, 10 KB, p50 / p99 / max | 5.6 / 9.6 / 10.9 | 5.5 / 9.6 / 9.8 |
+| Key to frame, 1 MB | 5.2 / 9.0 / 9.1 | 5.3 / 9.2 / 9.3 |
+| Key to frame, 10 MB | 1.8 / 6.2 / 6.4 | 2.0 / 7.8 / 8.6 |
+| Draw a frame while turning pages of prose, p50 | 0.67, 0.66 | 0.73, 0.69 |
+| The same, every line full of inline code | 3.32, 3.34 | 3.34, 3.34 |
+
+Turning pages of prose may cost a few hundredths of a millisecond more. Nothing else differs beyond what two runs of the same program show.
+
 ## Files
 
 2026-12-28, `notanib-core` called directly from a small release program outside the repository, same Mac, internal disk, files already in memory. Median and worst, in milliseconds.

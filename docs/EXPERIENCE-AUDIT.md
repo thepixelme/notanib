@@ -209,6 +209,7 @@ Each finding says how we know:
 ### 22. The first run is clear, and may be too brief. Low, phase 6
 
 - **Now (seen):** "Your notes stay in a folder you choose." and "Open a folder". It is calm and true. Someone new may still wonder whether any folder will do (guess).
+- **Since 3.3:** "Somewhere to write", then "Your notes are plain text files. They stay in a folder you choose, where other programs can read them too."
 - **Do:** nothing until people have been watched. No tour.
 - **Check:** watch three people who have never used it.
 

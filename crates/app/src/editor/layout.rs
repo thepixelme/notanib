@@ -29,6 +29,9 @@ pub struct Setting {
     pub scale: f32,
     /// It is part of a block of code.
     pub block: bool,
+    pub quote: bool,
+    /// Space above it, next to the height of an ordinary row.
+    pub lead: f32,
 }
 
 pub struct Line {
@@ -38,8 +41,13 @@ pub struct Line {
     pub text: SharedString,
     pub setting: Setting,
     pub row_height: Pixels,
-    /// A list marker or the space that indents the line, before the words.
+    /// Space above the first row.
+    pub lead: Pixels,
+    /// A heading's marks, a list marker or the space that indents the line,
+    /// before the words.
     pub marker: Option<Part>,
+    /// Where the marker starts. Left of the column for one that hangs there.
+    pub marker_x: Pixels,
     /// Where the words start, in every row.
     pub indent: Pixels,
     pub words: Part,
@@ -50,17 +58,25 @@ pub struct Line {
 type Stop = (usize, Pixels);
 
 impl Line {
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         number: usize,
         start: usize,
         text: SharedString,
         setting: Setting,
         row_height: Pixels,
+        lead: Pixels,
         marker: Option<Part>,
+        hang: bool,
         words: Part,
     ) -> Self {
         let skip = marker.as_ref().map_or(0, |marker| marker.text.len());
-        let indent = marker.as_ref().map_or(px(0.), |marker| marker.layout.width);
+        let width = marker.as_ref().map_or(px(0.), |marker| marker.layout.width);
+        let (marker_x, indent) = if hang {
+            (-width, px(0.))
+        } else {
+            (px(0.), width)
+        };
         let mut rows = SmallVec::new();
         let mut from = (0, px(0.));
         for (ix, x) in &words.breaks {
@@ -80,7 +96,9 @@ impl Line {
             text,
             setting,
             row_height,
+            lead,
             marker,
+            marker_x,
             indent,
             words,
             rows,
@@ -92,7 +110,12 @@ impl Line {
     }
 
     pub fn height(&self) -> Pixels {
-        self.row_height * self.rows.len() as f32
+        self.top_of(self.rows.len())
+    }
+
+    /// How far down the line a row starts.
+    pub fn top_of(&self, row: usize) -> Pixels {
+        self.lead + self.row_height * row as f32
     }
 
     /// The row holding `offset`. At a wrap, `upstream` picks the end of the
@@ -113,7 +136,7 @@ impl Line {
         if row == 0
             && let Some(marker) = &self.marker
         {
-            out.extend(stops(marker, 0..skip, px(0.)));
+            out.extend(stops(marker, 0..skip, -self.marker_x));
             // The words begin where the marker ends.
             out.pop();
         }
@@ -124,6 +147,11 @@ impl Line {
                 .map(|(ix, x)| (skip + ix, self.indent + x)),
         );
         out
+    }
+
+    /// Where each character of a row starts, and where the last one ends.
+    pub fn places(&self, row: usize) -> Vec<Pixels> {
+        self.stops(row).iter().map(|(_, x)| *x).collect()
     }
 
     pub fn x_of(&self, offset: usize, row: usize) -> Pixels {

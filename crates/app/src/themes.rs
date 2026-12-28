@@ -82,6 +82,8 @@ pub struct Themes {
     chosen: String,
     /// The last colours that worked.
     now: Pair,
+    /// The system is set to increase contrast.
+    pub clearer: bool,
 }
 
 impl Themes {
@@ -94,6 +96,7 @@ impl Themes {
             entries,
             chosen: chosen.unwrap_or(DEFAULT).to_owned(),
             now: now.expect("the themes that come with notanib are valid"),
+            clearer: false,
         };
         this.settle();
         this
@@ -159,10 +162,11 @@ impl Themes {
     }
 
     pub fn at(&self, appearance: WindowAppearance) -> Theme {
-        match appearance {
+        let theme = match appearance {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => self.now.dark,
             WindowAppearance::Light | WindowAppearance::VibrantLight => self.now.light,
-        }
+        };
+        if self.clearer { theme.clearer() } else { theme }
     }
 
     /// The folder, made if it isn't there yet.

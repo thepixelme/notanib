@@ -71,9 +71,23 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] Changing theme, and light to dark, in the running app
 - [x] Speed measured before and after ([PERFORMANCE](PERFORMANCE.md#after-themes))
 
-**Not seen or tried:** a 1x display, true full screen, VoiceOver, the system's increased contrast setting (the app doesn't follow it), and colours on another screen. The menu's items were listed in the running app, but their clicks were sent from inside the app, not by a mouse. The file picker, and opening a theme in an editor, were not driven by hand; what they do once a file is picked is tested.
+**Not seen or tried:** a 1x display, true full screen, VoiceOver, the system's increased contrast setting (the app doesn't follow it), and colours on another screen. Increased contrast and most of the menu were done in 3.3.
 
-**Next, once the owner approves it:** Phase 3.3.
+## Done: Phase 3.3, Markdown, the list and empty screens
+
+2026-12-28. What was chosen and why is in [DESIGN](DESIGN.md#markdown-on-the-page).
+
+- [x] Headings, lists, tasks, quotes, links and code set apart by space, weight and place, with every character of the file still shown
+- [x] The system's increased contrast setting followed, in our themes and any other, held by tests over 20,000 random themes
+- [x] The list and the empty screens set in the writing typeface, on the page's own edges
+- [x] Looked at in the app: before and after in light and dark; the four themes with and without increased contrast; 420, 560 and 1500 wide; Vietnamese; selected text; a failed save, a conflict, a missing file and recovered writing; a renamed note, a long name, a subfolder and keyboard focus
+- [x] The Theme menu, Edit Theme and the file picker used in the running app
+- [x] Positions reported to screen readers corrected. On a Retina display they were half of what they should be, so a click made through them landed on the wrong line
+- [x] Speed measured before and after ([PERFORMANCE](PERFORMANCE.md#after-phase-33))
+
+**Not seen or tried:** the system's real increased contrast switch, since turning it on changes the whole Mac. The look was seen by telling a temporary build that it was on. The menu was pressed through macOS's accessibility, in a temporary build that takes menu commands in the background. There the picker opened and was cancelled, but no file could be chosen in it; what follows a choice is tested. VoiceOver, a 1x display and true full screen are still untried.
+
+**Next, once the owner approves it.** Nothing after 3.3 is approved.
 
 ## Final product testing
 

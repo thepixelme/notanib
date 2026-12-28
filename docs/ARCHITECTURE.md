@@ -31,6 +31,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `config` | Settings (read only) and state (ours) |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
+| `contrast` | Whether macOS has been asked for more contrast |
 | `keys` | Shortcuts and menus |
 
 All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Three things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; and the app's own small files.

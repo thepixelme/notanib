@@ -10,6 +10,7 @@ mod tests;
 
 use crate::config::Typography;
 use crate::theme::Theme;
+pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, MouseDownEvent,
@@ -672,9 +673,8 @@ impl Editor {
             let number = self.buffer.line_of(self.selection.head);
             let line = shaper.line(self, number, window);
             let row = line.row_of(self.selection.head, self.upstream);
-            let row_height = line.row_height;
-            let top = row_height * row as f32;
-            let bottom = top + row_height;
+            let top = line.top_of(row);
+            let bottom = top + line.row_height;
             let room = shaper.line_height.min(view / 4.);
             // Typing keeps out of the bottom quarter, so there is paper below
             // the words. If the caret is already there, it stays where it is
@@ -830,6 +830,7 @@ impl Render for Editor {
         let note = self.mode == Mode::Note;
         let frame = self.frame.clone();
         let (selection, upstream) = (self.selection, self.upstream);
+        let scale = window.scale_factor();
         let el = div()
             .id("editor")
             .key_context(if note { "Editor" } else { "Editor Field" })
@@ -842,7 +843,7 @@ impl Render for Editor {
             .aria_label(self.label.clone())
             .a11y_synthetic_children(move |builder| {
                 if let Some(frame) = &*frame.borrow() {
-                    element::describe(frame, selection, upstream, builder);
+                    element::describe(frame, scale, selection, upstream, builder);
                 }
             })
             .on_a11y_action(
