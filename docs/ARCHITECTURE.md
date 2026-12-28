@@ -15,7 +15,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | --- | --- |
 | `buffer` | The text as a rope, edits, undo, line endings, UTF-16 conversion |
 | `motion` | Where the next character, word or line is |
-| `markdown` | Styled spans over the source |
+| `markdown` | Styled spans over the source, and which marks belong together |
+| `formatted` | What the formatted view shows of a line, and the way between places in the file and on the page |
+| `format` | Changing styles, lists, links and code, as edits to the Markdown |
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
@@ -31,6 +33,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `main` | Start, window, quit |
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
+| `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `config` | Settings (read only) and state (ours) |

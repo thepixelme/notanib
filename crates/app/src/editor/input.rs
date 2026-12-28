@@ -85,7 +85,7 @@ impl EntityInputHandler for Editor {
             super::Mode::Note => self.buffer.with_note_endings(text),
             super::Mode::Field => text.replace(['\r', '\n'], " "),
         };
-        self.replace(range, &text, Merge::Typing, None, cx);
+        self.write(range, &text, Merge::Typing, cx);
         window.notify_text_input_changed(&self.focus);
     }
 
@@ -101,14 +101,16 @@ impl EntityInputHandler for Editor {
             .map(|range| self.bytes(&range))
             .or(self.marked.clone())
             .unwrap_or(self.selection.range());
-        let start = range.start;
+        let landed = self.write(range, text, Merge::Composing, cx);
         // The selection counts from the start of the marked text.
-        let after = selected.map(|selected| Selection {
-            anchor: start + utf8_offset(text, selected.start),
-            head: start + utf8_offset(text, selected.end),
-        });
-        self.replace(range, text, Merge::Composing, after, cx);
-        self.marked = (!text.is_empty()).then(|| start..start + text.len());
+        if let Some(selected) = selected {
+            self.selection = Selection {
+                anchor: landed.start + utf8_offset(text, selected.start),
+                head: landed.start + utf8_offset(text, selected.end),
+            };
+            self.buffer.selected(self.selection);
+        }
+        self.marked = (!text.is_empty()).then_some(landed);
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }

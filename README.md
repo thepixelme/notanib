@@ -8,6 +8,10 @@ The name joins *nota*, Italian for note, and *nib*, the point of a pen. The aim 
 
 ![notanib in the light](docs/images/light.png)
 
+The same note as Markdown, one key away:
+
+![The same note as Markdown](docs/images/markdown.png)
+
 notanib opens a folder of Markdown files and lets you write in them. The files are the notes: there is no database, account or format of its own, and any other program can read and change them.
 
 ## Status
@@ -21,7 +25,10 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Opens each note where you left it.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
-- Edits Markdown source, with headings, emphasis, code, links and quotes styled as you type.
+- Shows formatted text while the file stays plain Markdown. No marks, no preview pane: a heading looks like a heading, and you type in it.
+- Shows every mark instead when you press `⌘/`. Same note, same place, same undo.
+- Formats from a small bar, a menu or the keyboard, and turns Markdown you type into what it means.
+- Changes nothing in a file that you didn't change.
 - Moves by character as you see it, so accents, Vietnamese and emoji behave.
 - Saves by itself a second after you pause, and when you leave the note or the window.
 - Never overwrites a change made elsewhere. It asks which version to keep, or keeps both.
@@ -39,6 +46,14 @@ It has no telemetry and never uses the network.
 
 | | |
 | --- | --- |
+| `⌘/` | Show the Markdown, or the formatted text |
+| `⌘B`, `⌘I`, `⇧⌘X`, `⌥⌘C` | Bold, italic, strikethrough, code |
+| `⌘K` | Make, change or remove a link. `⌘`-click opens one |
+| `⌥⌘1`, `⌥⌘2`, `⌥⌘3`, `⌥⌘0` | Title, heading, subheading, plain text |
+| `⌥⌘L`, `⌥⌘N`, `⌥⌘T` | List, numbered list, tasks |
+| `⌘'`, `⌥⇧⌘C` | Quote, block of code |
+| `⌘↩` | Tick a task |
+| `Tab`, `⇧Tab` | Move a list item in, out |
 | `⌘N` | New note |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |

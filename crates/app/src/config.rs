@@ -148,6 +148,9 @@ pub struct State {
     pub folder: Option<PathBuf>,
     pub note: Option<PathBuf>,
     pub sidebar_hidden: bool,
+    /// Notes are shown with every Markdown mark.
+    pub source: bool,
+    pub format_bar_hidden: bool,
     pub zoom: i32,
     /// The theme's id. None is ours to choose.
     pub theme: Option<String>,

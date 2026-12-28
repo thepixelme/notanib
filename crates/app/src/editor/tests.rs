@@ -1,9 +1,9 @@
 use super::*;
 use crate::config::Settings;
 use gpui::{
-    Bounds, DevicePixels, Entity, EntityInputHandler, Font, FontId, FontMetrics, FontRun, GlyphId,
-    LineLayout, Modifiers, PlatformTextSystem, RenderGlyphParams, ShapedGlyph, ShapedRun, Size,
-    TestAppContext, TestDispatcher, TextRenderingMode, VisualTestContext, point,
+    Bounds, ClipboardItem, DevicePixels, Entity, EntityInputHandler, Font, FontId, FontMetrics,
+    FontRun, GlyphId, LineLayout, Modifiers, PlatformTextSystem, RenderGlyphParams, ShapedGlyph,
+    ShapedRun, Size, TestAppContext, TestDispatcher, TextRenderingMode, VisualTestContext, point,
 };
 use std::borrow::Cow;
 use std::sync::Arc;

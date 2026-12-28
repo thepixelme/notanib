@@ -67,9 +67,32 @@ The choice is the balanced one with a little more air and a little more line. Co
 
 The column is centred in the space it has. Blank lines in the file are the space between paragraphs: we show what is there and don't add space that isn't.
 
+## Formatted text
+
+Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user sees. ⌘/ shows the Markdown instead.
+
+![Formatted](images/light.png)
+
+- Same type, same column and same row heights as the Markdown view, so the page barely moves when you switch.
+- Marks are gone, not faint, and don't come back near the caret. Nothing on the page shifts while the caret passes.
+- List items stand 1.75 times the text's size in, for each level: a dot, then a ring, then a dash. Numbers are right-aligned, so 9 and 10 line up.
+- A task has a box to click. Done, it is filled with the accent and its words go soft.
+- A quote has a line in the margin, one for each level.
+- A block of code keeps its ground. The language is a small faint word at the top.
+- `---` is a thin line across the column.
+- What can't be drawn yet, such as a table or an image, is shown as written.
+
+### The formatting bar
+
+One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. In a narrow window it keeps the few used most. View > Formatting Bar hides it for good, and the Format menu still has everything.
+
+The address of a link is changed in a strip above the text, in the same place as finding.
+
 ## Markdown on the page
 
-Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**. Every character of the file is on screen, in its order. Only how it is drawn changed. Making marks step back is Phase 5 work and starts with a prototype.
+Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**, and since Phase 5 it is the view behind ⌘/. Every character of the file is on screen, in its order.
+
+![Markdown](images/markdown.png)
 
 ![Before and after](images/markdown/before-after.png)
 
@@ -164,7 +187,7 @@ When the system asks for more contrast, every theme gets a clearer version, work
 
 ## Layout
 
-Spacing comes in steps of 4: 4, 8, 12, 16, 24, 32, 48, 72. The window has two parts, the list and the page. There is no toolbar and no status bar. The menu bar holds every general command.
+Spacing comes in steps of 4: 4, 8, 12, 16, 24, 32, 48, 72. The window has two parts, the list and the page. There is no toolbar over the text and no status bar. The [formatting bar](#the-formatting-bar) sits under the page and can be hidden. The menu bar holds every general command.
 
 Order of attention: the text, the caret, the note's place in the list, then everything else.
 
@@ -189,7 +212,7 @@ Settled in Phase 4. All of it is **now**.
 
 - One panel, near the top and in the middle, for notes, folders and tags. It is there only while it is used. A click outside or Esc closes it and changes nothing.
 - Before a word is typed it lists the notes used last, the one before this first, so ⌘P and Return go back and forth.
-- Each note found shows its name, its folder, its age in plain words ("3 years ago") and the line it was found in, with the words in bold.
+- Each note found shows its name, its folder, its age in plain words ("3 years ago") and the line it was found in, without its marks, with the words in bold.
 - Old results stay until the new ones are there, so nothing flickers. Return pressed too early waits for them.
 - Opening a note goes to the words and selects them.
 - Find in a note is a strip above the text, in the same place as a notice.

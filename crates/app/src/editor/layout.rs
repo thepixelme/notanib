@@ -6,9 +6,13 @@
 //!
 //! A list item is shaped in two parts, its marker and its words, so that the
 //! rows it wraps to line up under the first word.
+//!
+//! In the formatted view some of a line's text isn't drawn. Everything a line
+//! answers is still a place in the note; only this file knows both.
 
 use super::part::Part;
 use gpui::{Pixels, SharedString, px};
+use notanib_core::formatted::Hidden;
 use smallvec::SmallVec;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -29,9 +33,29 @@ pub struct Setting {
     pub scale: f32,
     /// It is part of a block of code.
     pub block: bool,
-    pub quote: bool,
+    /// How many quotes it is in.
+    pub quote: usize,
     /// Space above it, next to the height of an ordinary row.
     pub lead: f32,
+}
+
+/// What is drawn for a line's marks in the formatted view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sign {
+    /// A list's bullet, and how deep the list is.
+    Bullet(usize),
+    /// A task, and whether it is done.
+    Task(bool),
+    /// A line across the page.
+    Rule,
+}
+
+/// How the formatted view shows a line.
+pub struct Formatted {
+    pub hidden: Hidden,
+    pub sign: Option<Sign>,
+    /// What a screen reader says before the words.
+    pub spoken: Option<SharedString>,
 }
 
 pub struct Line {
@@ -55,6 +79,7 @@ pub struct Line {
     /// the edge of the column, and the caret stays there with the words.
     pub edge: Pixels,
     pub rows: SmallVec<[Row; 4]>,
+    pub formatted: Option<Formatted>,
 }
 
 /// A caret stop: a byte within the line and its distance from the row's start.
@@ -107,7 +132,90 @@ impl Line {
             words,
             edge,
             rows,
+            formatted: None,
         }
+    }
+
+    /// A line in the formatted view. Its marker isn't part of the text.
+    #[expect(clippy::too_many_arguments)]
+    pub fn formatted(
+        number: usize,
+        start: usize,
+        text: SharedString,
+        setting: Setting,
+        row_height: Pixels,
+        lead: Pixels,
+        marker: Option<(Part, Pixels)>,
+        indent: Pixels,
+        words: Part,
+        edge: Pixels,
+        formatted: Formatted,
+    ) -> Self {
+        let mut rows = SmallVec::new();
+        let mut from = (0, px(0.));
+        for (ix, x) in &words.breaks {
+            let at = formatted.hidden.in_file(*ix);
+            rows.push(Row {
+                range: from.0..at,
+                x: from.1,
+            });
+            from = (at, *x);
+        }
+        rows.push(Row {
+            range: from.0..text.len(),
+            x: from.1,
+        });
+        let (marker, marker_x) = marker.map_or((None, px(0.)), |(part, x)| (Some(part), x));
+        Self {
+            number,
+            start,
+            text,
+            setting,
+            row_height,
+            lead,
+            marker,
+            marker_x,
+            indent,
+            words,
+            edge,
+            rows,
+            formatted: Some(formatted),
+        }
+    }
+
+    /// The text of a row, as it is drawn.
+    pub fn shown(&self, row: usize) -> &str {
+        let range = self.rows[row].range.clone();
+        match &self.formatted {
+            Some(formatted) => {
+                let hidden = &formatted.hidden;
+                &self.words.text[hidden.on_page(range.start)..hidden.on_page(range.end)]
+            }
+            None => &self.text[range],
+        }
+    }
+
+    /// How far into the text of its row a place is.
+    pub fn shown_before(&self, offset: usize, row: usize) -> usize {
+        let ix = offset.saturating_sub(self.start);
+        let first = self.rows[row].range.start;
+        match &self.formatted {
+            Some(formatted) => {
+                let hidden = &formatted.hidden;
+                hidden.on_page(ix).saturating_sub(hidden.on_page(first))
+            }
+            None => ix.saturating_sub(first),
+        }
+    }
+
+    /// The place some way into the text of a row.
+    pub fn offset_after(&self, into: usize, row: usize) -> usize {
+        let first = self.rows[row].range.start;
+        self.start
+            + match &self.formatted {
+                Some(Formatted { hidden, .. }) => hidden.in_file(hidden.on_page(first) + into),
+                None => first + into,
+            }
     }
 
     pub fn end(&self) -> usize {
@@ -136,6 +244,13 @@ impl Line {
     /// The caret stops of a row, one for each grapheme and one for its end.
     fn stops(&self, row: usize) -> SmallVec<[Stop; 64]> {
         let Row { range, x } = &self.rows[row];
+        if let Some(Formatted { hidden, .. }) = &self.formatted {
+            let words = hidden.on_page(range.start)..hidden.on_page(range.end);
+            return stops(&self.words, words, *x)
+                .into_iter()
+                .map(|(ix, x)| (hidden.in_file(ix), (self.indent + x).min(self.edge)))
+                .collect();
+        }
         let skip = self.marker.as_ref().map_or(0, |marker| marker.text.len());
         let mut out = SmallVec::new();
         if row == 0
@@ -161,10 +276,13 @@ impl Line {
 
     pub fn x_of(&self, offset: usize, row: usize) -> Pixels {
         let ix = offset.saturating_sub(self.start);
-        self.stops(row)
+        let stops = self.stops(row);
+        stops
             .iter()
             .take_while(|(stop, _)| *stop <= ix)
             .last()
+            // Among the marks before the words.
+            .or(stops.first())
             .map_or(px(0.), |(_, x)| *x)
     }
 
@@ -189,7 +307,10 @@ impl Line {
             .take_while(|(_, stop)| *stop <= x)
             .last()
             .map_or(self.rows[row].range.start, |(ix, _)| *ix);
-        self.start + ix
+        match &self.formatted {
+            Some(Formatted { hidden, .. }) => self.start + hidden.letter(hidden.on_page(ix)),
+            None => self.start + ix,
+        }
     }
 
     /// The part of `range` that falls in a row, as distances from its start.

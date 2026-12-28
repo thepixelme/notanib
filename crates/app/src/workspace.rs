@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
+mod format_bar;
 mod organise;
 
 actions!(
@@ -62,6 +63,11 @@ actions!(
         MoveNote,
         TrashNote,
         PutBack,
+        ToggleSource,
+        ToggleFormatBar,
+        EditLink,
+        ConfirmLink,
+        CloseLink,
         FirstNote,
         LastNote,
         NextNotes,
@@ -230,6 +236,7 @@ pub struct Workspace {
     library_read: bool,
     finder: Option<organise::OpenFinder>,
     find_bar: Option<organise::FindBar>,
+    link_bar: Option<format_bar::LinkBar>,
     /// What was last looked for, in any note.
     words: String,
     trashed: Option<organise::Trashed>,
@@ -315,6 +322,7 @@ impl Workspace {
             library_read: false,
             finder: None,
             find_bar: None,
+            link_bar: None,
             words: String::new(),
             trashed: None,
             offer: None,
@@ -687,6 +695,7 @@ impl Workspace {
         let editor = cx.new(|cx| {
             let mut editor = Editor::note(file.text().clone(), window, cx);
             editor.set_placeholder("Start writing");
+            editor.set_formatted(!self.state.source, cx);
             if let Some(place) = self.state.place(path) {
                 editor.restore_place(as_kept(place));
             }
@@ -703,7 +712,7 @@ impl Workspace {
         }
         let edits = cx.subscribe(&editor, |this, _, event, cx| match event {
             EditorEvent::Edited => this.schedule_save(cx),
-            EditorEvent::Found => cx.notify(),
+            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
         });
         if let Some(place) = &found {
             editor.update(cx, |editor, _| editor.go_to_place(place));
@@ -715,6 +724,7 @@ impl Workspace {
         if to_page {
             window.focus(&editor.focus_handle(cx), cx);
         }
+        self.link_bar = None;
         self.note = Some(OpenNote {
             path: path.to_owned(),
             file: Arc::new(Mutex::new(file)),
@@ -1569,7 +1579,7 @@ impl Workspace {
     /// one, if anything.
     fn retheme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.recolor(window, cx);
-        cx.set_menus(keys::menus(&self.themes));
+        cx.set_menus(keys::menus(&self.themes, &self.state));
         self.over(About::Theme);
         let remark = self.themes.chosen().and_then(|entry| entry.remark());
         if let Some(remark) = self.themes.problem().or(remark) {
@@ -1847,6 +1857,13 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CloseFind, window, cx| {
                 this.close_find_bar(window, cx);
             }))
+            .on_action(cx.listener(Self::toggle_source))
+            .on_action(cx.listener(Self::toggle_format_bar))
+            .on_action(cx.listener(Self::edit_link))
+            .on_action(cx.listener(Self::confirm_link))
+            .on_action(cx.listener(|this, _: &CloseLink, window, cx| {
+                this.close_link_bar(window, cx);
+            }))
             .on_action(cx.listener(Self::show_place))
             .on_action(cx.listener(Self::move_note))
             .on_action(cx.listener(Self::trash_note))
@@ -1890,11 +1907,13 @@ impl Render for Workspace {
                     .h_full()
                     .children(notice.map(|(_, notice)| notice))
                     .children(self.find_bar(theme, cx))
+                    .children(self.link_bar(theme, cx))
                     .child(div().flex_1().min_h_0().child(match &self.note {
                         Some(note) => note.editor.clone().into_any_element(),
                         None if self.opening.is_some() => div().into_any_element(),
                         None => self.empty(theme, window, cx),
-                    })),
+                    }))
+                    .children(self.format_bar(theme, window, cx)),
             )
             .children(self.finder.as_ref().map(|open| open.finder.clone()))
     }

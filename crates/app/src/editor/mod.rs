@@ -5,6 +5,9 @@ mod element;
 #[cfg(test)]
 mod feel_tests;
 mod find;
+mod format;
+#[cfg(test)]
+mod formatted_tests;
 mod input;
 mod layout;
 mod part;
@@ -15,13 +18,14 @@ use crate::config::Typography;
 use crate::theme::Theme;
 pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
+pub use format::Styles;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
+    App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
     MouseDownEvent, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent, SharedString,
     Subscription, Task, TouchPhase, Window, accesskit, actions, div, point, prelude::*, px, size,
 };
 use layout::Line;
-use notanib_core::markdown::{self, Highlights};
+use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
 use std::cell::RefCell;
 use std::ops::Range;
@@ -86,6 +90,21 @@ actions!(
         Cut,
         Copy,
         Paste,
+        Bold,
+        Italic,
+        Strikethrough,
+        InlineCode,
+        PlainText,
+        Heading1,
+        Heading2,
+        Heading3,
+        BulletedList,
+        NumberedList,
+        TaskList,
+        Quote,
+        CodeBlock,
+        Outdent,
+        TickTask,
     ]
 );
 
@@ -108,6 +127,8 @@ pub enum EditorEvent {
     Edited,
     /// Where the words being looked for are, or which of them is selected.
     Found,
+    /// The caret came among words of another style.
+    Styled,
 }
 
 /// The top of the view: a line, and how far down that line the view starts.
@@ -217,6 +238,12 @@ pub struct Editor {
     highlights: Highlights,
     parsing: Option<Task<()>>,
     mode: Mode,
+    /// Marks are left out of what is drawn.
+    formatted: bool,
+    /// What the next letter will be, if that isn't up to where it lands.
+    style: Option<Vec<Kind>>,
+    /// What the formatting bar was last told.
+    styled: Option<Styles>,
     placeholder: SharedString,
     label: SharedString,
     scroll: Scroll,
@@ -238,8 +265,9 @@ pub struct Editor {
     /// As far down as the view goes, in the last frame.
     end: Scroll,
     hold: Option<Hold>,
-    /// What the last frame was laid out with: the column and the type.
-    setting: Option<(Pixels, Typography)>,
+    /// What the last frame was laid out with: the column, the type, and
+    /// whether marks were left out.
+    setting: Option<(Pixels, Typography, bool)>,
     /// The note's version after a kill. Another right after adds to it.
     killed: Option<u64>,
     finding: Option<find::Find>,
@@ -302,6 +330,9 @@ impl Editor {
             highlights: Highlights::default(),
             parsing: None,
             mode,
+            formatted: false,
+            style: None,
+            styled: None,
             placeholder: SharedString::default(),
             label: SharedString::default(),
             scroll: Scroll::default(),
@@ -405,9 +436,11 @@ impl Editor {
         // What was under the mouse has moved.
         self.drag = None;
         self.hold = None;
+        self.style = None;
         self.highlights.apply(edit);
         self.parse(cx);
         self.found_moved(edit, cx);
+        self.restyled(cx);
         cx.emit(EditorEvent::Edited);
         cx.notify();
     }
@@ -434,6 +467,7 @@ impl Editor {
                 this.parsing = None;
                 if this.buffer.version() == version {
                     this.highlights = highlights;
+                    this.restyled(cx);
                     cx.notify();
                 } else {
                     this.parse(cx);
@@ -448,18 +482,30 @@ impl Editor {
             Mode::Note => self.buffer.with_note_endings(text),
             Mode::Field => text.replace(['\r', '\n'], " "),
         };
-        self.replace(self.selection.range(), &text, merge, None, cx);
+        self.write(self.selection.range(), &text, merge, cx);
     }
 
     fn delete_to(&mut self, motion: Motion, window: &mut Window, cx: &mut Context<Self>) {
         let (range, merge) = if self.selection.is_empty() {
             let at = self.selection.head;
+            if self.is_formatted() {
+                let change = match motion {
+                    Motion::Left => self.marks().backspace(at),
+                    Motion::Right => self.marks().delete(at),
+                    _ => None,
+                };
+                if let Some(change) = change {
+                    return self.make(change, Merge::Never, cx);
+                }
+            }
             let (to, _) = self.target(motion, (at, self.upstream), window, cx);
             (at.min(to)..at.max(to), Merge::Deleting)
         } else {
             (self.selection.range(), Merge::Never)
         };
-        self.replace(range, "", merge, None, cx);
+        if !range.is_empty() {
+            self.write(range, "", merge, cx);
+        }
     }
 
     /// Takes the rest of the paragraph, or its break if there is no more.
@@ -467,9 +513,14 @@ impl Editor {
         let mut range = self.selection.range();
         if range.is_empty() {
             let at = range.start;
-            range.end = self.buffer.line_range(self.buffer.line_of(at)).end;
+            let end = self.buffer.line_range(self.buffer.line_of(at)).end;
+            range.end = self.settled(end).max(at);
             if range.is_empty() {
-                range.end = self.buffer.next_grapheme(at);
+                range.end = if self.is_formatted() {
+                    self.marks().next(at)
+                } else {
+                    self.buffer.next_grapheme(at)
+                };
             }
         }
         if range.is_empty() {
@@ -482,7 +533,7 @@ impl Editor {
             killed.clear();
         }
         killed.push_str(&text);
-        self.replace(range, "", Merge::Deleting, None, cx);
+        self.write(range, "", Merge::Deleting, cx);
         self.killed = Some(self.buffer.version());
     }
 
@@ -505,15 +556,19 @@ impl Editor {
         }
         let start = self.buffer.previous_grapheme(at);
         let end = self.buffer.next_grapheme(at);
+        if self.is_formatted() && self.marks().hides_any(&(start..end)) {
+            return;
+        }
         let swapped = [at..end, start..at].map(|range| self.buffer.slice(range).into_owned());
         self.replace(start..end, &swapped.concat(), Merge::Never, None, cx);
     }
 
     /// Breaks the line after the caret.
     fn split_line(&mut self, _: &SplitLine, _: &mut Window, cx: &mut Context<Self>) {
-        let after = Selection::caret(self.selection.range().start);
+        let start = self.selection.range().start;
         let text = self.buffer.with_note_endings("\n");
-        self.replace(self.selection.range(), &text, Merge::Never, Some(after), cx);
+        self.write(self.selection.range(), &text, Merge::Never, cx);
+        self.selection = Selection::caret(self.settled(start.min(self.buffer.len())));
     }
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -542,23 +597,21 @@ impl Editor {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        let range = self.selection.range();
-        if !range.is_empty() {
-            let text = self.buffer.slice(range).into_owned();
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if let Some(item) = self.copied() {
+            cx.write_to_clipboard(item);
         }
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
         if !self.selection.is_empty() {
             self.copy(&Copy, window, cx);
-            self.replace(self.selection.range(), "", Merge::Never, None, cx);
+            self.write(self.selection.range(), "", Merge::Never, cx);
         }
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.insert(&text, Merge::Never, cx);
+        if let Some(item) = cx.read_from_clipboard() {
+            self.paste_item(&item, cx);
         }
     }
 
@@ -582,6 +635,19 @@ impl Editor {
         cx: &App,
     ) -> (usize, bool) {
         let buffer = &self.buffer;
+        let page = self.is_formatted().then(|| self.marks());
+        if let Some(page) = page {
+            let offset = match motion {
+                Motion::Left => page.previous(at),
+                Motion::Right => page.next(at),
+                Motion::WordLeft => page.previous_word_start(at),
+                Motion::WordRight => page.next_word_end(at),
+                _ => at,
+            };
+            if offset != at {
+                return (offset, false);
+            }
+        }
         let offset = match motion {
             Motion::Left => buffer.previous_grapheme(at),
             Motion::Right => buffer.next_grapheme(at),
@@ -599,15 +665,22 @@ impl Editor {
                 let row = line.row_of(at, upstream);
                 let range = &line.rows[row].range;
                 return if matches!(motion, Motion::RowStart) {
-                    (line.start + range.start, false)
+                    (self.settled(line.start + range.start), false)
                 } else {
-                    (line.start + range.end, row + 1 < line.rows.len())
+                    let end = self.settled(line.start + range.end);
+                    (end, row + 1 < line.rows.len())
                 };
             }
             // These need a column to keep, so `go` sees to them.
             Motion::Rows(_) | Motion::Page(_) => at,
         };
-        (offset, false)
+        if page.is_some()
+            && let Motion::Left | Motion::Right | Motion::WordLeft | Motion::WordRight = motion
+        {
+            // There was nowhere to go.
+            return (at, false);
+        }
+        (self.settled(offset), false)
     }
 
     /// The row a number of rows, or as many as fit in a height, from the one
@@ -690,16 +763,24 @@ impl Editor {
                 } else {
                     (by.unsigned_abs() as usize, Pixels::MAX)
                 };
-                let (line, row, gone, ended) =
+                let (mut line, mut row, gone, mut ended) =
                     self.row_from(from, forward, rows, height, window, cx);
+                // The lines around code have no place for the caret.
+                while !ended && !page && self.passes(&line) {
+                    let from = (if forward { line.end() } else { line.start }, false);
+                    (line, row, _, ended) = self.row_from(from, forward, 1, height, window, cx);
+                }
                 if page {
                     // The page turns under the caret, which stays where it is.
                     self.scroll.offset += if forward { gone } else { -gone };
                 }
                 match (ended, forward) {
-                    (true, true) => (self.buffer.len(), false),
-                    (true, false) => (0, false),
-                    _ => line.offset_at(row, x),
+                    (true, true) => (self.settled(self.buffer.len()), false),
+                    (true, false) => (self.settled(0), false),
+                    _ => {
+                        let (to, upstream) = line.offset_at(row, x);
+                        (self.settled(to), upstream)
+                    }
                 }
             }
             _ => self.target(motion, from, window, cx),
@@ -715,6 +796,13 @@ impl Editor {
         self.reveal(cx);
     }
 
+    /// Whether the caret goes over a line and never onto it.
+    fn passes(&self, line: &Line) -> bool {
+        self.is_formatted()
+            && self.marks().line(line.number).is_whole()
+            && self.buffer.line_of(self.settled(line.start)) != line.number
+    }
+
     fn select(
         &mut self,
         selection: Selection,
@@ -725,12 +813,14 @@ impl Editor {
         if self.selection != selection {
             self.buffer.seal();
             self.killed = None;
+            self.style = None;
         }
         self.selection = selection;
         self.upstream = upstream;
         self.goal = None;
         self.marked = None;
         window.notify_text_selection_changed(&self.focus);
+        self.restyled(cx);
         self.show_caret(cx);
     }
 
@@ -782,11 +872,20 @@ impl Editor {
             }
         }
         window.focus(&self.focus, cx);
+        if let Some(line) = frame.task_at(event.position) {
+            return self.tick(line.min(self.buffer.line_count() - 1), cx);
+        }
+        if event.modifiers.secondary(cx)
+            && let Some(at) = frame.character_at(event.position)
+            && let Some(address) = self.web_link(self.buffer.snap(at))
+        {
+            return cx.open_url(&address);
+        }
         let Some((offset, upstream)) = frame.offset_at(event.position) else {
             return;
         };
         // The text may have changed since that frame was drawn.
-        let offset = self.buffer.snap(offset);
+        let offset = self.settled(self.buffer.snap(offset));
         let drag = |origin, clicks| Drag {
             origin,
             clicks,
@@ -843,7 +942,12 @@ impl Editor {
             1 => offset..offset,
             2 => {
                 let at = frame.character_at(position).unwrap_or(offset);
-                self.buffer.word_at(self.buffer.snap(at))
+                let at = self.buffer.snap(at);
+                if self.is_formatted() {
+                    self.marks().word_at(at)
+                } else {
+                    self.buffer.word_at(at)
+                }
             }
             _ => self.buffer.full_line(self.buffer.line_of(offset)),
         }
@@ -869,7 +973,7 @@ impl Editor {
         let Some((offset, upstream)) = frame.offset_at(position) else {
             return;
         };
-        let offset = self.buffer.snap(offset);
+        let offset = self.settled(self.buffer.snap(offset));
         let unit = self.unit(clicks, offset, position, &frame);
         let selection = if unit.start < origin.start {
             Selection {
@@ -1324,12 +1428,7 @@ impl Render for Editor {
                         let last = this.buffer.line_count() - 1;
                         this.scroll_to(last, px(1e6), cx);
                     }))
-                    .on_action(cx.listener(|this, _: &NewLine, _, cx| {
-                        this.insert("\n", Merge::Never, cx);
-                    }))
-                    .on_action(cx.listener(|this, _: &Indent, _, cx| {
-                        this.insert("\t", Merge::Typing, cx);
-                    }))
+                    .map(|el| Self::formatting(el, cx))
                     .line_height(Typography::get(cx).line_height)
             })
             .child(EditorElement::new(cx.entity()))

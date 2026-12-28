@@ -269,6 +269,13 @@ impl Buffer {
         self.sealed = true;
     }
 
+    /// Says where the selection ended up after the last edit, for redo.
+    pub fn selected(&mut self, selection: Selection) {
+        if let Some(last) = self.undo.last_mut() {
+            last.after = selection;
+        }
+    }
+
     pub fn undo(&mut self) -> Option<(Edit, Selection)> {
         let step = self.undo.pop()?;
         let edit = self.splice(

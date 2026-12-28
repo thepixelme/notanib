@@ -1,5 +1,6 @@
 //! Shortcuts and menus, following each platform's own habits.
 
+use crate::config::State;
 use crate::editor::*;
 use crate::finder::*;
 use crate::themes::Themes;
@@ -34,6 +35,7 @@ pub fn bind(cx: &mut App) {
     const NAME: Option<&str> = Some("Field");
     const LIST: Option<&str> = Some("List");
     const FIND: Option<&str> = Some("FindBar > Field");
+    const LINK: Option<&str> = Some("LinkBar > Field");
     const FINDER: Option<&str> = Some("Finder > Field");
     cx.bind_keys([
         KeyBinding::new("left", MoveLeft, E),
@@ -58,9 +60,23 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("v"), Paste, E),
         KeyBinding::new(main_key!("z"), Undo, E),
         KeyBinding::new(main_key!("shift-z"), Redo, E),
-        // It will mean "less indent" one day. Until then it must not leave the note.
-        KeyBinding::new("shift-tab", gpui::NoAction, E),
+        KeyBinding::new("shift-tab", Outdent, E),
+        KeyBinding::new(main_key!("enter"), TickTask, E),
+        KeyBinding::new(main_key!("b"), Bold, E),
+        KeyBinding::new(main_key!("i"), Italic, E),
+        KeyBinding::new(main_key!("shift-x"), Strikethrough, E),
+        KeyBinding::new(main_key!("alt-c"), InlineCode, E),
+        KeyBinding::new(main_key!("alt-0"), PlainText, E),
+        KeyBinding::new(main_key!("alt-1"), Heading1, E),
+        KeyBinding::new(main_key!("alt-2"), Heading2, E),
+        KeyBinding::new(main_key!("alt-3"), Heading3, E),
+        KeyBinding::new(main_key!("alt-l"), BulletedList, E),
+        KeyBinding::new(main_key!("alt-n"), NumberedList, E),
+        KeyBinding::new(main_key!("alt-t"), TaskList, E),
+        KeyBinding::new(main_key!("'"), Quote, E),
+        KeyBinding::new(main_key!("alt-shift-c"), CodeBlock, E),
         // After the editor's own keys, so a name takes these first.
+        KeyBinding::new("shift-tab", gpui::NoAction, NAME),
         KeyBinding::new("enter", ConfirmName, NAME),
         KeyBinding::new("tab", ConfirmName, NAME),
         KeyBinding::new("escape", CancelName, NAME),
@@ -74,6 +90,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("-"), ZoomOut, W),
         KeyBinding::new(main_key!("0"), ZoomReset, W),
         KeyBinding::new(main_key!(","), OpenSettings, W),
+        KeyBinding::new(main_key!("/"), ToggleSource, W),
+        KeyBinding::new(main_key!("k"), EditLink, W),
         KeyBinding::new(main_key!("alt-up"), PreviousNote, W),
         KeyBinding::new(main_key!("alt-down"), NextNote, W),
         KeyBinding::new(main_key!("q"), Quit, None),
@@ -110,6 +128,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", CloseFind, FIND),
         KeyBinding::new("tab", FocusNext, FIND),
         KeyBinding::new("shift-tab", FocusPrevious, FIND),
+        KeyBinding::new("enter", ConfirmLink, LINK),
+        KeyBinding::new("escape", CloseLink, LINK),
+        KeyBinding::new("tab", FocusNext, LINK),
+        KeyBinding::new("shift-tab", FocusPrevious, LINK),
         KeyBinding::new("enter", Choose, FINDER),
         KeyBinding::new("escape", CloseFinder, FINDER),
         KeyBinding::new("down", ChooseNext, FINDER),
@@ -212,7 +234,7 @@ pub fn bind(cx: &mut App) {
     }
 }
 
-pub fn menus(themes: &Themes) -> Vec<Menu> {
+pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
     let mut app = vec![
         MenuItem::action("Settings\u{2026}", OpenSettings),
         MenuItem::separator(),
@@ -265,7 +287,32 @@ pub fn menus(themes: &Themes) -> Vec<Menu> {
             MenuItem::action("Find Previous", FindPrevious),
             MenuItem::action("Find Selected Words", FindSelection),
         ]),
+        Menu::new("Format").items([
+            MenuItem::action("Bold", Bold),
+            MenuItem::action("Italic", Italic),
+            MenuItem::action("Strikethrough", Strikethrough),
+            MenuItem::action("Code", InlineCode),
+            MenuItem::action("Link\u{2026}", EditLink),
+            MenuItem::separator(),
+            MenuItem::action("Text", PlainText),
+            MenuItem::action("Title", Heading1),
+            MenuItem::action("Heading", Heading2),
+            MenuItem::action("Subheading", Heading3),
+            MenuItem::separator(),
+            MenuItem::action("Bulleted List", BulletedList),
+            MenuItem::action("Numbered List", NumberedList),
+            MenuItem::action("Task List", TaskList),
+            MenuItem::action("Quote", Quote),
+            MenuItem::action("Code Block", CodeBlock),
+            MenuItem::separator(),
+            MenuItem::action("Indent", Indent),
+            MenuItem::action("Outdent", Outdent),
+            MenuItem::action("Tick Task", TickTask),
+        ]),
         Menu::new("View").items([
+            MenuItem::action("Show Markdown", ToggleSource).checked(state.source),
+            MenuItem::action("Formatting Bar", ToggleFormatBar).checked(!state.format_bar_hidden),
+            MenuItem::separator(),
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
             MenuItem::action("Go to Notes", GoToList),
             MenuItem::action("Find a Note\u{2026}", FindNote),

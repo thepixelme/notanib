@@ -1,6 +1,6 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
-use super::layout::{Line, Setting};
+use super::layout::{Formatted, Line, Setting, Sign};
 use super::part::{Part, Sizes};
 use super::{Editor, Mode};
 use crate::config::Typography;
@@ -9,9 +9,10 @@ use gpui::{
     A11ySubtreeBuilder, App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun,
-    UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
+    PaintQuad, PathBuilder, Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle,
+    Style, TextRun, UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
 };
+use notanib_core::formatted::{LineKind, Mark};
 use notanib_core::markdown;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -51,6 +52,13 @@ const CODE_CORNER: Pixels = px(6.);
 /// The line beside a quote, and how far it stands from the text.
 const QUOTE_LINE: Pixels = px(2.);
 const QUOTE_GAP: Pixels = px(14.);
+/// In the formatted view, next to the size of the words: how far each list
+/// stands in from what it is in, and how far its marks stand from its words.
+const LIST_STEP: f32 = 1.75;
+const LIST_GAP: f32 = 0.5;
+/// The lines around a block of code when they have nothing to say, next to a
+/// row of it.
+const FENCE: f32 = 0.45;
 /// Ordinary words, for measuring how wide a character is.
 const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
 /// The caret next to the letters.
@@ -67,6 +75,8 @@ pub struct Frame {
     pub line_height: Pixels,
     /// How far below the middle of its row ordinary text stands.
     rise: Pixels,
+    /// The size of ordinary text.
+    em: Pixels,
     /// The lines on screen, each with its top edge in the window.
     pub lines: Vec<(Pixels, Rc<Line>)>,
     /// The note's last line is one of them.
@@ -118,13 +128,52 @@ impl Frame {
     pub fn offset_of(&self, at: &accesskit::TextPosition) -> Option<(usize, bool)> {
         let (line, row) = *self.nodes.borrow().get(&at.node)?;
         let line = &self.lines.get(line)?.1;
-        let range = line.rows[row].range.clone();
-        let ix = line.text[range.clone()]
+        // In the marks before the words, which only a reader sees.
+        let Some(range) = line.rows.get(row).map(|row| row.range.clone()) else {
+            return Some((line.offset_after(0, 0), false));
+        };
+        let text = line.shown(row);
+        let into = text
             .grapheme_indices(true)
             .nth(at.character_index)
-            .map_or(range.end, |(ix, _)| range.start + ix);
-        let upstream = ix == range.end && row + 1 < line.rows.len();
-        Some((line.start + ix, upstream))
+            .map_or(text.len(), |(ix, _)| ix);
+        let offset = line.offset_after(into, row);
+        let upstream = into == text.len() && row + 1 < line.rows.len();
+        debug_assert!(offset <= line.start + range.end);
+        Some((offset, upstream))
+    }
+
+    /// The box of a task on a line, and the line's number.
+    fn boxes(&self) -> impl Iterator<Item = (Bounds<Pixels>, usize)> + '_ {
+        self.lines.iter().filter_map(|(top, line)| {
+            let formatted = line.formatted.as_ref()?;
+            let Some(Sign::Task(_)) = formatted.sign else {
+                return None;
+            };
+            let origin = point(self.left, *top + line.lead);
+            Some((self.sign_bounds(line, origin), line.number))
+        })
+    }
+
+    /// The task whose box is at a point.
+    pub fn task_at(&self, position: gpui::Point<Pixels>) -> Option<usize> {
+        self.boxes()
+            .find(|(bounds, _)| bounds.dilate(px(5.)).contains(&position))
+            .map(|(_, number)| number)
+    }
+
+    /// The square that a line's sign is drawn in, beside its words.
+    fn sign_bounds(&self, line: &Line, origin: gpui::Point<Pixels>) -> Bounds<Pixels> {
+        let em = self.em;
+        let side = (em * 0.86).round();
+        let baseline = line.row_height / 2. + self.rise * line.setting.scale;
+        // Level with the middle of a capital letter.
+        let middle = baseline - em * 0.35;
+        let right = origin.x + line.indent - em * LIST_GAP;
+        Bounds::new(
+            point(right - side, (origin.y + middle - side / 2.).round()),
+            size(side, side),
+        )
     }
 
     /// The first row below `y`: where it starts, and its top.
@@ -175,6 +224,7 @@ impl EditorElement {
 pub struct Prepaint {
     frame: Rc<Frame>,
     hitbox: Hitbox,
+    boxes: Vec<Hitbox>,
     selection: Vec<Bounds<Pixels>>,
     /// Words that were looked for, and whether they are the selected ones.
     found: Vec<(Vec<Bounds<Pixels>>, bool)>,
@@ -252,6 +302,7 @@ impl Element for EditorElement {
                 width: shaper.width,
                 line_height: shaper.line_height,
                 rise: shaper.rise,
+                em: shaper.typography.size,
                 lines,
                 nodes: RefCell::default(),
             });
@@ -274,8 +325,16 @@ impl Element for EditorElement {
                 .then(|| shaper.placeholder(&editor.placeholder, cx, window))
                 .flatten();
             *editor.frame.borrow_mut() = Some(frame.clone());
+            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+            let boxes = frame
+                .boxes()
+                .map(|(bounds, _)| {
+                    window.insert_hitbox(bounds.dilate(px(5.)), HitboxBehavior::Normal)
+                })
+                .collect();
             Prepaint {
-                hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                hitbox,
+                boxes,
                 frame,
                 selection,
                 found,
@@ -304,6 +363,9 @@ impl Element for EditorElement {
             cx,
         );
         window.set_cursor_style(CursorStyle::IBeam, &prepaint.hitbox);
+        for hitbox in &prepaint.boxes {
+            window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+        }
 
         let active = focus.is_focused(window) && window.is_window_active();
         let mut shown = bounds;
@@ -329,15 +391,18 @@ impl Element for EditorElement {
                 );
                 window.paint_quad(outlined(ground, theme.list, CODE_CORNER, theme.edge));
             }
-            let quote = |line: &Line| line.setting.quote;
-            for (top, bottom) in stretches(&frame.lines, quote) {
-                let left = frame.left - QUOTE_GAP;
-                let line = Bounds::from_corners(
-                    point(left, top + QUOTE_GAP / 4.),
-                    point(left + QUOTE_LINE, bottom - QUOTE_GAP / 4.),
-                );
-                let color = theme.edge.unwrap_or(theme.row);
-                window.paint_quad(fill(line, color).corner_radii(QUOTE_LINE / 2.));
+            let deepest = frame.lines.iter().map(|(_, line)| line.setting.quote);
+            for level in 0..deepest.max().unwrap_or(0) {
+                let quote = move |line: &Line| line.setting.quote > level;
+                for (top, bottom) in stretches(&frame.lines, quote) {
+                    let left = frame.left + QUOTE_GAP * (level as f32 - 1.);
+                    let line = Bounds::from_corners(
+                        point(left, top + QUOTE_GAP / 4.),
+                        point(left + QUOTE_LINE, bottom - QUOTE_GAP / 4.),
+                    );
+                    let color = theme.edge.unwrap_or(theme.row);
+                    window.paint_quad(fill(line, color).corner_radii(QUOTE_LINE / 2.));
+                }
             }
             for bounds in prepaint.found.iter().flat_map(|(bounds, _)| bounds) {
                 window.paint_quad(fill(*bounds, theme.selection).corner_radii(px(2.)));
@@ -427,6 +492,72 @@ fn paint_line(
     }
     let words = point(origin.x + line.indent, origin.y);
     line.words.paint(words, height, baseline, window, cx);
+    if let Some(sign) = line.formatted.as_ref().and_then(|line| line.sign) {
+        paint_sign(sign, line, origin, frame, window, cx);
+    }
+}
+
+fn paint_sign(
+    sign: Sign,
+    line: &Line,
+    origin: gpui::Point<Pixels>,
+    frame: &Frame,
+    window: &mut Window,
+    cx: &App,
+) {
+    let theme = Theme::get(cx);
+    let bounds = frame.sign_bounds(line, origin);
+    match sign {
+        Sign::Rule => {
+            let y = (origin.y + line.row_height / 2.).round();
+            let line = Bounds::new(point(origin.x, y), size(frame.width, px(1.)));
+            window.paint_quad(fill(line, theme.edge.unwrap_or(theme.scrollbar)));
+        }
+        Sign::Bullet(depth) => {
+            let side = (frame.em * 0.3).round();
+            let at = bounds.center() - point(side / 2., side / 2.);
+            // Nearer to the words than a box, being smaller.
+            let at = point(bounds.right() - side - frame.em * 0.12, at.y);
+            let dot = Bounds::new(at, size(side, side));
+            let quad = match depth {
+                1 => fill(dot, theme.soft).corner_radii(side / 2.),
+                2 => fill(dot, gpui::transparent_black())
+                    .corner_radii(side / 2.)
+                    .border_widths(px(1.))
+                    .border_color(theme.soft),
+                _ => {
+                    let dash = Bounds::new(
+                        point(dot.left(), dot.center().y - px(0.5)),
+                        size(side, px(1.)),
+                    );
+                    fill(dash, theme.soft)
+                }
+            };
+            window.paint_quad(quad);
+        }
+        Sign::Task(done) => {
+            let corner = frame.em * 0.2;
+            if !done {
+                let quad = fill(bounds, gpui::transparent_black())
+                    .corner_radii(corner)
+                    .border_widths(px(1.5))
+                    .border_color(theme.edge.unwrap_or(theme.soft));
+                window.paint_quad(quad);
+                return;
+            }
+            window.paint_quad(fill(bounds, theme.accent).corner_radii(corner));
+            let at = |x: f32, y: f32| {
+                bounds.origin + point(bounds.size.width * x, bounds.size.height * y)
+            };
+            let mut tick = PathBuilder::stroke(px(1.75));
+            tick.move_to(at(0.25, 0.53));
+            tick.line_to(at(0.43, 0.7));
+            tick.line_to(at(0.75, 0.32));
+            if let Ok(tick) = tick.build() {
+                window.paint_path(tick, theme.paper);
+            }
+        }
+    }
 }
 
 impl EditorElement {
@@ -513,6 +644,7 @@ pub struct Shaper {
     typography: Typography,
     theme: Theme,
     mode: Mode,
+    formatted: bool,
     pub width: Pixels,
     character: Pixels,
     pub line_height: Pixels,
@@ -562,6 +694,7 @@ impl Shaper {
             typography,
             theme,
             mode: editor.mode,
+            formatted: editor.is_formatted(),
             width,
             character,
             line_height,
@@ -573,14 +706,33 @@ impl Shaper {
     }
 
     /// What decides where rows break.
-    pub fn setting(&self) -> (Pixels, Typography) {
-        (self.width, self.typography.clone())
+    pub fn setting(&self) -> (Pixels, Typography, bool) {
+        (self.width, self.typography.clone(), self.formatted)
     }
 
     pub fn line(&self, editor: &Editor, number: usize, window: &Window) -> Rc<Line> {
         let range = editor.buffer.line_range(number);
         let text = SharedString::from(editor.buffer.slice(range.clone()).into_owned());
         let runs = self.runs(editor, range.clone());
+        let setting = self.setting_of(editor, number, &range, &text);
+        if self.formatted {
+            return Rc::new(self.formatted(editor, number, range, text, &runs, setting, window));
+        }
+        let marker = if self.mode == Mode::Note && !setting.block {
+            marker_len(&text)
+        } else {
+            0
+        };
+        Rc::new(self.shape(number, range.start, text, &runs, setting, marker, window))
+    }
+
+    fn setting_of(
+        &self,
+        editor: &Editor,
+        number: usize,
+        range: &Range<usize>,
+        text: &str,
+    ) -> Setting {
         // With its line break, or a blank line in a block of code has no style.
         let spans = editor.highlights.in_range(range.start..range.end + 1);
         let mut setting = setting(spans.iter().map(|span| span.style));
@@ -597,12 +749,123 @@ impl Shaper {
         if setting.lead > 0. && (number == 0 || self.mode == Mode::Field || goes_on()) {
             setting.lead = 0.;
         }
-        let marker = if self.mode == Mode::Note && !setting.block {
-            marker_len(&text)
-        } else {
-            0
+        setting
+    }
+
+    /// A line without its marks, and with signs for what they mean.
+    #[expect(clippy::too_many_arguments)]
+    fn formatted(
+        &self,
+        editor: &Editor,
+        number: usize,
+        range: Range<usize>,
+        text: SharedString,
+        runs: &[TextRun],
+        mut setting: Setting,
+        window: &Window,
+    ) -> Line {
+        let view = editor.marks().line_of_text(range.clone(), &text);
+        let hidden = view.map();
+        let mut runs = without(runs, hidden.ranges());
+        let words = SharedString::from(hidden.show(&text));
+        setting.quote = view.quote;
+
+        let em = self.typography.size;
+        let quotes = QUOTE_GAP * view.quote.saturating_sub(1) as f32;
+        // Deep in a narrow window, words need the room more.
+        let indent = (quotes + em * LIST_STEP * view.depth as f32).min(self.width / 2.);
+        let sizes = self.sizes(&setting);
+        let small = |text: String, run: TextRun| {
+            let run = TextRun {
+                len: text.len(),
+                ..run
+            };
+            Part::shape(text.into(), &[run], &sizes, None, window)
         };
-        Rc::new(self.shape(number, range.start, text, &runs, setting, marker, window))
+        let soft = self.run(0, markdown::Style::PLAIN, self.theme.soft);
+        let mut marker = None;
+        let mut sign = None;
+        let mut spoken = None;
+        let mut height = self.row_height(&setting);
+        match view.mark {
+            Mark::None | Mark::Heading(_) => {}
+            Mark::Bullet => {
+                sign = Some(Sign::Bullet(view.depth));
+                spoken = Some("\u{2022} ".into());
+            }
+            Mark::Number(count) => {
+                let part = small(format!("{count}."), soft);
+                let x = indent - em * LIST_GAP - part.layout.width;
+                marker = Some((part, x));
+                spoken = Some(format!("{count}. ").into());
+            }
+            Mark::Task(done) => {
+                sign = Some(Sign::Task(done));
+                spoken = Some(if done { "Done: " } else { "To do: " }.into());
+                // What is done steps back.
+                for run in runs.iter_mut().filter(|run| run.color == self.theme.ink) {
+                    if done {
+                        run.color = self.theme.soft;
+                    }
+                }
+            }
+        }
+        match &view.kind {
+            LineKind::Words | LineKind::Code => {}
+            LineKind::Rule => {
+                sign = Some(Sign::Rule);
+                spoken = Some("Divider".into());
+            }
+            LineKind::Opening(language) if !language.is_empty() => {
+                let name = &text[language.start - range.start..language.end - range.start];
+                let run = self.run(0, markdown::Style::PLAIN, self.theme.faint);
+                marker = Some((small(name.to_owned(), run), px(0.)));
+                spoken = Some(format!("Code, {name}").into());
+            }
+            LineKind::Opening(_) | LineKind::Closing => height = (height * FENCE).round(),
+        }
+        let wrap = Some(self.width - indent);
+        let words = Part::shape(words, &runs, &sizes, wrap, window);
+        Line::formatted(
+            number,
+            range.start,
+            text,
+            setting,
+            height,
+            (self.line_height * setting.lead).round(),
+            marker,
+            indent,
+            words,
+            self.width,
+            Formatted {
+                hidden,
+                sign,
+                spoken,
+            },
+        )
+    }
+
+    fn sizes(&self, setting: &Setting) -> Sizes {
+        let words = self.typography.size * setting.scale;
+        Sizes {
+            words,
+            code: if setting.block {
+                words
+            } else {
+                words * self.code_scale
+            },
+            code_family: self.typography.code.family.clone(),
+        }
+    }
+
+    /// Larger text gets the same space between its rows, not more of it.
+    fn row_height(&self, setting: &Setting) -> Pixels {
+        let height = if setting.block {
+            self.line_height * setting.scale
+        } else {
+            self.line_height + self.typography.size * (setting.scale - 1.)
+        };
+        height.round()
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -616,26 +879,11 @@ impl Shaper {
         marker: usize,
         window: &Window,
     ) -> Line {
-        let words = self.typography.size * setting.scale;
-        let sizes = Sizes {
-            words,
-            code: if setting.block {
-                words
-            } else {
-                words * self.code_scale
-            },
-            code_family: self.typography.code.family.clone(),
-        };
+        let sizes = self.sizes(&setting);
         let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
             Part::shape(text, runs, &sizes, wrap, window)
         };
-        // Larger text gets the same space between its rows, not more of it.
-        let row_height = if setting.block {
-            self.line_height * setting.scale
-        } else {
-            self.line_height + words - self.typography.size
-        };
-        let row_height = row_height.round();
+        let row_height = self.row_height(&setting);
         let lead = (self.line_height * setting.lead).round();
         let wrap = (self.mode == Mode::Note).then_some(self.width);
         if marker > 0 {
@@ -783,7 +1031,7 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
     let mut setting = Setting {
         scale: 1.,
         block: false,
-        quote: false,
+        quote: 0,
         lead: 0.,
     };
     for style in styles {
@@ -794,7 +1042,7 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
                 ..setting
             };
         }
-        setting.quote |= style.has(S::QUOTE);
+        setting.quote = setting.quote.max(usize::from(style.has(S::QUOTE)));
         if let Some((_, scale, lead)) = HEADINGS.iter().find(|(level, ..)| style.has(*level)) {
             setting.scale = *scale;
             setting.lead = *lead;
@@ -860,6 +1108,29 @@ fn split(runs: &[TextRun], at: usize) -> (Vec<TextRun>, Vec<TextRun>) {
         start += run.len;
     }
     (before, after)
+}
+
+/// The runs that are left when some of a line isn't shown.
+fn without(runs: &[TextRun], hidden: &[Range<usize>]) -> Vec<TextRun> {
+    let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
+    let mut hidden = hidden.iter().peekable();
+    let mut start = 0;
+    for run in runs {
+        let end = start + run.len;
+        let mut len = run.len;
+        while let Some(range) = hidden.peek() {
+            len -= range.end.min(end).saturating_sub(range.start.max(start));
+            if range.end > end {
+                break;
+            }
+            hidden.next();
+        }
+        if len > 0 {
+            out.push(TextRun { len, ..run.clone() });
+        }
+        start = end;
+    }
+    out
 }
 
 /// Underlines text an input method is still composing.
@@ -1009,7 +1280,30 @@ pub fn describe(
             let id = builder.synthetic_node_id((line.number, ix));
             frame.nodes.borrow_mut().insert(id, (place, ix));
             let mut node = accesskit::Node::new(Role::TextRun);
-            let mut value = line.text[row.range.clone()].to_owned();
+            let spoken = line
+                .formatted
+                .as_ref()
+                .and_then(|line| line.spoken.as_ref());
+            if ix == 0
+                && let Some(spoken) = spoken
+            {
+                // The signs of the formatted view, for those who don't see them.
+                let id = builder.synthetic_node_id((line.number, usize::MAX));
+                frame.nodes.borrow_mut().insert(id, (place, usize::MAX));
+                let mut node = accesskit::Node::new(Role::TextRun);
+                node.set_value(spoken.to_string());
+                let lengths = spoken.graphemes(true).map(|g| g.len() as u8);
+                node.set_character_lengths(lengths.collect::<Vec<_>>());
+                node.set_word_starts(vec![0]);
+                node.set_bounds(accesskit::Rect {
+                    x0: pixels(frame.left).into(),
+                    y0: pixels(*top + line.top_of(0)).into(),
+                    x1: pixels(frame.left + line.indent).into(),
+                    y1: pixels(*top + line.top_of(0) + height).into(),
+                });
+                builder.push_child(id, node);
+            }
+            let mut value = line.shown(ix).to_owned();
             if last {
                 value.push('\n');
             }
@@ -1030,7 +1324,7 @@ pub fn describe(
                     .contains(&offset)
                     && line.row_of(offset, upstream) == ix;
                 if here {
-                    let text = &value[..offset - line.start - row.range.start];
+                    let text = &value[..line.shown_before(offset, ix)];
                     *found = Some(accesskit::TextPosition {
                         node: id,
                         character_index: text.graphemes(true).count(),

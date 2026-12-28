@@ -1,6 +1,6 @@
 # Editor
 
-The editor edits Markdown source. There is no second document model: what you see is a drawing of the file's text.
+The editor edits Markdown source. There is no second document model: what you see is a drawing of the file's text, with its marks or without them.
 
 ## Text
 
@@ -52,6 +52,27 @@ Three things differ from Markdown, because they would change the page around som
 
 Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the background, and the old spans move with the text until the new ones arrive.
 
+## Formatted and Markdown
+
+One flag on the editor, `formatted`. The text, the selection, the undo steps and the file are the same in both views, so switching changes nothing but the drawing. The caret keeps its place, moving only off a mark that is no longer there to stand in.
+
+- `core/formatted.rs` says, for a line, what isn't shown: the marks before its words and the marks among them. `Hidden` turns a place in the file into a place on the page and back.
+- The caret steps over hidden marks. At the edge of bold words it has one place, not two, and typing there goes on in the style of the letter before it.
+- Tables, images, HTML, footnotes, entities, front matter, the line under an underlined heading, and marks that aren't finished are shown as written.
+- Dots, boxes and lines are painted. They are not text, can't be selected, and a screen reader is told what they are.
+
+**Every automatic edit is one ordinary edit**, worked out in `core/format.rs` as a range and its new text. One undo takes it back.
+
+- Return goes on with a list, a task or a quote. On an empty item it steps out. Tab and Shift-Tab move an item with everything in it.
+- Backspace at the start of an item, a heading or a quote takes off what it is, and keeps the words.
+- A style over part of a word, several lines or other styles gets marks that Markdown will read as meant. The lines are read into letters and written back. If that doesn't give the same bytes before anything is changed, the command does nothing.
+- With nothing selected, a style applies to the word around the caret, or to what is typed next.
+- In the formatted view, a tab or a fourth space before words does nothing. Markdown would turn the words into code.
+
+Copying in the formatted view gives other programs plain words, with list marks kept. The Markdown goes along for pasting in notanib. A web address pasted over words makes them a link. Only `http`, `https` and `mailto` addresses are ever opened.
+
+Finding looks through what is shown, line by line, in notes up to 512 KB. In larger ones it looks in the file and leaves out what is hidden, so a phrase that runs across a mark in the middle of a word is missed.
+
 ## Screen readers
 
 The note is a text area with its visible lines, caret and selection, and a screen reader can move both. The list is a list, with each note's name, folder, place and whether it is open.
@@ -72,13 +93,3 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 - The scroll bar's place and size come from the length of the text, not its height.
 - An opening fence typed above other blocks of code pairs with the next fence until it is closed, so the text between looks like code for that moment.
 - macOS can ask for a caret that doesn't blink. The app doesn't follow it.
-
-## Towards live formatting
-
-Hiding syntax and drawing headings larger needs no new text model:
-
-1. Spans already say which bytes are syntax.
-2. A line's layout already maps between offsets and places. It would gain hidden ranges, shown again when the caret's line touches them.
-3. Each line already has its own row height.
-
-Images and tables would then be blocks a line can be drawn as. The source stays the only thing that is edited or saved.

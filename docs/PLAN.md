@@ -116,7 +116,22 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** putting a note back with Finder's own command, VoiceOver, notes that are only in iCloud, and a first search on a slow or cold disk. Replacing words isn't there; it wasn't asked for.
 
-**Next, once the owner approves it.** Nothing after Phase 4 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
+## Done: Phase 5, seamless Markdown editing
+
+2026-12-28. How it works is in [EDITOR](EDITOR.md#formatted-and-markdown), how it looks in [DESIGN](DESIGN.md#formatted-text), and the figures are in [PERFORMANCE](PERFORMANCE.md#after-phase-5).
+
+- [x] **Formatted**, the view a new user sees: no marks, still edited directly, no preview pane
+- [x] **Markdown**, the view there was, with every character. ⌘/ switches, and keeps the caret and the undo history
+- [x] **Formatting** from a bar, a menu and the keyboard: bold, italic, strikethrough, code, links, three headings, lists, numbers, tasks, quotes, blocks of code
+- [x] **Lists and tasks** that go on, step out, move in and out, and tick
+- [x] **No silent reformatting.** Opening, moving about, finding and switching left files with mixed line endings, marks and accents the same to the byte, date included
+- [x] **Every automatic edit undone by one undo**, over 120,000 random notes
+- [x] **Speed** measured against Phase 4 on notes up to 10 MB
+- [x] Looked at in the app's own drawing, off screen: formatted text and links in light and dark, the bar wide and narrow, nested lists and quotes, code, tables, Vietnamese, search, and the other three themes
+
+**Not seen or tried:** VoiceOver, a real Vietnamese keyboard, opening a link in a real browser, copying into other programs, and the time from a key to the screen itself. In the formatted view, tables, images, HTML and footnotes are shown as written.
+
+**Next, once the owner approves it.** Nothing after Phase 5 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
 
 ## Final product testing
 

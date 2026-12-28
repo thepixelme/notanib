@@ -97,14 +97,20 @@ impl Editor {
         self.look(cx);
     }
 
-    fn look(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn look(&mut self, cx: &mut Context<Self>) {
+        let formatted = self.is_formatted();
         let Some(find) = &mut self.finding else {
             return;
         };
         let text = self.buffer.rope().clone();
         if text.byte_len() <= FIND_NOW {
             find.looking = None;
-            let places = find.query.find(&text.to_string());
+            let query = find.query.clone();
+            let places = if formatted {
+                self.marks().find(&query)
+            } else {
+                query.find(&text.to_string())
+            };
             return self.looked(places, cx);
         }
         let query = find.query.clone();
@@ -122,7 +128,10 @@ impl Editor {
         }));
     }
 
-    fn looked(&mut self, places: Vec<Range<usize>>, cx: &mut Context<Self>) {
+    fn looked(&mut self, mut places: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        if self.is_formatted() {
+            places.retain(|place| !self.marks().hides(place));
+        }
         let Some(find) = &mut self.finding else {
             return;
         };

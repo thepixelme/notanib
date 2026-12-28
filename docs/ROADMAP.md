@@ -40,7 +40,9 @@ Find in a note, search across notes, quick open, the system trash, remembering c
 
 ## Phase 5: seamless Markdown editing
 
-Continuing and indenting lists, tasks, quotes, formatting shortcuts, links, code blocks, and marks that step back until you need them. A prototype comes before any decision on that last one. Plain source editing always remains.
+[Done](PLAN.md#done-phase-5-seamless-markdown-editing) on macOS, 2026-12-28. VoiceOver and a real Vietnamese keyboard are still to be tried.
+
+Continuing and indenting lists, tasks, quotes, formatting shortcuts, links, code blocks, and a formatted view without marks. Plain source editing always remains.
 
 - The file holds exactly what the writer sees and typed. No reformatting, proven by tests.
 - Every automatic edit is undone by one undo.
@@ -94,7 +96,7 @@ None of this should need any knowledge of Markdown.
 
 ## Asked for by the owner
 
-2026-12-28, for later. None is approved to build or placed in a phase yet: a focus mode, a panel for styling text, switching between formatted and Markdown editing, tags, folders, links between notes, and images in notes.
+2026-12-28, for later. None is approved to build or placed in a phase yet: a focus mode, links between notes, and images in notes. Tags and folders came in Phase 4, and styling text and switching between formatted and Markdown editing in Phase 5.
 
 ## Ideas, not promises
 

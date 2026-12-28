@@ -798,7 +798,9 @@ fn the_keyboard_reaches_the_list_and_comes_back(cx: &mut TestAppContext) {
     assert_eq!(open(cx).as_ref(), Some(&titles[1]));
     cx.simulate_keystrokes("escape");
     assert_eq!(keyboard(&desk, cx), "page");
-    // Around the window, and a tab in the note is still a tab.
+    // Around the window, and a tab in the note is still a tab, where that
+    // wouldn't turn words into code behind the writer's back.
+    cx.dispatch_action(ToggleSource);
     cx.simulate_keystrokes("ctrl-shift-tab");
     assert_eq!(keyboard(&desk, cx), "list");
     cx.simulate_keystrokes("shift-tab");

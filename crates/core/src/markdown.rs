@@ -2,11 +2,12 @@
 //!
 //! pulldown-cmark reports the source range of every piece of text. Whatever
 //! lies between those pieces is syntax: `**`, `# `, list markers, link targets.
-//! That single rule styles the source today, and tells a future live view which
-//! bytes to hide.
+//! That single rule styles the source. For the formatted view, the marks that can
+//! be left out are listed one by one, so nothing is hidden by accident: see
+//! [`crate::formatted`].
 
 use crate::buffer::Edit;
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 /// A set of styles that apply to the same bytes.
@@ -45,10 +46,74 @@ pub struct Span {
     pub style: Style,
 }
 
-/// Styled spans in order, without overlaps. Bytes in no span are plain.
+/// What a pair of marks makes of the words between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Strong,
+    Emphasis,
+    Strike,
+    Code,
+    Link,
+}
+
+/// Two marks with words between them. There always are some, or nothing would
+/// be left on the page once the marks are hidden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub kind: Kind,
+    pub open: Range<usize>,
+    pub close: Range<usize>,
+    /// Where a link goes. Empty for the others.
+    pub address: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Of the pair with this number.
+    Open(usize),
+    Close(usize),
+    /// The backslash before a mark that means nothing.
+    Escape,
+}
+
+/// A mark inside a line of words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut {
+    pub range: Range<usize>,
+    pub role: Role,
+}
+
+/// The lines around a block of code. The last is missing if nothing closes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fence {
+    pub open: Range<usize>,
+    pub close: Option<Range<usize>>,
+}
+
+/// An item of a list, from its marker to the end of all that is in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub range: Range<usize>,
+    /// 1 for a list that isn't in another.
+    pub depth: usize,
+    /// The number it has when the list is counted, whatever is written.
+    pub number: Option<u64>,
+    /// A task, and whether it is done.
+    pub task: Option<bool>,
+    /// The item it is in.
+    pub parent: Option<usize>,
+}
+
+/// Styled spans in order, without overlaps. Bytes in no span are plain. And the
+/// structure a formatted view needs, each kind of it in the order of the text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Highlights {
     spans: Vec<Span>,
+    pub pairs: Vec<Pair>,
+    pub cuts: Vec<Cut>,
+    pub fences: Vec<Fence>,
+    pub items: Vec<Item>,
+    pub rules: Vec<Range<usize>>,
 }
 
 pub fn options() -> Options {
@@ -69,7 +134,7 @@ pub fn options() -> Options {
 ///   the end of the note.
 pub fn highlight(text: &str) -> Highlights {
     let mut painter = Painter {
-        spans: Vec::new(),
+        found: Highlights::default(),
         position: 0,
         text,
     };
@@ -83,9 +148,8 @@ pub fn highlight(text: &str) -> Highlights {
         }
     }
     painter.syntax_until(text.len(), Style::PLAIN);
-    Highlights {
-        spans: painter.spans,
-    }
+    painter.found.cut();
+    painter.found
 }
 
 /// Where to go on from, if the block of code at `block` runs to the end of the
@@ -125,8 +189,31 @@ fn begun(heading: &str) -> bool {
     under.trim_start_matches([' ', '\t', '>']).trim_end().len() < 3
 }
 
+/// The lines around the block of code at `block`.
+fn fence(text: &str, block: &Range<usize>) -> Fence {
+    let code = text[block.clone()].trim_end_matches(['\r', '\n']);
+    let line = |from: usize, line: &str| {
+        let line = line.trim_end_matches('\r');
+        block.start + from..block.start + from + line.len()
+    };
+    let Some((first, _)) = code.split_once('\n') else {
+        return Fence {
+            open: line(0, code),
+            close: None,
+        };
+    };
+    let last = code.rfind('\n').map_or(0, |at| at + 1);
+    let mark = first.chars().next().unwrap_or('`');
+    let end = code[last..].trim_matches([' ', '\t', '>', '\r']);
+    let closes = end.len() >= 3 && end.chars().all(|c| c == mark);
+    Fence {
+        open: line(0, first),
+        close: closes.then(|| line(last, &code[last..])),
+    }
+}
+
 struct Painter<'a> {
-    spans: Vec<Span>,
+    found: Highlights,
     position: usize,
     text: &'a str,
 }
@@ -137,12 +224,65 @@ impl Painter<'_> {
     fn paint(&mut self, from: usize, split: bool) -> Option<usize> {
         let text = self.text;
         let mut styles = vec![Style::PLAIN];
+        let mut pairs: Vec<usize> = Vec::new();
+        // The next number of each list we are in, and the item.
+        let mut lists: Vec<Option<u64>> = Vec::new();
+        let mut items: Vec<usize> = Vec::new();
+        // Inside a table or an image, which are shown as they are written.
+        let mut as_written = 0;
         for (event, range) in Parser::new_ext(&text[from..], options()).into_offset_iter() {
             let range = from + range.start..from + range.end;
             let style = *styles.last().unwrap_or(&Style::PLAIN);
             match event {
                 Event::Start(tag) => {
                     self.syntax_until(range.start, style);
+                    let bytes = text.as_bytes();
+                    let mark = match &tag {
+                        Tag::Strong => Some((Kind::Strong, 2)),
+                        Tag::Emphasis => Some((Kind::Emphasis, 1)),
+                        Tag::Strikethrough => {
+                            let two = bytes.get(range.start + 1) == Some(&b'~');
+                            Some((Kind::Strike, 1 + usize::from(two)))
+                        }
+                        Tag::Link { .. } => Some((Kind::Link, 1)),
+                        _ => None,
+                    };
+                    if let Some((kind, len)) = mark.filter(|_| as_written == 0) {
+                        pairs.push(self.found.pairs.len());
+                        self.found.pairs.push(Pair {
+                            kind,
+                            open: range.start..range.start + len,
+                            close: range.end - len..range.end,
+                            address: match &tag {
+                                Tag::Link { dest_url, .. } => dest_url.to_string(),
+                                _ => String::new(),
+                            },
+                        });
+                    }
+                    match &tag {
+                        Tag::Table(_) | Tag::Image { .. } => as_written += 1,
+                        Tag::CodeBlock(CodeBlockKind::Fenced(_)) => {
+                            self.found.fences.push(fence(text, &range));
+                        }
+                        Tag::List(first) => lists.push(*first),
+                        Tag::Item => {
+                            let number = lists.last_mut().and_then(|next| {
+                                let number = *next;
+                                *next = next.map(|n| n + 1);
+                                number
+                            });
+                            let parent = items.last().copied();
+                            items.push(self.found.items.len());
+                            self.found.items.push(Item {
+                                range: range.clone(),
+                                depth: lists.len(),
+                                number,
+                                task: None,
+                                parent,
+                            });
+                        }
+                        _ => {}
+                    }
                     if split
                         && styles.len() == 1
                         && matches!(tag, Tag::CodeBlock(CodeBlockKind::Fenced(_)))
@@ -153,6 +293,9 @@ impl Painter<'_> {
                         let first = text[range.start..end]
                             .find('\n')
                             .unwrap_or(end - range.start);
+                        if let Some(fence) = self.found.fences.last_mut() {
+                            fence.close = None;
+                        }
                         self.syntax_until(range.start + first, block);
                         self.push(range.start + first..end, block);
                         self.position = rest;
@@ -179,22 +322,80 @@ impl Painter<'_> {
                         _ => style,
                     });
                 }
-                Event::End(_) => {
+                Event::End(tag) => {
+                    match tag {
+                        TagEnd::Link if as_written == 0 => {
+                            // From the last of its words. Without any, it is all marks.
+                            if let Some(pair) = pairs.pop() {
+                                let pair = &mut self.found.pairs[pair];
+                                pair.close = self.position.max(range.start)..range.end;
+                            }
+                        }
+                        TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough
+                            if as_written == 0 =>
+                        {
+                            pairs.pop();
+                        }
+                        TagEnd::Table | TagEnd::Image => as_written -= 1,
+                        TagEnd::List(_) => {
+                            lists.pop();
+                        }
+                        TagEnd::Item => {
+                            items.pop();
+                        }
+                        _ => {}
+                    }
                     self.syntax_until(range.end, style);
                     styles.pop();
                 }
-                Event::Text(_) => self.leaf(range, style),
+                Event::Text(_) => {
+                    let before = &text.as_bytes()[self.position.min(range.start)..range.start];
+                    let mark = text.as_bytes()[range.clone()].first();
+                    if before.last() == Some(&b'\\')
+                        && mark.is_some_and(u8::is_ascii_punctuation)
+                        && as_written == 0
+                        && !style.has(Style::CODE)
+                    {
+                        self.found.cuts.push(Cut {
+                            range: range.start - 1..range.start,
+                            role: Role::Escape,
+                        });
+                    }
+                    self.leaf(range, style);
+                }
                 Event::Code(_) => {
                     let ticks = text[range.clone()]
                         .bytes()
                         .take_while(|b| *b == b'`')
                         .count();
+                    if as_written == 0 {
+                        let code = &text[range.start + ticks..range.end - ticks];
+                        // The spaces that part code from the marks aren't in it.
+                        let apart =
+                            code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty();
+                        let mark = ticks + usize::from(apart);
+                        self.found.pairs.push(Pair {
+                            kind: Kind::Code,
+                            open: range.start..range.start + mark,
+                            close: range.end - mark..range.end,
+                            address: String::new(),
+                        });
+                    }
                     let style = style.with(Style::CODE);
                     self.leaf(range.start + ticks..range.end - ticks, style);
                     self.syntax_until(range.end, style);
                 }
                 Event::Html(_) | Event::InlineHtml(_) => {
                     self.leaf(range, style.with(Style::CODE));
+                }
+                Event::Rule => {
+                    let rule = text[range.clone()].trim_end().len();
+                    self.found.rules.push(range.start..range.start + rule);
+                }
+                Event::TaskListMarker(done) => {
+                    if let Some(item) = items.last() {
+                        self.found.items[*item].task = Some(done);
+                    }
                 }
                 // Breaks, rules, task markers and footnote references are syntax,
                 // which the next leaf or end event paints.
@@ -214,13 +415,13 @@ impl Painter<'_> {
         if style == Style::PLAIN {
             return;
         }
-        if let Some(last) = self.spans.last_mut()
+        if let Some(last) = self.found.spans.last_mut()
             && last.range.end == range.start
             && last.style == style
         {
             last.range.end = range.end;
         } else {
-            self.spans.push(Span { range, style });
+            self.found.spans.push(Span { range, style });
         }
     }
 
@@ -247,6 +448,40 @@ impl Highlights {
         &self.spans
     }
 
+    /// Lists the marks of every pair, in the order of the text.
+    fn cut(&mut self) {
+        self.pairs
+            .retain(|pair| pair.open.end < pair.close.start && pair.close.start < pair.close.end);
+        for (ix, pair) in self.pairs.iter().enumerate() {
+            for (range, role) in [(&pair.open, Role::Open(ix)), (&pair.close, Role::Close(ix))] {
+                self.cuts.push(Cut {
+                    range: range.clone(),
+                    role,
+                });
+            }
+        }
+        self.cuts.sort_by_key(|cut| cut.range.start);
+    }
+
+    /// The marks that touch `range`, inside a line of words.
+    pub fn cuts_in(&self, range: Range<usize>) -> &[Cut] {
+        let start = self
+            .cuts
+            .partition_point(|cut| cut.range.end <= range.start);
+        let end = self.cuts.partition_point(|cut| cut.range.start < range.end);
+        &self.cuts[start..end.max(start)]
+    }
+
+    /// The innermost item that `at` is in.
+    pub fn item_at(&self, at: usize) -> Option<usize> {
+        let before = self.items.partition_point(|item| item.range.start <= at);
+        let mut item = before.checked_sub(1)?;
+        while self.items[item].range.end <= at {
+            item = self.items[item].parent?;
+        }
+        Some(item)
+    }
+
     /// The spans that touch `range`.
     pub fn in_range(&self, range: Range<usize>) -> &[Span] {
         let start = self.spans.partition_point(|s| s.range.end <= range.start);
@@ -271,6 +506,33 @@ impl Highlights {
             if span.range.end < span.range.start {
                 span.range.end = span.range.start;
             }
+        }
+        // What is typed against a mark isn't part of it.
+        let shift = |range: &mut Range<usize>| {
+            let typed = edit.range.is_empty() && range.start == edit.range.start;
+            let start = if typed {
+                range.start + edit.new_len
+            } else {
+                edit.map(range.start)
+            };
+            *range = start..edit.map(range.end).max(start);
+        };
+        for pair in &mut self.pairs {
+            shift(&mut pair.open);
+            shift(&mut pair.close);
+        }
+        for cut in &mut self.cuts {
+            shift(&mut cut.range);
+        }
+        for fence in &mut self.fences {
+            shift(&mut fence.open);
+            fence.close.iter_mut().for_each(shift);
+        }
+        for rule in &mut self.rules {
+            shift(rule);
+        }
+        for item in &mut self.items {
+            shift(&mut item.range);
         }
         let mut position = 0;
         self.spans.retain_mut(|span| {
@@ -393,11 +655,19 @@ mod tests {
 
     fn valid(highlights: &Highlights, len: usize) -> bool {
         let mut position = 0;
-        highlights.spans.iter().all(|s| {
-            let ok = s.range.start >= position && s.range.start < s.range.end && s.range.end <= len;
-            position = s.range.end;
-            ok
-        })
+        let cuts = highlights.cuts.iter().map(|cut| &cut.range);
+        let marks = cuts
+            .clone()
+            .zip(cuts.skip(1))
+            .all(|(a, b)| a.end <= b.start);
+        marks
+            && highlights.cuts.iter().all(|cut| cut.range.end <= len)
+            && highlights.spans.iter().all(|s| {
+                let ok =
+                    s.range.start >= position && s.range.start < s.range.end && s.range.end <= len;
+                position = s.range.end;
+                ok
+            })
     }
 
     proptest! {

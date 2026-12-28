@@ -4,6 +4,7 @@
 //! with the window. Nothing about it is ever written to disk.
 
 use crate::fold::{self, Accents, Query, fold};
+use crate::formatted::marks_in;
 use crate::store::{self, NoteEntry};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -428,6 +429,21 @@ impl<'a> Wanted<'a> {
             found: Vec::new(),
             at: at.clone(),
         };
+        // Marks aren't what a note says, unless they are what was looked for.
+        let line = text[..from].rfind('\n').map_or(0, |at| at + 1);
+        let line = if from - line > 4096 { from } else { line };
+        let long = text[at.end..].char_indices().nth(AROUND * 4);
+        let piece = &text[line..long.map_or(text.len(), |(ix, _)| at.end + ix)];
+        let hidden: Vec<_> = marks_in(piece)
+            .into_iter()
+            .map(|mark| line + mark.start..line + mark.end)
+            .filter(|mark| {
+                !places
+                    .iter()
+                    .any(|place| mark.start <= place.start && place.end <= mark.end)
+            })
+            .collect();
+        let mut hidden = hidden.into_iter().peekable();
         if text[..from].chars().next_back().is_none_or(|c| c == '\n') {
             // The marks of a heading or a list aren't what it says.
             let words = text[from..at.start].trim_start_matches(['#', '-', '+', '>', ' ', '\t']);
@@ -447,6 +463,10 @@ impl<'a> Wanted<'a> {
             if count >= AROUND && opened.is_none() || count >= AROUND * 4 {
                 snippet.text.push('\u{2026}');
                 break;
+            }
+            while hidden.next_if(|mark| mark.end <= ix).is_some() {}
+            if hidden.peek().is_some_and(|mark| mark.contains(&ix)) {
+                continue;
             }
             if c.is_whitespace() {
                 if !snippet.text.is_empty() && !snippet.text.ends_with(' ') {
@@ -648,11 +668,8 @@ mod tests {
             assert_eq!(desk.titles(query), ["old"], "{query}");
         }
         let snippet = desk.hits("giay troi").remove(0).snippet.unwrap();
-        assert_eq!(
-            snippet.text,
-            "Một chiếc thuyền *giấy* trôi qua đêm, rất đẹp."
-        );
-        assert_eq!(&snippet.text[snippet.found[0].clone()], "giấy* trôi");
+        assert_eq!(snippet.text, "Một chiếc thuyền giấy trôi qua đêm, rất đẹp.");
+        assert_eq!(&snippet.text[snippet.found[0].clone()], "giấy trôi");
         assert!(desk.titles("thuyen xanh").is_empty());
         assert!(desk.titles("  ").is_empty());
     }
@@ -719,6 +736,20 @@ mod tests {
         let notes = store::scan(desk.dir.path()).unwrap();
         let back = ahead.refreshed(&notes);
         assert_eq!(back.search(&Query::new("unsaved"), 9, None).total, 0);
+    }
+
+    #[test]
+    fn a_snippet_has_words_and_not_marks() {
+        let desk = Desk::new(&[(
+            "a.md",
+            "- [ ] Ask **Mai** about the tide\n- [x] See [the letters](https://example.com/sea)\n\n> `ebb`\n",
+        )]);
+        let snippet = desk.hits("tide").remove(0).snippet.unwrap();
+        assert_eq!(snippet.text, "Ask Mai about the tide See the letters ebb");
+        assert_eq!(&snippet.text[snippet.found[0].clone()], "tide");
+        // An address that was looked for is there to see.
+        let snippet = desk.hits("example").remove(0).snippet.unwrap();
+        assert_eq!(&snippet.text[snippet.found[0].clone()], "example");
     }
 
     #[test]

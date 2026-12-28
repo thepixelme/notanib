@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing) and 4 (search, places, folders, tags, the trash) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -32,6 +32,13 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Folders are folders, and tags are words in the text** (2026-12-28). There is no list of tags anywhere but in the notes.
 - **Where the writer was is in `state.toml`** (2026-12-28), for the last 200 notes, never in the notes.
 - **The open note keeps its place in the list until it is left** (2026-12-28), so "next note" means the same thing while you write.
+- **Formatted text and Markdown are one editor with one text** (2026-12-28). The formatted view only skips the marks when it draws and when the caret moves. There is no second document, so switching can't change a file, and undo is shared.
+- **Formatted is what a new user sees** (2026-12-28), because the owner wants Markdown to be optional knowledge. ⌘/ is remembered.
+- **Marks don't come back when the caret is near** (2026-12-28), unlike in Typora. Text that shifts as the caret passes is what we had just removed in 3.4, and marks that appear need explaining to someone who doesn't know them. ⌘/ shows them all.
+- **What the formatted view can't draw yet, it shows as written** (2026-12-28): tables, images, HTML, footnotes. Hiding part of them would hide what the writer has.
+- **Formatting is refused where it can't be written back exactly** (2026-12-28). Every change of style reads the lines, writes them again unchanged, and compares. If a byte differs, nothing is done.
+- **Copying from the formatted view gives other programs plain words** (2026-12-28), and gives notanib the Markdown.
+- **A small bar for formatting, that can be hidden** (2026-12-28). DESIGN said "no toolbar". The owner asked for a panel to style text, and someone who doesn't know Markdown has to be able to see what is possible.
 
 - **A writing instrument, with a fountain pen's standards** (the owner, 2026-12-28). The pen is a measure of quality, never a decoration: [VISION](docs/VISION.md).
 - **New phase numbers** (the owner, 2026-12-28). Ten phases to 1.0, trust before features. Notes from before that call the foundation "Phase 1".
@@ -61,3 +68,6 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - GPUI doesn't say when the system wants more contrast, and macOS reports the ordinary appearance either way. `contrast.rs` asks AppKit itself, at launch and when the window comes to the front.
 - macOS lets only the app that trashed a file take it out of the Trash again. A shell gets "Operation not permitted". A test of the trash has to clean up in the same process.
 - `accesskit` measures in physical pixels, not points. Forgetting it put everything a screen reader pointed at in the wrong place on a Retina display, and the text it read out was still right, so nobody noticed. Found 2026-12-28 when a click sent through accessibility landed on the wrong line.
+- To judge speed without taking over someone's screen, time the handling of a key and `window.draw` in an off-screen window, in a scratch copy with GPUI's `test-support`. It uses the real fonts, and leaves out only the wait for the display.
+- Four spaces, or a tab, before words make Markdown read them as code. In the formatted view that looked like the words changing by themselves, so there the fourth space and the tab do nothing.
+- Random notes found what examples didn't: a caret inside "ế" written as two characters, and code made only of spaces that ran over two lines. Run `PROPTEST_CASES=40000 cargo test --release -p notanib-core format` after any change to `format.rs` or `formatted.rs`. It takes seconds.

@@ -196,3 +196,24 @@ It takes about a minute. Leave the windows uncovered.
 - Nothing on the main thread may grow with the size of the note without a limit.
 - Draw nothing when nothing changes.
 - Measure before and after any change that could matter, and update this page with the date and commit.
+
+## After Phase 5
+
+2026-12-28, against a build of Phase 4, one after the other on the same Mac, in a window drawn off screen with the real fonts. Milliseconds to handle a key and lay out and draw the whole window, p50 / p99. This is notanib's own work, without the wait for the display, so compare the columns with each other and not with the tables above. "Dense" is 616 KB with twelve pieces of code and many other marks in every line.
+
+| | Phase 4 | Phase 5, formatted |
+| --- | --- | --- |
+| Typing, 10 KB, 300 keys | 0.59 / 1.69 | 1.42 / 2.76 |
+| Typing, 1 MB | 0.53 / 0.78 | 0.70 / 1.05 |
+| Typing, 10 MB | 2.09 / 2.51 | 3.20 / 3.82 |
+| Typing, dense | 1.89 / 2.29 | 4.29 / 5.20 |
+| Turning pages, 10 KB, 100 pages | 0.70 / 1.36 | 0.95 / 2.16 |
+| Turning pages, 1 MB | 1.26 / 2.48 | 1.30 / 1.93 |
+| Turning pages, 10 MB, a second run | 1.28 / 1.86 | 1.40 / 2.16 |
+| Turning pages, dense | 4.20 / 5.61 | 5.40 / 5.95 |
+| Switching views, 10 KB / 1 MB / 10 MB / dense, p50 | | 1.79 / 2.06 / 2.15 / 4.25 |
+| Most memory used, 10 KB / 10 MB | 21 MB / 136 MB | 21 MB / 155 MB |
+
+It costs more: 0.2 to 2.4 ms for a key. The slowest key took 8.0 ms, in the 10 MB note, just inside one frame at 120 Hz. In the first run, turning pages in the 10 MB note gave 0.39 for Phase 4, which didn't repeat.
+
+**Not measured:** start, and the time from a key to the screen itself. Both need windows in front of everything else, and the Mac was in use.

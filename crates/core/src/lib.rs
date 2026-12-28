@@ -5,6 +5,8 @@
 
 pub mod buffer;
 pub mod fold;
+pub mod format;
+pub mod formatted;
 pub mod library;
 pub mod markdown;
 pub mod motion;
