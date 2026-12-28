@@ -41,12 +41,16 @@ Each finding says how we know:
 
 ### 2. A failed save isn't retried when it says it will be. High
 
+**Fixed 2026-12-28.** Retried after 2 seconds, then less often, at most 30 seconds apart.
+
 - **Now (read):** the message says saving will be tried again. It is tried on the next edit, on leaving the window, or on "Try now". Someone who stops typing and waits is not saved.
 - **Why it matters:** a message about safety has to be exactly true.
 - **Do:** retry on a timer that slows down, and when the folder changes. Say what is happening.
 - **Check:** make the folder read-only, type, stop, make it writable. It saves with no action. Test with a fake clock.
 
 ### 3. "Not saved" can appear when nothing is unsaved. Medium
+
+**Fixed 2026-12-28.** A file that can't be read has its own message, which goes when it is over.
 
 - **Now:** making an open, unedited note's file unreadable raises the save-failure strip ("Try now" was seen in the window's accessibility tree). By the code, it also stays after the file is readable again, until something else clears it (read).
 - **Why it matters:** false alarms teach people to ignore real ones.

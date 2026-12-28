@@ -51,7 +51,7 @@ Autosaves, checks of the disk, listing the folder and parsing large notes run in
 
 Each save carries the text's version, so a slow save can't replace a newer one.
 
-On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered when that note is opened. At launch, and on leaving such a note, the app says that writing was kept, even if the file or its folder is gone. Saving it then never replaces another file. Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
+On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered when that note is opened. At launch, and on leaving such a note, the app says that writing was kept, even if the file or its folder is gone. Saving it then never replaces another file. When the disk refuses a save, it is tried again after 2 seconds, then less and less often, up to every 30. If even the recovery copy fails, the notice says so, and the window won't close over the words. Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
 
 **Limits.** Another program can still write in the instant between the check and the rename. Replacing a file breaks hard links to it and doesn't carry over access control lists. A crash can lose up to five seconds of typing, which the owner accepts.
 

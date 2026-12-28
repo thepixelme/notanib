@@ -57,8 +57,7 @@ impl Desk {
     }
 
     fn look(&self, cx: &mut VisualTestContext) {
-        self.workspace
-            .update_in(cx, |this, window, cx| this.look_at_disk(window, cx));
+        self.workspace.update(cx, |this, cx| this.look_at_disk(cx));
         cx.run_until_parked();
         cx.executor().advance_clock(SETTLE * 2);
         cx.run_until_parked();
@@ -387,4 +386,125 @@ async fn kept_text_from_a_folder_that_is_gone_asks_where_to_go(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(target).unwrap(), "mine!");
     assert_eq!(desk.trouble(cx), None);
+}
+
+#[cfg(unix)]
+fn allow(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn aside(desk: &Desk, cx: &mut VisualTestContext) -> Option<String> {
+    desk.workspace
+        .read_with(cx, |this, _| this.note.as_ref()?.aside.clone())
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_failed_save_is_retried_with_nobody_there(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    allow(&desk.path("a.md"), 0o444);
+    cx.simulate_input("words");
+    desk.wait(cx);
+    assert!(desk.trouble(cx).unwrap().starts_with("Failed"));
+    // Long enough to have slowed all the way down.
+    for _ in 0..8 {
+        cx.executor().advance_clock(RETRY_WITHIN);
+        cx.run_until_parked();
+    }
+    assert!(desk.trouble(cx).unwrap().starts_with("Failed"));
+    allow(&desk.path("a.md"), 0o644);
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "words");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_file_that_cannot_be_read_is_not_a_failed_save(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "words")], cx);
+    desk.show("a.md", cx);
+    allow(&desk.path("a.md"), 0o000);
+    desk.look(cx);
+    assert!(desk.trouble(cx).unwrap().starts_with("Unreadable"));
+    allow(&desk.path("a.md"), 0o644);
+    // It goes away by itself.
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(desk.trouble(cx), None);
+    // With unsaved words, it is a failed save, and they are kept.
+    cx.simulate_input("x");
+    allow(&desk.path("a.md"), 0o000);
+    desk.look(cx);
+    assert!(desk.trouble(cx).unwrap().starts_with("Failed"));
+    assert_eq!(aside(&desk, cx), None);
+    allow(&desk.path("a.md"), 0o644);
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md").len(), 6);
+}
+
+#[gpui::test]
+async fn a_choice_stays_open_when_no_copy_can_be_kept(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    assert!(desk.workspace.update(cx, |this, cx| this.flush(cx)));
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Recovered"));
+    // A file where the recovery folder should be.
+    let recovery = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone());
+    fs::remove_dir_all(&recovery).unwrap();
+    fs::write(&recovery, "").unwrap();
+    for _ in 0..3 {
+        cx.simulate_input("?");
+        desk.wait(cx);
+    }
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Recovered"));
+    assert!(aside(&desk, cx).unwrap().contains("Keep this window open"));
+    // Nothing chose to replace this.
+    assert_eq!(desk.read("a.md"), "theirs");
+    // Nor will the window close over words that are nowhere else.
+    assert!(!desk.workspace.update(cx, |this, cx| this.flush(cx)));
+    fs::remove_file(&recovery).unwrap();
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(aside(&desk, cx), None);
+    assert!(desk.workspace.update(cx, |this, cx| this.flush(cx)));
+}
+
+#[gpui::test]
+async fn messages_go_when_they_are_over(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    let said = |desk: &Desk, cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| this.message.is_some())
+    };
+    let settings = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.settings.clone());
+    let reload = |desk: &Desk, cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.reload_settings(window, cx));
+    };
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, "not = [settings").unwrap();
+    reload(&desk, cx);
+    assert!(said(&desk, cx));
+    fs::write(&settings, "").unwrap();
+    reload(&desk, cx);
+    assert!(!said(&desk, cx));
+
+    let away = desk.dir.path().join("away");
+    fs::rename(desk.dir.path().join("notes"), &away).unwrap();
+    desk.look(cx);
+    assert!(said(&desk, cx));
+    fs::rename(&away, desk.dir.path().join("notes")).unwrap();
+    desk.look(cx);
+    assert!(!said(&desk, cx));
 }

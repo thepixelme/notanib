@@ -32,7 +32,7 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 
 1. - [ ] **CI on macOS.** Format, lint, test, build, and `cargo-deny`, in the private GitHub repository. *Every push of code shows the result.*
 2. - [x] **Offer every recovery copy at launch** ([audit 1](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). *The words come back when the file, or its whole folder, is gone.* Both launch messages were seen in the app. Saving from them is covered by tests, not yet by hand.
-3. - [ ] **Honest failures** (audit 2, 3). *A failed save is retried unprompted. No alarm without unsaved words. Each message clears when it is over.*
+3. - [x] **Honest failures** (audit 2, 3). *A failed save is retried unprompted. No alarm without unsaved words. Each message clears when it is over.* By tests; the new messages haven't been looked at in the app yet.
 4. - [ ] **Tests of things going wrong.** Full disk, read-only folder, no permission, file locked, symbolic link, folder renamed or unmounted, another program saving at the same moment. *Each ends with the words in the file or in recovery, and a message that is true.*
 5. - [ ] **Kill it while typing** (audit 6). A script types, kills and compares. *Never a damaged file, and never more than five seconds lost,* which the owner accepts (2026-12-28).
 6. - [ ] **Outside changes in real folders.** iCloud Drive, one other sync service, git checkout, and another editor saving as we do. *Results written down, no silent loss.*
@@ -40,7 +40,7 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 8. - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used. Needs a person.
 9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.*
 10. - [ ] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.*
-11. **Later: Windows and Linux.** CI and the hand checks below on each.
+11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19, which has a published flaw ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) with no fix in version 5.
 12. - [ ] **A day of real writing** by someone other than the author, with problems filed.
 
 ## Hand checks

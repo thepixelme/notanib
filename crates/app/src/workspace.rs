@@ -44,6 +44,9 @@ actions!(
 const SAVE_AFTER: Duration = Duration::from_secs(1);
 /// And the longest typing without a pause can put that off.
 const SAVE_WITHIN: Duration = Duration::from_secs(5);
+/// How soon to try again when the disk refuses, doubling up to the longest.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
+const RETRY_WITHIN: Duration = Duration::from_secs(30);
 /// File events come in bursts.
 const SETTLE: Duration = Duration::from_millis(250);
 const SIDEBAR_WIDTH: f32 = 240.;
@@ -61,14 +64,32 @@ enum Trouble {
     Recovered,
     /// The same, and the file is gone or can't be read.
     Orphaned,
+    /// The file can't be read right now, and nothing written here is unsaved.
+    Unreadable(String),
     Failed(String),
 }
 
 impl Trouble {
-    /// Saving waits for the writer to choose. A failure just tries again.
+    /// Saving waits for the writer to choose. The others just try again.
     fn needs_a_choice(&self) -> bool {
-        !matches!(self, Self::Failed(_))
+        !matches!(self, Self::Failed(_) | Self::Unreadable(_))
     }
+}
+
+/// How writing the text somewhere safe went.
+#[derive(Default)]
+struct Outcome {
+    /// Why it isn't in the file.
+    trouble: Option<Trouble>,
+    /// Why it isn't in the recovery folder either: it is only in memory.
+    unkept: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    Folder,
+    Settings,
+    Other,
 }
 
 struct OpenNote {
@@ -79,7 +100,11 @@ struct OpenNote {
     saved: u64,
     dirty_since: Option<Instant>,
     trouble: Option<Trouble>,
+    /// What else went wrong while in trouble, as a sentence.
+    aside: Option<String>,
     autosave: Option<Task<()>>,
+    retry: Option<Task<()>>,
+    tries: u32,
     _edits: Subscription,
 }
 
@@ -116,7 +141,7 @@ pub struct Workspace {
     /// Where the writer was in notes opened earlier.
     places: HashMap<PathBuf, (Selection, Scroll)>,
     /// Something to say that isn't about saving the open note.
-    message: Option<SharedString>,
+    message: Option<(About, SharedString)>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
     list: UniformListScrollHandle,
@@ -151,7 +176,7 @@ impl Workspace {
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.reload_settings(window, cx);
-                    this.look_at_disk(window, cx);
+                    this.look_at_disk(cx);
                 } else {
                     this.save(cx);
                 }
@@ -161,7 +186,10 @@ impl Workspace {
                 async {}
             }),
         ];
-        let message = settings.as_ref().err().map(|error| settings_error(error));
+        let message = settings
+            .as_ref()
+            .err()
+            .map(|error| (About::Settings, settings_error(error)));
         let mut this = Self {
             paths,
             settings: settings.unwrap_or_default(),
@@ -199,6 +227,20 @@ impl Workspace {
         this
     }
 
+    /// Says something went wrong. While the note is in trouble its own notice is
+    /// showing, so it is said there.
+    fn say(&mut self, text: String) {
+        match &mut self.note {
+            Some(note) if note.trouble.is_some() => note.aside = Some(format!("{text}.")),
+            _ => self.message = Some((About::Other, text.into())),
+        }
+    }
+
+    /// Takes a message away once it is no longer true.
+    fn over(&mut self, about: About) -> bool {
+        self.message.take_if(|(it, _)| *it == about).is_some()
+    }
+
     // The folder.
 
     fn show_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -217,7 +259,7 @@ impl Workspace {
             while receiver.next().await.is_some() {
                 cx.background_executor().timer(SETTLE).await;
                 while receiver.try_recv().is_ok() {}
-                let alive = this.update_in(cx, |this, window, cx| this.look_at_disk(window, cx));
+                let alive = this.update(cx, |this, cx| this.look_at_disk(cx));
                 if alive.is_err() {
                     return;
                 }
@@ -238,10 +280,16 @@ impl Workspace {
             let notes = scan.await;
             this.update(cx, |this, cx| {
                 match notes {
-                    Ok(notes) if notes == this.notes => return,
-                    Ok(notes) => this.notes = notes,
+                    Ok(notes) => {
+                        let over = this.over(About::Folder);
+                        if notes == this.notes && !over {
+                            return;
+                        }
+                        this.notes = notes;
+                    }
                     Err(error) => {
-                        this.message = Some(format!("Can't read the folder: {error}").into());
+                        let text = format!("Can't read the folder: {error}");
+                        this.message = Some((About::Folder, text.into()));
                     }
                 }
                 cx.notify();
@@ -296,10 +344,9 @@ impl Workspace {
                         this.kept.retain(|path| Some(path) != open);
                     }
                     Err(error) => {
-                        this.message = Some(
-                            format!("Can't look for unsaved writing from last time: {error}")
-                                .into(),
-                        );
+                        this.say(format!(
+                            "Can't look for unsaved writing from last time: {error}"
+                        ));
                     }
                 }
                 cx.notify();
@@ -351,12 +398,12 @@ impl Workspace {
             }
             Err(error) => {
                 let title = store::title(path);
-                self.message = Some(format!("Can't open \u{201c}{title}\u{201d}: {error}").into());
+                self.say(format!("Can't open \u{201c}{title}\u{201d}: {error}"));
                 cx.notify();
                 return;
             }
         };
-        self.message = None;
+        self.over(About::Other);
         let editor = cx.new(|cx| {
             let mut editor = Editor::note(file.text().clone(), window, cx);
             editor.set_placeholder("Start writing");
@@ -385,7 +432,10 @@ impl Workspace {
             saved: 0,
             dirty_since: None,
             trouble,
+            aside: None,
             autosave: None,
+            retry: None,
+            tries: 0,
             _edits: edits,
         });
         self.path_changed(window);
@@ -446,18 +496,19 @@ impl Workspace {
         let blocked = note.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
         let work = cx.background_spawn(async move {
             if blocked {
-                return keep_copy(&recovery, &path, &text).map(|()| None);
+                return keep_copy(&recovery, &path, &text, None);
             }
             write(&mut lock(&file), &recovery, &path, &text, version)
         });
         let path = note.path.clone();
         cx.spawn(async move |this, cx| {
-            let result = work.await;
+            let outcome = work.await;
             this.update(cx, |this, cx| {
                 let Some(note) = this.note.as_mut().filter(|note| note.path == path) else {
                     return;
                 };
-                note.settle(result, version, blocked);
+                note.settle(outcome, version, blocked);
+                this.try_again_later(cx);
                 cx.notify();
             })
             .ok();
@@ -479,15 +530,49 @@ impl Workspace {
         let text = note.editor.read(cx).text().clone();
         let blocked = note.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
         let recovery = &self.paths.recovery;
-        let result = if blocked {
-            keep_copy(recovery, &note.path, &text).map(|()| None)
+        let outcome = if blocked {
+            keep_copy(recovery, &note.path, &text, None)
         } else {
             write(&mut lock(&note.file), recovery, &note.path, &text, version)
         };
-        let safe = result.is_ok();
-        note.settle(result, version, blocked);
+        let safe = outcome.unkept.is_none();
+        note.settle(outcome, version, blocked);
+        self.try_again_later(cx);
         cx.notify();
         safe
+    }
+
+    /// Keeps trying while the disk refuses, less and less often. A timer, because
+    /// a failed save can itself touch the folder: trying on every change there
+    /// would never stop.
+    fn try_again_later(&mut self, cx: &mut Context<Self>) {
+        let Some(note) = &mut self.note else { return };
+        let refused = matches!(
+            note.trouble,
+            Some(Trouble::Failed(_) | Trouble::Unreadable(_))
+        );
+        if !refused && note.aside.is_none() {
+            note.tries = 0;
+            note.retry = None;
+            return;
+        }
+        let wait = (RETRY_AFTER * 2_u32.pow(note.tries.min(10))).min(RETRY_WITHIN);
+        note.tries += 1;
+        note.retry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                let reading = this
+                    .note
+                    .as_ref()
+                    .is_some_and(|note| matches!(note.trouble, Some(Trouble::Unreadable(_))));
+                if reading {
+                    this.look_at_note(cx);
+                } else {
+                    this.save(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     fn save_now(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
@@ -522,14 +607,14 @@ impl Workspace {
             Ok(()) => {
                 note.path = path.to_owned();
                 note.saved = version;
-                note.trouble = None;
+                note.calm();
                 note.autosave = None;
                 recovery::clear(&self.paths.recovery, &old);
                 self.path_changed(window);
                 self.scan(cx);
             }
             Err(error) => {
-                self.message = Some(format!("Couldn't save there: {error}").into());
+                self.say(format!("Couldn't save there: {error}"));
             }
         }
         cx.notify();
@@ -538,8 +623,12 @@ impl Workspace {
     // What other programs do.
 
     /// Checks the folder and the open note against the disk.
-    fn look_at_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn look_at_disk(&mut self, cx: &mut Context<Self>) {
         self.scan(cx);
+        self.look_at_note(cx);
+    }
+
+    fn look_at_note(&mut self, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
         let (path, file) = (note.path.clone(), note.file.clone());
         let executor = cx.background_executor().clone();
@@ -553,7 +642,7 @@ impl Workspace {
             executor.timer(SETTLE).await;
             lock(&file).look()
         });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let found = look.await;
             this.update(cx, |this, cx| this.found(&path, found, cx))
                 .ok();
@@ -569,8 +658,11 @@ impl Workspace {
         match disk {
             Disk::Same => {
                 // Put back the way it was, by hand or by a sync service.
-                if matches!(note.trouble, Some(Trouble::Missing)) {
-                    note.trouble = None;
+                if matches!(
+                    note.trouble,
+                    Some(Trouble::Missing | Trouble::Unreadable(_))
+                ) {
+                    note.calm();
                     if dirty {
                         self.schedule_save(cx);
                     }
@@ -582,7 +674,7 @@ impl Workspace {
                 let version = editor.read(cx).version();
                 note.file().accept(contents, version);
                 note.saved = version;
-                note.trouble = None;
+                note.calm();
                 recovery::clear(&self.paths.recovery, path);
             }
             Disk::Changed(_) => {
@@ -598,8 +690,11 @@ impl Workspace {
                 note.trouble = Some(Trouble::Missing);
                 self.save(cx);
             }
+            // Saving will find out what is wrong, and keep a copy.
+            Disk::Unreadable(_) if dirty => self.save(cx),
             Disk::Unreadable(error) => {
-                note.trouble = Some(Trouble::Failed(error.to_string()));
+                note.trouble = Some(Trouble::Unreadable(error.to_string()));
+                self.try_again_later(cx);
             }
         }
         cx.notify();
@@ -613,10 +708,10 @@ impl Workspace {
         match result {
             Ok(()) => {
                 note.saved = version;
-                note.trouble = None;
+                note.calm();
                 recovery::clear(&self.paths.recovery, &note.path);
             }
-            Err(error) => note.trouble = Some(Trouble::Failed(error.to_string())),
+            Err(error) => note.aside = Some(format!("Couldn't save: {error}.")),
         }
         cx.notify();
     }
@@ -631,11 +726,11 @@ impl Workspace {
                 let version = editor.read(cx).version();
                 note.file().accept(contents, version);
                 note.saved = version;
-                note.trouble = None;
+                note.calm();
                 recovery::clear(&self.paths.recovery, &note.path);
             }
             Err(error) => {
-                self.message = Some(format!("Can't read the file: {error}").into());
+                self.say(format!("Can't read the file: {error}"));
             }
         }
         cx.notify();
@@ -657,7 +752,7 @@ impl Workspace {
                 self.scan(cx);
             }
             Err(error) => {
-                self.message = Some(format!("Couldn't save a copy: {error}").into());
+                self.say(format!("Couldn't save a copy: {error}"));
                 cx.notify();
             }
         }
@@ -685,7 +780,7 @@ impl Workspace {
                 self.scan(cx);
             }
             Err(error) => {
-                self.message = Some(format!("Can't make a note here: {error}").into());
+                self.say(format!("Can't make a note here: {error}"));
                 cx.notify();
             }
         }
@@ -736,7 +831,7 @@ impl Workspace {
         match result {
             Ok(renamed) => {
                 if let Some(text) = recovery::read(&self.paths.recovery, &path)
-                    && keep_copy(&self.paths.recovery, &renamed, &text).is_ok()
+                    && recovery::write(&self.paths.recovery, &renamed, &text).is_ok()
                 {
                     recovery::clear(&self.paths.recovery, &path);
                 }
@@ -751,7 +846,7 @@ impl Workspace {
                 self.scan(cx);
             }
             Err(error) => {
-                self.message = Some(format!("Couldn't rename: {error}").into());
+                self.say(format!("Couldn't rename: {error}"));
             }
         }
     }
@@ -797,14 +892,18 @@ impl Workspace {
 
     fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match Settings::load(&self.paths) {
-            Ok(settings) if settings == self.settings => {}
+            Ok(settings) if settings == self.settings => {
+                if self.over(About::Settings) {
+                    cx.notify();
+                }
+            }
             Ok(settings) => {
                 self.settings = settings;
-                self.message = None;
+                self.over(About::Settings);
                 self.set_type(window, cx);
             }
             Err(error) => {
-                self.message = Some(settings_error(&error));
+                self.message = Some((About::Settings, settings_error(&error)));
                 cx.notify();
             }
         }
@@ -826,7 +925,7 @@ impl Workspace {
         match self.paths.ensure_settings() {
             Ok(path) => cx.open_with_system(path),
             Err(error) => {
-                self.message = Some(format!("Can't make the settings file: {error}").into());
+                self.say(format!("Can't make the settings file: {error}"));
                 cx.notify();
             }
         }
@@ -853,47 +952,54 @@ impl Workspace {
 }
 
 impl OpenNote {
+    fn calm(&mut self) {
+        self.trouble = None;
+        self.aside = None;
+        self.retry = None;
+        self.tries = 0;
+    }
+
     /// Takes in how a save ended.
-    fn settle(&mut self, result: Result<Option<Trouble>, String>, version: u64, blocked: bool) {
-        match result {
+    fn settle(&mut self, outcome: Outcome, version: u64, blocked: bool) {
+        let choosing = self.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
+        match outcome.trouble {
             // Kept as a recovery copy. The choice is still open.
-            Ok(None) if blocked => {}
-            Ok(None) => {
+            None if blocked => {}
+            None => {
                 self.saved = self.saved.max(version);
                 // A conflict noticed while this was being written still stands.
-                if matches!(self.trouble, Some(Trouble::Failed(_))) {
+                if !choosing {
                     self.trouble = None;
                 }
             }
-            Ok(trouble) => self.trouble = trouble,
-            Err(error) => self.trouble = Some(Trouble::Failed(error)),
+            Some(Trouble::Failed(_)) if choosing => {}
+            trouble => self.trouble = trouble,
         }
+        self.aside = outcome.unkept.map(|error| {
+            format!("Keep this window open: your writing couldn't be kept anywhere else ({error}).")
+        });
     }
 }
 
-/// Saves, or keeps a recovery copy when it can't. `Err` means neither worked.
-fn write(
-    file: &mut NoteFile,
-    recovery: &Path,
-    path: &Path,
-    text: &Rope,
-    version: u64,
-) -> Result<Option<Trouble>, String> {
+/// Saves, or keeps a recovery copy when it can't.
+fn write(file: &mut NoteFile, recovery: &Path, path: &Path, text: &Rope, version: u64) -> Outcome {
     let trouble = match file.save(text, version) {
         Ok(()) => {
             recovery::clear(recovery, path);
-            return Ok(None);
+            return Outcome::default();
         }
         Err(SaveError::Changed) => Trouble::Changed,
         Err(SaveError::Missing) => Trouble::Missing,
         Err(SaveError::Io(error)) => Trouble::Failed(error.to_string()),
     };
-    keep_copy(recovery, path, text)?;
-    Ok(Some(trouble))
+    keep_copy(recovery, path, text, Some(trouble))
 }
 
-fn keep_copy(recovery: &Path, path: &Path, text: &Rope) -> Result<(), String> {
-    recovery::write(recovery, path, text).map_err(|error| error.to_string())
+fn keep_copy(recovery: &Path, path: &Path, text: &Rope, trouble: Option<Trouble>) -> Outcome {
+    let unkept = recovery::write(recovery, path, text)
+        .err()
+        .map(|error| error.to_string());
+    Outcome { trouble, unkept }
 }
 
 fn settings_error(error: &str) -> SharedString {
@@ -1089,6 +1195,7 @@ impl Workspace {
     /// to know.
     fn notice(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let trouble = self.note.as_ref().and_then(|note| note.trouble.as_ref());
+        let aside = self.note.as_ref().and_then(|note| note.aside.as_ref());
         let text: SharedString = match trouble {
             Some(Trouble::Changed) => {
                 "This note was changed by another program while you were writing.".into()
@@ -1100,12 +1207,19 @@ impl Workspace {
                 "This is writing that was never saved. Its file is gone or can't be read.".into()
             }
             Some(Trouble::Missing) => "This note's file was moved or deleted.".into(),
+            Some(Trouble::Unreadable(error)) => {
+                format!("This note's file can't be read right now: {error}. Nothing is unsaved.")
+                    .into()
+            }
+            Some(Trouble::Failed(error)) if aside.is_some() => {
+                format!("Not saved: {error}. Saving will be tried again.").into()
+            }
             Some(Trouble::Failed(error)) => {
                 format!("Not saved: {error}. Your writing is kept, and saving will be tried again.")
                     .into()
             }
             None => match (&self.message, self.kept.as_slice()) {
-                (Some(message), _) => message.clone(),
+                (Some((_, message)), _) => message.clone(),
                 (None, []) => return None,
                 (None, [path]) => {
                     let title = store::title(path);
@@ -1115,6 +1229,10 @@ impl Workspace {
                     format!("Unsaved writing from {} notes was kept.", paths.len()).into()
                 }
             },
+        };
+        let text = match aside {
+            Some(aside) => format!("{aside} {text}").into(),
+            None => text,
         };
         let mut buttons = Vec::new();
         match trouble {
@@ -1155,6 +1273,10 @@ impl Workspace {
             Some(Trouble::Failed(_)) => buttons.push(
                 button("try-again", "Try now", theme)
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+            ),
+            Some(Trouble::Unreadable(_)) => buttons.push(
+                button("look-again", "Look again", theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.look_at_note(cx))),
             ),
             None if self.message.is_none() => {
                 buttons.push(

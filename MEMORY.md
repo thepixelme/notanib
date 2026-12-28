@@ -37,3 +37,5 @@ The foundation works on macOS. Phase 1 (vision, design direction, audit) is writ
 - The line length setting counts widths of "0". Georgia's is wide, so 68 gives 80 to 90 real characters.
 - The random test of the text buffer found, on about its tenth run, that undo could lose text when a replacement touched a deletion. The editor never makes that edit. Failing cases are kept in `crates/core/proptest-regressions`.
 - To see the light appearance without changing the system, launch with `-NSRequiresAquaSystemAppearance YES` after the path.
+- A failed recovery copy used to turn an open conflict into an ordinary failed save, and the next autosave then replaced the other program's version unasked. Shown by a test on the old code and fixed 2026-12-28. A choice, once open, ends only when the writer makes it.
+- Don't retry a failed save on folder events. The failed attempt can touch the folder itself, and it would never stop. Use the timer.
