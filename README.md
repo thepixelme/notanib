@@ -4,6 +4,8 @@ A fast, quiet Markdown notes app for the desktop, written in Rust with [GPUI](ht
 
 Open it. Start writing. Enjoy writing.
 
+The name joins *nota*, Italian for note, and *nib*, the point of a pen. The aim is a fine writing instrument for the digital world: [why](docs/VISION.md).
+
 ![notanib in the light](docs/images/light.png)
 
 notanib opens a folder of Markdown files and lets you write in them. The files are the notes: there is no database, account or format of its own, and any other program can read and change them.
@@ -56,7 +58,7 @@ Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from you
 
 ## Read more
 
-[Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Dependencies](docs/DEPENDENCIES.md)
+[Vision](docs/VISION.md) · [Design](docs/DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Audit](docs/EXPERIENCE-AUDIT.md) · [Dependencies](docs/DEPENDENCIES.md)
 
 ## Licence
 

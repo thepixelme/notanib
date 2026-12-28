@@ -4,6 +4,8 @@ Instructions for coding agents. People should start with [CONTRIBUTING.md](CONTR
 
 Read [MEMORY.md](MEMORY.md) first: it says where the work stands. Then the doc for what you are changing: [ARCHITECTURE](docs/ARCHITECTURE.md), [EDITOR](docs/EDITOR.md), [PERFORMANCE](docs/PERFORMANCE.md), [DEPENDENCIES](docs/DEPENDENCIES.md).
 
+Before any significant product or interface decision, read [VISION](docs/VISION.md) and [DESIGN](docs/DESIGN.md). Values marked "proposed" in DESIGN are not decisions yet. Work only on the current phase in [PLAN](docs/PLAN.md).
+
 ## What must stay true
 
 1. The name is **notanib**, lowercase, everywhere.

@@ -51,7 +51,7 @@ Autosaves, checks of the disk, listing the folder and parsing large notes run in
 
 Each save carries the text's version, so a slow save can't replace a newer one.
 
-On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered again at the next start. Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
+On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered the next time a note at that path is opened. If the file is gone, nothing offers it yet ([audit](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
 
 **Limits.** Another program can still write in the instant between the check and the rename. Replacing a file breaks hard links to it and doesn't carry over access control lists. A crash can lose up to five seconds of typing.
 
@@ -68,4 +68,4 @@ It draws native windows on the GPU from Rust, on macOS, Windows and Linux, with 
 
 ## Later: search
 
-Files stay the truth, and an index is a cache that can be deleted. The likely choice is SQLite with FTS5: one file, one C library, and more than enough for tens of thousands of notes. Tantivy is a faster engine but a bigger one, with an index to manage. Both would need đ folded to d before indexing. Measure a plain scan of the files first. It may be fast enough to need no index.
+Files stay the truth, and an index is a cache that can be deleted. The likely choice is SQLite with FTS5: one file, one C library, and more than enough for tens of thousands of notes. Tantivy is a faster engine but a bigger one, with an index to manage. Both would need đ folded to d before indexing. Measure a plain scan of the files first. A probe on 2026-12-28 took 151 ms for 10,000 notes of about 2 KB, on one thread with the files already in memory. Using several threads may be enough.

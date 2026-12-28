@@ -14,8 +14,8 @@ MacBook Pro with Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1, built-in display a
 | Memory at rest | < 100 MB | 55 MB | Resident size 96 MB |
 | CPU at rest | < 0.5% | 0.00% | Over 10 s, once the caret stops blinking. About 0.7% while it blinks |
 | Typing to frame | < 16 ms | 5.8 ms typical, 10.2 ms at worst | Handling plus drawing, 200 keys, 10 KB note |
-| Open an ordinary note | < 50 ms | Not timed alone | Starting with a 10 MB note took 5 ms longer than with a 10 KB one |
-| Search 10,000 notes | < 50 ms | Not built | |
+| Open an ordinary note | < 50 ms | Not timed to the frame | Reading and styling 128 KB takes about 1 ms, see [Files](#files) |
+| Search 10,000 notes | < 50 ms | Not built | A probe took 151 ms, see [Files](#files) |
 | Download | < 30 MB | 3.6 MB | Zipped macOS app for Apple silicon |
 
 Typing in larger notes, in milliseconds:
@@ -27,6 +27,19 @@ Typing in larger notes, in milliseconds:
 | 10 MB | 1.21 / 1.58 | 1.9 / 8.1 / 10.6 |
 
 Most of that is waiting for the display's next refresh. Drawing itself takes about 1 ms.
+
+## Files
+
+2026-12-28, `notanib-core` called directly from a small release program outside the repository, same Mac, internal disk, files already in memory. Median and worst, in milliseconds.
+
+| Note | Load | Style the whole note | Safe save, flushed to disk |
+| --- | --- | --- | --- |
+| 10 KB | 0.02 / 0.11 | 0.05 / 0.20 | 9.9 / 23.0 |
+| 128 KB | 0.11 / 0.31 | 0.85 / 1.15 | 10.0 / 14.0 |
+| 1 MB | 0.60 / 1.47 | 4.1 / 6.0 | 11.0 / 13.0 |
+| 10 MB | 2.9 / 4.8 | 33 / 40 | 21 / 35 |
+
+Over 10,000 notes of about 2 KB in 50 folders: listing them takes 16 ms (22 at worst), and reading and searching them all on one thread takes 151 ms (160 at worst). A first read from disk, and other disks, will be slower and haven't been measured.
 
 ## How
 

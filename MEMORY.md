@@ -2,9 +2,9 @@
 
 What a newcomer can't see from the code: where things stand, what was decided and why, what surprised us.
 
-## Where things stand (2026-12-27)
+## Where things stand (2026-12-28)
 
-Phase 1 works on macOS. What is left of it is in [docs/PLAN.md](docs/PLAN.md): Vietnamese typed with a real input method, VoiceOver, and any run on Windows or Linux.
+The foundation works on macOS. Phase 1 (vision, design direction, audit) is written. **Phase 2 has not started**: its list is in [docs/PLAN.md](docs/PLAN.md). Never tried: a real Vietnamese keyboard, VoiceOver, Windows, Linux.
 
 ## Decisions
 
@@ -20,6 +20,10 @@ Phase 1 works on macOS. What is left of it is in [docs/PLAN.md](docs/PLAN.md): V
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
 
+- **A writing instrument, with a fountain pen's standards** (the owner, 2026-12-28). The pen is a measure of quality, never a decoration: [VISION](docs/VISION.md).
+- **New phase numbers** (the owner, 2026-12-28). Ten phases to 1.0, trust before features. Notes from before that call the foundation "Phase 1".
+- **Design values are proposals until someone has written with them** (2026-12-28). The interface was deliberately left as it was in Phase 1.
+
 ## Learned the hard way
 
 - `KeyBinding::new` panics on GPUI's `secondary-` prefix. Use `main_key!` in `keys.rs`.
@@ -28,3 +32,6 @@ Phase 1 works on macOS. What is left of it is in [docs/PLAN.md](docs/PLAN.md): V
 - Building GPUI's shaders ahead of time needs Xcode's separate Metal Toolchain. We use `runtime_shaders` instead, which compiles them at launch. Start time meets its goal anyway.
 - Right after drawing, macOS counts about 110 MB more graphics memory for the app, and lets go of it within seconds. Measure memory at rest.
 - SQLite's `remove_diacritics 2` finds "viết" for "viet" but not "đẹp" for "dep" (tried on 3.54.1). Search will need its own folding of đ.
+- The line length setting counts widths of "0". Georgia's is wide, so 68 gives 80 to 90 real characters.
+- A recovery copy is offered only when its own path is opened. Delete the file and quit, and the words are safe but never mentioned (seen 2026-12-28, not fixed yet).
+- To see the light appearance without changing the system, launch with `-NSRequiresAquaSystemAppearance YES` after the path.

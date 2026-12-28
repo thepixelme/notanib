@@ -30,7 +30,7 @@ GPUI brings most of the few hundred crates in the tree. That is the largest cost
 
 notanib is MIT. Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. No crate is available only under the GPL.
 
-Downloads must include the notices of what they contain, GPUI's Apache-2.0 licence among them. **The bundle script doesn't do that yet**, so don't hand out its builds. It is in [the plan](PLAN.md#phase-2-ready-to-share).
+Downloads must include the notices of what they contain, GPUI's Apache-2.0 licence among them. **The bundle script doesn't do that yet**, so don't hand out its builds. It is in [the roadmap](ROADMAP.md#phase-9-public-beta).
 
 ## Upgrading
 

@@ -1,10 +1,10 @@
 # Plan
 
-`[x]` means done and checked on macOS 27. Anything beyond Phase 2 is in the [roadmap](ROADMAP.md).
+What is done, what is next, and how we will know. Later phases are in the [roadmap](ROADMAP.md). `[x]` means done and checked, on macOS 27 unless it says otherwise.
 
-## Phase 1: an editor you can trust
+The phases were renumbered on 2026-12-28. Commits and notes from before then call the foundation "Phase 1".
 
-**Done when** you can launch notanib, open a folder, browse, create, edit comfortably, save, close and reopen without losing anything, on every platform we claim.
+## Done: the foundation
 
 - [x] Window, resizing, light and dark, shortcuts, menus
 - [x] Editing: caret, selection, words, rows, clipboard, undo, wrapping, scrolling
@@ -14,13 +14,38 @@
 - [x] Open a folder, list, create, open, rename, save, save as, autosave
 - [x] Outside changes, conflicts, missing files, recovery copies
 - [x] Tests of the core and the views
-- [x] Release measurements on one Mac
-- [ ] **Vietnamese by hand, on macOS.** Type a paragraph with Apple's Telex and with a popular third-party keyboard, including fixing accents mid-word and undo. Tests simulate both ways these keyboards work, but no real one has been used.
-- [ ] **VoiceOver by hand.** It reads the note, the caret and the list, and names every button.
-- [ ] **A day of real writing** by someone other than the author, with problems filed.
-- [ ] **Windows and Linux.** Builds, tests pass, and the hand checks below. Needs a machine or CI for each.
+- [x] Release measurements on one Mac ([PERFORMANCE](PERFORMANCE.md))
 
-### Hand checks
+What it never had is carried into Phase 2: a real Vietnamese keyboard, VoiceOver, a day of real writing, Windows and Linux.
+
+## Done: Phase 1, vision and foundations
+
+- [x] [VISION](VISION.md), [DESIGN](DESIGN.md) and the [experience audit](EXPERIENCE-AUDIT.md)
+- [x] This plan and the roadmap in the new order
+- [ ] The owner agrees with the direction
+
+## Next: Phase 2, reliability and trust
+
+**Done when** we have tried hard to make notanib lose words on every platform we claim, and it didn't, and a change that would break that is caught before it lands.
+
+Not started. In this order:
+
+1. - [ ] **CI on macOS, Windows and Linux.** Format, lint, test, build, and `cargo-deny`. *Every push shows all three.* First, because the other two systems may bring surprises.
+2. - [ ] **Offer every recovery copy at launch** ([audit 1](EXPERIENCE-AUDIT.md#1-recovered-words-can-become-invisible-high)). *The audit's steps bring the words back. A test that failed before.*
+3. - [ ] **Honest failures** (audit 2, 3). *A failed save is retried unprompted. No alarm without unsaved words. Each message clears when it is over.*
+4. - [ ] **Tests of things going wrong.** Full disk, read-only folder, no permission, file locked, symbolic link, folder renamed or unmounted, another program saving at the same moment. *Each ends with the words in the file or in recovery, and a message that is true.*
+5. - [ ] **Kill it while typing** (audit 6). A script types, kills and compares. *Never a damaged file. The most lost is written down, and the owner accepts it or we shorten it.*
+6. - [ ] **Outside changes in real folders.** iCloud Drive, one other sync service, git checkout, and another editor saving as we do. *Results written down, no silent loss.*
+7. - [ ] **Main thread and needless work** (audit 4, 5). Measure with a slow file layer, then move only what needs it. *No file operation holds a frame over 16 ms. Our own save causes no new listing.*
+8. - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used. Needs a person.
+9. - [ ] **Keyboard and VoiceOver, first pass** (audit 7, 8). *Every action works without a mouse. VoiceOver reads the note, the caret, the list and its selection, and names every button. What GPUI prevents is written down.*
+10. - [ ] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.*
+11. - [ ] **The hand checks below on Windows and Linux.** Needs a machine for each.
+12. - [ ] **A day of real writing** by someone other than the author, with problems filed.
+
+Items 2 to 5 need nothing from anyone and can start while item 1 is decided.
+
+## Hand checks
 
 Run these on each platform, and after every GPUI upgrade:
 
@@ -32,19 +57,6 @@ Run these on each platform, and after every GPUI upgrade:
 6. Switch the system between light and dark.
 7. Open a 10 MB note, scroll through it and type at the end.
 
-## Phase 2: ready to share
-
-**Done when** a stranger can download notanib, open it without warnings, and find any note.
-
-- [ ] CI on the three systems: format, lint, test, build. *Every push shows all three.*
-- [ ] Search across the folder. *Under 50 ms for 10,000 notes; "dep" finds "đẹp".*
-- [ ] Find in the note.
-- [ ] Move a note to the system trash.
-- [ ] Remember the caret and scroll position between runs.
-- [ ] App icon.
-- [ ] Third-party licence notices in every download, made by `cargo-about`; `cargo-deny` in CI.
-- [ ] Signed downloads: Developer ID and notarization on macOS, a signed installer on Windows, and a Flatpak or AppImage on Linux.
-
 ## Risks
 
 | Risk | What we do |
@@ -52,4 +64,7 @@ Run these on each platform, and after every GPUI upgrade:
 | GPUI is young and pre-1.0, with many open issues on Windows and Linux | Pin it, upgrade alone, keep the core free of it, try the other platforms before adding features |
 | GPUI puts the caret wrong in right-to-left and mixed text | Say so. Fix upstream, or build on its glyph positions |
 | Screen readers can read the note but not move the selection | Needs a small change in GPUI, or an action on our side |
+| Rows of different heights (headings) and hanging indents touch scrolling, clicks and the caret | Prototype and measure in Phase 3 before settling the design |
+| Slow, synced or network folders have never been tried | Phase 2, items 6 and 7 |
+| Linux limits how many folders a program may watch | Try a very large folder in Phase 2. Fall back to checking when the window is entered |
 | One Mac is all we have measured | Say so beside every number |
