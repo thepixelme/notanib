@@ -152,7 +152,14 @@ pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<
         )));
     }
 
-    let temporary = Temporary::create(&target).map_err(SaveError::Io)?;
+    let temporary = Temporary::create(&target).map_err(|error| {
+        // The whole folder is gone, and the note with it.
+        if expected.is_some() && error.kind() == io::ErrorKind::NotFound {
+            SaveError::Missing
+        } else {
+            SaveError::Io(error)
+        }
+    })?;
     temporary
         .fill(new, old.is_some().then_some(target.as_path()))
         .map_err(SaveError::Io)?;

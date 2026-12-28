@@ -19,7 +19,7 @@ NOTANIB_HOME=/tmp/notanib cargo run -- path/to/sample/notes
 
 1. Keep it to one thing.
 2. Add a test. For a bug, one that fails without the fix.
-3. Run `cargo fmt --check`, `cargo clippy --all-targets --all-features` and `cargo test`.
+3. Run `cargo fmt --check`, `cargo clippy --all-targets --all-features` and `cargo test`. If you touch saving, also `cargo test -- --include-ignored`, which fills a small disk image (macOS).
 4. Try it in the app, and say which system you tried it on.
 5. Update the doc it affects. Use a conventional commit message, such as `fix: keep the caret in view after paste`.
 

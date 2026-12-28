@@ -213,7 +213,8 @@ async fn a_deleted_note_keeps_its_text_and_can_be_saved_again(cx: &mut TestAppCo
     assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
     assert_eq!(desk.text(cx), "words");
     assert!(!desk.path("a.md").exists());
-    desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore(window, cx));
     assert_eq!(desk.read("a.md"), "words");
     assert_eq!(desk.trouble(cx), None);
 }
@@ -507,4 +508,187 @@ async fn messages_go_when_they_are_over(cx: &mut TestAppContext) {
     fs::rename(&away, desk.dir.path().join("notes")).unwrap();
     desk.look(cx);
     assert!(!said(&desk, cx));
+}
+
+/// Types into `a.md` while `path` refuses, then lets go of it. The words must
+/// be kept at once, said to be unsaved, and end up in the file unprompted.
+#[cfg(unix)]
+fn refused_then_allowed(
+    desk: &Desk,
+    refuse: impl FnOnce(),
+    allow: impl FnOnce(),
+    cx: &mut VisualTestContext,
+) {
+    desk.show("a.md", cx);
+    refuse();
+    cx.simulate_input("words");
+    desk.wait(cx);
+    let trouble = desk.trouble(cx);
+    let copy = desk.workspace.read_with(cx, |this, _| {
+        recovery::read(&this.paths.recovery, &desk.path("a.md"))
+    });
+    allow();
+    assert!(trouble.unwrap().starts_with("Failed"));
+    assert_eq!(copy.unwrap(), "words");
+    assert_eq!(desk.read("a.md"), "");
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md"), "words");
+    // Nothing of ours is left lying about.
+    let names: Vec<_> = fs::read_dir(desk.dir.path().join("notes"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["a.md"]);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn survives_a_folder_that_cannot_be_written(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    let folder = desk.dir.path().join("notes");
+    refused_then_allowed(
+        &desk,
+        || allow(&folder, 0o555),
+        || allow(&folder, 0o755),
+        cx,
+    );
+}
+
+#[cfg(target_os = "macos")]
+fn run(program: &str, args: &[&str]) {
+    let done = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{program} {args:?}: {done:?}");
+}
+
+/// "Locked" in the Finder's Get Info. The file's permissions don't show it.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn survives_a_locked_file(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    let path = desk.path("a.md");
+    let path = path.to_str().unwrap();
+    refused_then_allowed(
+        &desk,
+        || run("chflags", &["uchg", path]),
+        || run("chflags", &["nouchg", path]),
+        cx,
+    );
+}
+
+#[gpui::test]
+async fn a_folder_that_moves_keeps_the_words(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    let folder = desk.dir.path().join("notes");
+    let away = desk.dir.path().join("away");
+    fs::rename(&folder, &away).unwrap();
+    cx.simulate_input("words");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    // The folder isn't made again behind the writer's back.
+    assert!(!folder.exists());
+    // Back where it was, the note carries on.
+    fs::rename(&away, &folder).unwrap();
+    desk.look(cx);
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md"), "words");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn writes_through_a_link(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let real = desk.dir.path().join("real.md");
+    fs::write(&real, "").unwrap();
+    std::os::unix::fs::symlink(&real, desk.path("a.md")).unwrap();
+    desk.show("a.md", cx);
+    cx.simulate_input("words");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(fs::read_to_string(&real).unwrap(), "words");
+    assert!(desk.path("a.md").is_symlink());
+}
+
+/// A small disk of its own, thrown out when done.
+#[cfg(target_os = "macos")]
+struct SmallDisk {
+    at: PathBuf,
+}
+
+#[cfg(target_os = "macos")]
+impl SmallDisk {
+    fn insert(dir: &Path) -> Self {
+        let image = dir.join("small.dmg");
+        let at = dir.join("notes");
+        fs::create_dir_all(&at).unwrap();
+        let (image, mount) = (image.to_str().unwrap(), at.to_str().unwrap());
+        let create = ["create", "-quiet", "-size", "4m", "-fs", "HFS+", image];
+        run("hdiutil", &create);
+        let attach = ["attach", "-quiet", "-nobrowse", "-mountpoint", mount, image];
+        run("hdiutil", &attach);
+        Self { at }
+    }
+
+    fn eject(&self) {
+        let at = self.at.to_str().unwrap();
+        run("hdiutil", &["detach", "-quiet", "-force", at]);
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for SmallDisk {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("hdiutil")
+            .args(["detach", "-quiet", "-force"])
+            .arg(&self.at)
+            .output();
+    }
+}
+
+/// Slow, and it mounts a disk, so it runs only when asked:
+/// `cargo test -- --include-ignored`. CI asks.
+#[cfg(target_os = "macos")]
+#[ignore = "mounts a disk image"]
+#[gpui::test]
+async fn survives_a_full_disk_and_an_ejected_one(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let disk = SmallDisk::insert(dir.path());
+    fs::write(disk.at.join("a.md"), "old").unwrap();
+    let (desk, cx) = Desk::reopen(dir, cx);
+    desk.show("a.md", cx);
+    let words = "word ".repeat(100_000);
+    let filler = disk.at.join("filler");
+    let mut file = fs::File::create(&filler).unwrap();
+    while std::io::Write::write_all(&mut file, &[0; 4096]).is_ok() {}
+    drop(file);
+
+    let paste = |text: &str, cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+        cx.dispatch_action(crate::editor::Paste);
+        desk.wait(cx);
+    };
+    paste(&words, cx);
+    assert!(desk.trouble(cx).unwrap().starts_with("Failed"));
+    assert_eq!(aside(&desk, cx), None);
+    assert_eq!(desk.read("a.md"), "old");
+
+    fs::remove_file(&filler).unwrap();
+    cx.executor().advance_clock(RETRY_WITHIN);
+    cx.run_until_parked();
+    assert_eq!(desk.trouble(cx), None);
+    assert_eq!(desk.read("a.md").len(), words.len() + 3);
+
+    disk.eject();
+    paste("more", cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    let copy = desk.workspace.read_with(cx, |this, _| {
+        recovery::read(&this.paths.recovery, &desk.path("a.md"))
+    });
+    assert_eq!(copy.unwrap().byte_len(), words.len() + 7);
 }

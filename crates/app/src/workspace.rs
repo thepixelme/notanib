@@ -362,8 +362,9 @@ impl Workspace {
         }
     }
 
-    /// Puts unsaved text whose file is gone back into a file. It never replaces
-    /// one: a file that can't be read is still somebody's.
+    /// Puts text whose file is gone back into a file, asking where if its folder
+    /// is gone too. It never replaces one: a file that can't be read is still
+    /// somebody's.
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
         if !note.path.parent().is_some_and(Path::is_dir) {
@@ -1253,7 +1254,7 @@ impl Workspace {
             Some(Trouble::Missing) => {
                 buttons.push(
                     button("save-again", "Save it again", theme)
-                        .on_click(cx.listener(|this, _, _, cx| this.keep_mine(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
                 );
                 buttons.push(
                     button("discard", "Close it", theme)
