@@ -1,0 +1,364 @@
+First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+0..0	left	0..0	
+0..0	right	1..1	
+0..0	alt-left	0..0	
+0..0	alt-right	5..5	
+0..0	cmd-left	0..0	
+0..0	cmd-right	32..32	
+0..0	ctrl-a	0..0	
+0..0	ctrl-e	32..32	
+0..0	alt-up	0..0	
+0..0	alt-down	32..32	
+0..0	cmd-up	0..0	
+0..0	cmd-down	100..100	
+0..0	shift-left	0..0	
+0..0	shift-right	0..1	
+0..0	alt-shift-left	0..0	
+0..0	alt-shift-right	0..5	
+0..0	cmd-shift-left	0..0	
+0..0	cmd-shift-right	0..32	
+0..0	ctrl-shift-a	0..0	
+0..0	ctrl-shift-e	0..32	
+0..0	alt-shift-up	0..0	
+0..0	alt-shift-down	0..32	
+0..0	cmd-shift-up	0..0	
+0..0	cmd-shift-down	0..100	
+0..0	backspace	0..0	
+0..0	delete	0..0	irst line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+0..0	alt-backspace	0..0	
+0..0	alt-delete	0..0	 line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+0..0	cmd-backspace	0..0	
+0..0	ctrl-k	0..0	¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	left	7..7	
+8..8	right	9..9	
+8..8	alt-left	6..6	
+8..8	alt-right	10..10	
+8..8	cmd-left	0..0	
+8..8	cmd-right	32..32	
+8..8	ctrl-a	0..0	
+8..8	ctrl-e	32..32	
+8..8	alt-up	0..0	
+8..8	alt-down	32..32	
+8..8	cmd-up	0..0	
+8..8	cmd-down	100..100	
+8..8	shift-left	7..8	
+8..8	shift-right	8..9	
+8..8	alt-shift-left	6..8	
+8..8	alt-shift-right	8..10	
+8..8	cmd-shift-left	0..8	
+8..8	cmd-shift-right	8..32	
+8..8	ctrl-shift-a	0..8	
+8..8	ctrl-shift-e	8..32	
+8..8	alt-shift-up	0..8	
+8..8	alt-shift-down	8..32	
+8..8	cmd-shift-up	0..8	
+8..8	cmd-shift-down	8..100	
+8..8	backspace	7..7	First lne, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	delete	8..8	First lie, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	alt-backspace	6..6	First ne, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	alt-delete	8..8	First li, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	cmd-backspace	0..0	ne, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	ctrl-k	8..8	First li¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+33..33	left	32..32	
+33..33	right	34..34	
+33..33	alt-left	26..26	
+33..33	alt-right	40..40	
+33..33	cmd-left	33..33	
+33..33	cmd-right	33..33	
+33..33	ctrl-a	33..33	
+33..33	ctrl-e	33..33	
+33..33	alt-up	0..0	
+33..33	alt-down	93..93	
+33..33	cmd-up	0..0	
+33..33	cmd-down	100..100	
+33..33	shift-left	32..33	
+33..33	shift-right	33..34	
+33..33	alt-shift-left	26..33	
+33..33	alt-shift-right	33..40	
+33..33	cmd-shift-left	33..33	
+33..33	cmd-shift-right	33..33	
+33..33	ctrl-shift-a	33..33	
+33..33	ctrl-shift-e	33..33	
+33..33	alt-shift-up	0..33	
+33..33	alt-shift-down	33..93	
+33..33	cmd-shift-up	0..33	
+33..33	cmd-shift-down	33..100	
+33..33	backspace	32..32	First line, with **bold** words.¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+33..33	delete	33..33	First line, with **bold** words.¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+33..33	alt-backspace	26..26	First line, with **bold** ¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+33..33	alt-delete	33..33	First line, with **bold** words.¶ paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+33..33	cmd-backspace	33..33	
+33..33	ctrl-k	33..33	First line, with **bold** words.¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+34..34	left	33..33	
+34..34	right	35..35	
+34..34	alt-left	26..26	
+34..34	alt-right	40..40	
+34..34	cmd-left	34..34	
+34..34	cmd-right	93..93	
+34..34	ctrl-a	34..34	
+34..34	ctrl-e	93..93	
+34..34	alt-up	33..33	
+34..34	alt-down	93..93	
+34..34	cmd-up	0..0	
+34..34	cmd-down	100..100	
+34..34	shift-left	33..34	
+34..34	shift-right	34..35	
+34..34	alt-shift-left	26..34	
+34..34	alt-shift-right	34..40	
+34..34	cmd-shift-left	34..34	
+34..34	cmd-shift-right	34..93	
+34..34	ctrl-shift-a	34..34	
+34..34	ctrl-shift-e	34..93	
+34..34	alt-shift-up	33..34	
+34..34	alt-shift-down	34..93	
+34..34	cmd-shift-up	0..34	
+34..34	cmd-shift-down	34..100	
+34..34	backspace	33..33	First line, with **bold** words.¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+34..34	delete	34..34	First line, with **bold** words.¶¶econd paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+34..34	alt-backspace	26..26	First line, with **bold** Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+34..34	alt-delete	34..34	First line, with **bold** words.¶¶ paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+34..34	cmd-backspace	34..34	
+34..34	ctrl-k	34..34	First line, with **bold** words.¶¶¶Third¶
+54..54	left	53..53	
+54..54	right	55..55	
+54..54	alt-left	52..52	
+54..54	alt-right	56..56	
+54..54	cmd-left	34..34	
+54..54	cmd-right	93..93	
+54..54	ctrl-a	34..34	
+54..54	ctrl-e	93..93	
+54..54	alt-up	34..34	
+54..54	alt-down	93..93	
+54..54	cmd-up	0..0	
+54..54	cmd-down	100..100	
+54..54	shift-left	53..54	
+54..54	shift-right	54..55	
+54..54	alt-shift-left	52..54	
+54..54	alt-shift-right	54..56	
+54..54	cmd-shift-left	34..54	
+54..54	cmd-shift-right	54..93	
+54..54	ctrl-shift-a	34..54	
+54..54	ctrl-shift-e	54..93	
+54..54	alt-shift-up	34..54	
+54..54	alt-shift-down	54..93	
+54..54	cmd-shift-up	0..54	
+54..54	cmd-shift-down	54..100	
+54..54	backspace	53..53	First line, with **bold** words.¶¶Second paragraph: i's snake_case, 3.14 and Tiếng Việt.¶Third¶
+54..54	delete	54..54	First line, with **bold** words.¶¶Second paragraph: its snake_case, 3.14 and Tiếng Việt.¶Third¶
+54..54	alt-backspace	52..52	First line, with **bold** words.¶¶Second paragraph: 's snake_case, 3.14 and Tiếng Việt.¶Third¶
+54..54	alt-delete	54..54	First line, with **bold** words.¶¶Second paragraph: it snake_case, 3.14 and Tiếng Việt.¶Third¶
+54..54	cmd-backspace	34..34	First line, with **bold** words.¶¶'s snake_case, 3.14 and Tiếng Việt.¶Third¶
+54..54	ctrl-k	54..54	First line, with **bold** words.¶¶Second paragraph: it¶Third¶
+93..93	left	92..92	
+93..93	right	94..94	
+93..93	alt-left	86..86	
+93..93	alt-right	99..99	
+93..93	cmd-left	34..34	
+93..93	cmd-right	93..93	
+93..93	ctrl-a	34..34	
+93..93	ctrl-e	93..93	
+93..93	alt-up	34..34	
+93..93	alt-down	99..99	
+93..93	cmd-up	0..0	
+93..93	cmd-down	100..100	
+93..93	shift-left	92..93	
+93..93	shift-right	93..94	
+93..93	alt-shift-left	86..93	
+93..93	alt-shift-right	93..99	
+93..93	cmd-shift-left	34..93	
+93..93	cmd-shift-right	93..93	
+93..93	ctrl-shift-a	34..93	
+93..93	ctrl-shift-e	93..93	
+93..93	alt-shift-up	34..93	
+93..93	alt-shift-down	93..99	
+93..93	cmd-shift-up	0..93	
+93..93	cmd-shift-down	93..100	
+93..93	backspace	92..92	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt¶Third¶
+93..93	delete	93..93	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.Third¶
+93..93	alt-backspace	86..86	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng ¶Third¶
+93..93	alt-delete	93..93	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶
+93..93	cmd-backspace	34..34	First line, with **bold** words.¶¶¶Third¶
+93..93	ctrl-k	93..93	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.Third¶
+100..100	left	99..99	
+100..100	right	100..100	
+100..100	alt-left	94..94	
+100..100	alt-right	100..100	
+100..100	cmd-left	100..100	
+100..100	cmd-right	100..100	
+100..100	ctrl-a	100..100	
+100..100	ctrl-e	100..100	
+100..100	alt-up	94..94	
+100..100	alt-down	100..100	
+100..100	cmd-up	0..0	
+100..100	cmd-down	100..100	
+100..100	shift-left	99..100	
+100..100	shift-right	100..100	
+100..100	alt-shift-left	94..100	
+100..100	alt-shift-right	100..100	
+100..100	cmd-shift-left	100..100	
+100..100	cmd-shift-right	100..100	
+100..100	ctrl-shift-a	100..100	
+100..100	ctrl-shift-e	100..100	
+100..100	alt-shift-up	94..100	
+100..100	alt-shift-down	100..100	
+100..100	cmd-shift-up	0..100	
+100..100	cmd-shift-down	100..100	
+100..100	backspace	99..99	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third
+100..100	delete	100..100	
+100..100	alt-backspace	94..94	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶
+100..100	alt-delete	100..100	
+100..100	cmd-backspace	100..100	
+100..100	ctrl-k	100..100	
+6..12	left	6..6	
+6..12	right	12..12	
+6..12	alt-left	0..0	
+6..12	alt-right	16..16	
+6..12	cmd-left	0..0	
+6..12	cmd-right	32..32	
+6..12	ctrl-a	0..0	
+6..12	ctrl-e	32..32	
+6..12	alt-up	0..0	
+6..12	alt-down	32..32	
+6..12	cmd-up	0..0	
+6..12	cmd-down	100..100	
+6..12	shift-left	6..11	
+6..12	shift-right	6..13	
+6..12	alt-shift-left	6..6	
+6..12	alt-shift-right	6..16	
+6..12	cmd-shift-left	0..12	
+6..12	cmd-shift-right	6..32	
+6..12	ctrl-shift-a	0..12	
+6..12	ctrl-shift-e	6..32	
+6..12	alt-shift-up	0..12	
+6..12	alt-shift-down	6..32	
+6..12	cmd-shift-up	0..12	
+6..12	cmd-shift-down	6..100	
+6..12	backspace	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+6..12	delete	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+6..12	alt-backspace	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+6..12	alt-delete	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+6..12	cmd-backspace	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+6..12	ctrl-k	6..6	First with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	left	41..41	
+41..50	right	50..50	
+41..50	alt-left	34..34	
+41..50	alt-right	56..56	
+41..50	cmd-left	34..34	
+41..50	cmd-right	93..93	
+41..50	ctrl-a	34..34	
+41..50	ctrl-e	93..93	
+41..50	alt-up	34..34	
+41..50	alt-down	93..93	
+41..50	cmd-up	0..0	
+41..50	cmd-down	100..100	
+41..50	shift-left	41..49	
+41..50	shift-right	41..51	
+41..50	alt-shift-left	41..41	
+41..50	alt-shift-right	41..56	
+41..50	cmd-shift-left	34..50	
+41..50	cmd-shift-right	41..93	
+41..50	ctrl-shift-a	34..50	
+41..50	ctrl-shift-e	41..93	
+41..50	alt-shift-up	34..50	
+41..50	alt-shift-down	41..93	
+41..50	cmd-shift-up	0..50	
+41..50	cmd-shift-down	41..100	
+41..50	backspace	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	delete	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	alt-backspace	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	alt-delete	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	cmd-backspace	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+41..50	ctrl-k	41..41	First line, with **bold** words.¶¶Second : it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	left	8..8	
+8..42	right	42..42	
+8..42	alt-left	6..6	
+8..42	alt-right	50..50	
+8..42	cmd-left	0..0	
+8..42	cmd-right	93..93	
+8..42	ctrl-a	0..0	
+8..42	ctrl-e	93..93	
+8..42	alt-up	0..0	
+8..42	alt-down	93..93	
+8..42	cmd-up	0..0	
+8..42	cmd-down	100..100	
+8..42	shift-left	8..41	
+8..42	shift-right	8..43	
+8..42	alt-shift-left	8..41	
+8..42	alt-shift-right	8..50	
+8..42	cmd-shift-left	8..34	
+8..42	cmd-shift-right	8..93	
+8..42	ctrl-shift-a	8..34	
+8..42	ctrl-shift-e	8..93	
+8..42	alt-shift-up	8..34	
+8..42	alt-shift-down	8..93	
+8..42	cmd-shift-up	0..42	
+8..42	cmd-shift-down	8..100	
+8..42	backspace	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	delete	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	alt-backspace	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	alt-delete	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	cmd-backspace	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..42	ctrl-k	8..8	First liaragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+0..0	cmd-shift-left cmd-shift-right	0..32	
+0..0	alt-shift-up alt-shift-down	0..32	
+0..0	cmd-shift-up cmd-shift-down	0..100	
+0..0	alt-shift-left alt-shift-right	0..5	
+0..0	alt-shift-right alt-shift-left	0..0	
+0..0	shift-left shift-right	0..1	
+0..0	ctrl-k ctrl-k	0..0	¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+0..0	alt-down alt-down	33..33	
+0..0	alt-up alt-up	0..0	
+8..8	cmd-shift-left cmd-shift-right	0..32	
+8..8	alt-shift-up alt-shift-down	0..32	
+8..8	cmd-shift-up cmd-shift-down	0..100	
+8..8	alt-shift-left alt-shift-right	6..10	
+8..8	alt-shift-right alt-shift-left	6..10	
+8..8	shift-left shift-right	8..8	
+8..8	ctrl-k ctrl-k	8..8	First li¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶Third¶
+8..8	alt-down alt-down	33..33	
+8..8	alt-up alt-up	0..0	
+33..33	cmd-shift-left cmd-shift-right	33..33	
+33..33	alt-shift-up alt-shift-down	32..33	
+33..33	cmd-shift-up cmd-shift-down	0..100	
+33..33	alt-shift-left alt-shift-right	31..33	
+33..33	alt-shift-right alt-shift-left	33..34	
+33..33	shift-left shift-right	33..33	
+33..33	ctrl-k ctrl-k	33..33	First line, with **bold** words.¶¶Third¶
+33..33	alt-down alt-down	99..99	
+33..33	alt-up alt-up	0..0	
+34..34	cmd-shift-left cmd-shift-right	34..93	
+34..34	alt-shift-up alt-shift-down	33..93	
+34..34	cmd-shift-up cmd-shift-down	0..100	
+34..34	alt-shift-left alt-shift-right	31..34	
+34..34	alt-shift-right alt-shift-left	34..34	
+34..34	shift-left shift-right	34..34	
+34..34	ctrl-k ctrl-k	34..34	First line, with **bold** words.¶¶Third¶
+34..34	alt-down alt-down	99..99	
+34..34	alt-up alt-up	0..0	
+54..54	cmd-shift-left cmd-shift-right	34..93	
+54..54	alt-shift-up alt-shift-down	34..93	
+54..54	cmd-shift-up cmd-shift-down	0..100	
+54..54	alt-shift-left alt-shift-right	52..56	
+54..54	alt-shift-right alt-shift-left	52..56	
+54..54	shift-left shift-right	54..54	
+54..54	ctrl-k ctrl-k	54..54	First line, with **bold** words.¶¶Second paragraph: itThird¶
+54..54	alt-down alt-down	99..99	
+54..54	alt-up alt-up	33..33	
+93..93	cmd-shift-left cmd-shift-right	93..93	
+93..93	alt-shift-up alt-shift-down	93..93	
+93..93	cmd-shift-up cmd-shift-down	0..100	
+93..93	alt-shift-left alt-shift-right	92..93	
+93..93	alt-shift-right alt-shift-left	93..94	
+93..93	shift-left shift-right	93..93	
+93..93	ctrl-k ctrl-k	93..93	First line, with **bold** words.¶¶Second paragraph: it's snake_case, 3.14 and Tiếng Việt.¶
+93..93	alt-down alt-down	100..100	
+93..93	alt-up alt-up	33..33	
+100..100	cmd-shift-left cmd-shift-right	100..100	
+100..100	alt-shift-up alt-shift-down	99..100	
+100..100	cmd-shift-up cmd-shift-down	100..100	
+100..100	alt-shift-left alt-shift-right	99..100	
+100..100	alt-shift-right alt-shift-left	94..100	
+100..100	shift-left shift-right	100..100	
+100..100	ctrl-k ctrl-k	100..100	
+100..100	alt-down alt-down	100..100	
+100..100	alt-up alt-up	34..34	

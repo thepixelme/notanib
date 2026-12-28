@@ -44,6 +44,8 @@ It has no telemetry and never uses the network.
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⌘,` | Settings |
 
+In the text, keys do what they do in any Mac text view: `⌥` moves by word and paragraph, `⌘` to the ends of the row and the note, `⇧` selects, and `Home`, `End`, `Page Up` and `Page Down` look around without moving the caret. `⌃L` brings the caret to the middle.
+
 Settings are a commented TOML file: font, size, line height, code font and line length. Themes are in the View menu, and [the guide](docs/THEMES.md) shows how to make one.
 
 ## Build it

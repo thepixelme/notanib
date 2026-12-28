@@ -60,6 +60,11 @@ impl Part {
             size = sizes.words;
         }
         let line = shape(text.clone(), size, runs, wrap, window);
+        if wrap.is_some_and(|wrap| pushed_by_a_space(&line, &text, wrap))
+            && let Some(part) = Self::mixed(&text, runs, sizes, wrap, window)
+        {
+            return part;
+        }
         let breaks = line.wrap_boundaries().iter().map(|boundary| {
             let glyph = &line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix];
             (glyph.index, glyph.position.x)
@@ -167,6 +172,27 @@ fn shape(
         .unwrap_or_default()
 }
 
+/// Whether a word that fits its row was sent to the next one because the space
+/// after it doesn't. GPUI does that, so a word being typed would jump away when
+/// the space bar is pressed. A space can hang over the edge, where it isn't seen.
+fn pushed_by_a_space(line: &WrappedLine, text: &str, wrap: Pixels) -> bool {
+    let runs = line.runs();
+    let mut spaces = runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter())
+        .filter(|glyph| text.as_bytes()[glyph.index] == b' ')
+        .peekable();
+    let mut start = px(0.);
+    line.wrap_boundaries().iter().any(|boundary| {
+        let first = &runs[boundary.run_ix].glyphs[boundary.glyph_ix];
+        while spaces.next_if(|space| space.index < first.index).is_some() {}
+        let row = std::mem::replace(&mut start, first.position.x);
+        spaces
+            .peek()
+            .is_some_and(|space| space.position.x - row <= wrap)
+    })
+}
+
 /// Wraps glyphs that GPUI can't, as it would. `glyphs` are in the order of the
 /// text, each with its byte and its distance from the start.
 fn breaks(
@@ -181,11 +207,13 @@ fn breaks(
     let mut first = 0;
     for at in 0..glyphs.len() {
         let (end, right) = *glyphs.get(at + 1).unwrap_or(&(text.len(), width));
-        if right - glyphs[first].1 <= wrap || at == first {
+        let space = text.as_bytes()[glyphs[at].0] == b' ';
+        if right - glyphs[first].1 <= wrap || at == first || space {
             continue;
         }
         let row = &text[glyphs[first].0..end];
-        let from = glyphs[first].0 + last_break(row, &runs[0], window).unwrap_or(row.len());
+        let last = after_a_space(row).or_else(|| last_break(row, &runs[0], window));
+        let from = glyphs[first].0 + last.unwrap_or(row.len());
         // Without a place to break, the word is cut where the row is full.
         first = glyphs[..at]
             .partition_point(|(ix, _)| *ix < from)
@@ -193,6 +221,24 @@ fn breaks(
         breaks.push(glyphs[first]);
     }
     breaks
+}
+
+/// The last place a row may break, if that is plainly after a space: the word
+/// that doesn't fit and the one before it are ordinary. [`last_break`] knows
+/// every case, but has to shape the row again.
+fn after_a_space(row: &str) -> Option<usize> {
+    let letter = |c: char| {
+        matches!(c, '0'..='9' | '*' | '_')
+            || c.is_alphabetic()
+                && matches!(c, 'A'..='z' | '\u{c0}'..='\u{24f}' | '\u{1e00}'..='\u{1eff}')
+    };
+    let stop = |c: char| matches!(c, ',' | '.' | ':' | ';');
+    let (before, word) = row.rsplit_once(' ')?;
+    let before = before.trim_end_matches(' ');
+    let plain = before.ends_with(|c| letter(c) || stop(c))
+        && word.starts_with(letter)
+        && word.chars().all(|c| letter(c) || stop(c));
+    plain.then(|| row.len() - word.len())
 }
 
 /// The last place a row may break, by the rules GPUI follows. It keeps them to
@@ -247,7 +293,7 @@ mod tests {
 
     /// The test platform draws every font alike. So pieces of one size, joined,
     /// must wrap where GPUI wraps the same text, with every glyph in its place.
-    /// (In rows narrower than a word GPUI can leave a row with only a space.)
+    /// Where a space would push a word off its row, both wrap it as we do.
     #[gpui::test]
     fn joined_pieces_wrap_as_one_text_does(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, _| Empty);
@@ -272,6 +318,7 @@ mod tests {
             }
             runs.last_mut().unwrap().len -= 1;
             runs.retain(|run| run.len > 0);
+            let mut even = 0;
             for wrap in (180..700).step_by(3) {
                 let shape = |code: f32, window: &Window| {
                     let sizes = Sizes {
@@ -284,7 +331,8 @@ mod tests {
                 };
                 let (whole, joined) =
                     cx.update(|window, _| (shape(18., window), shape(18.00001, window)));
-                assert!(matches!(whole.drawing, Drawing::Even(_)));
+                even += usize::from(matches!(whole.drawing, Drawing::Even(_)));
+                assert!(!pushed(&whole, wrap as f32 + 0.5), "{text:?} at {wrap}");
                 let Drawing::Mixed(pieces) = &joined.drawing else {
                     panic!("one size");
                 };
@@ -304,6 +352,48 @@ mod tests {
                 }
                 assert_eq!(end.0, joined.breaks.len());
             }
+            assert!(even > 80, "{text:?}: {even}");
         }
+    }
+
+    /// Whether some row starts with a word that had room in the one before.
+    fn pushed(part: &Part, wrap: f32) -> bool {
+        let glyphs = || part.layout.runs.iter().flat_map(|run| run.glyphs.iter());
+        let mut start = px(0.);
+        part.breaks.iter().any(|(ix, x)| {
+            let row = std::mem::replace(&mut start, *x);
+            glyphs()
+                .filter(|glyph| glyph.index >= *ix)
+                .find(|glyph| part.text.as_bytes()[glyph.index] == b' ')
+                .is_some_and(|space| space.position.x - row <= px(wrap))
+        })
+    }
+
+    #[gpui::test]
+    fn the_quick_way_to_find_a_break_agrees_with_the_sure_one(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+        let run = TextRun {
+            len: 0,
+            font: font("Words"),
+            color: hsla(0., 0., 0., 1.),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let text = "Một buổi sáng yên tĩnh, she said.  Then (all of it) 3 pens, e-mail and/or \
+                    “quoted” 日本 語 x! y? it's **bold** _so_, 3.5: a.b,c;d ( z ) end .x";
+        let mut quick = 0;
+        for (start, _) in text.match_indices(' ') {
+            let start = start + 1;
+            for (at, c) in text[start..].char_indices().filter(|(_, c)| *c != ' ') {
+                let row = &text[start..start + at + c.len_utf8()];
+                if let Some(found) = after_a_space(row) {
+                    quick += 1;
+                    let sure = cx.update(|window, _| last_break(row, &run, window));
+                    assert_eq!(Some(found), sure, "{row:?}");
+                }
+            }
+        }
+        assert!(quick > 200, "{quick}");
     }
 }

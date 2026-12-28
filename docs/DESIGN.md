@@ -190,8 +190,9 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 ## Caret and selection
 
-- The caret is 2 px wide, 1.25 times the font size high, in the accent colour. It blinks ten times and then rests. Both are **now**, and stay.
+- The caret is 2 px wide, 1.25 times the size of the letters beside it, so it is taller in a heading, in the accent colour. It is lit at once by every key, blinks ten times and then rests. It doesn't blink in a window that isn't in front.
 - It moves instantly. A gliding caret adds delay to the one thing that must have none.
+- A Shift-click goes on by words or paragraphs if the click before it chose them. Clicking under the last line goes to the end.
 - The selection is a quiet tint of the accent, and grey when the window is inactive. Ink on it stays above 7:1, and everything else above 4.5:1.
 
 ## Feedback and motion
@@ -199,6 +200,9 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 - A press shows in the next frame. Hover only changes a background.
 - Saving is silent. Anything that puts words at risk is said once, in a strip filled with the alarm colour above the text, in plain words with the choices beside it. It stays until it is settled and goes away when it is. Smaller news, such as a mistake in the settings or a theme, is a quiet strip that can be dismissed. It never takes the place of the first kind.
 - Keyboard focus is visible on every control: a 2 px accent ring.
+- Scrolling is the trackpad's own movement, nothing added. Everything on the page moves by the same whole number of screen pixels, so nothing shakes. A key or a click stops the page from coasting.
+- The page moves only when asked. Changing the window's width or the text size keeps the caret's row still, or the top row if the caret is out of view.
+- The scroll bar keeps one size for a note and can be pulled.
 - Nothing is animated today. Anything added later lasts at most 120 ms, never delays input, and is off when the system asks for reduced motion.
 
 ## Icons

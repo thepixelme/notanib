@@ -6,7 +6,7 @@
 //! bytes to hide.
 
 use crate::buffer::Edit;
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag};
 use std::ops::Range;
 
 /// A set of styles that apply to the same bytes.
@@ -59,62 +59,70 @@ pub fn options() -> Options {
         | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
 }
 
+/// Finds the styles in a note. They are Markdown's, but for three things that
+/// would change the page around someone still typing them:
+///
+/// - `#` alone is not a heading until there is a space after it.
+/// - One or two marks under a line don't make that line a heading. They are how
+///   a list starts. Three do.
+/// - A block of code that is never closed ends at the first blank line, not at
+///   the end of the note.
 pub fn highlight(text: &str) -> Highlights {
     let mut painter = Painter {
         spans: Vec::new(),
         position: 0,
         text,
     };
-    let mut styles = vec![Style::PLAIN];
-    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
-        let style = *styles.last().unwrap_or(&Style::PLAIN);
-        match event {
-            Event::Start(tag) => {
-                painter.syntax_until(range.start, style);
-                styles.push(match tag {
-                    Tag::Heading { level, .. } => style.with(Style::HEADING).with(match level {
-                        HeadingLevel::H1 => Style::LEVEL_1,
-                        HeadingLevel::H2 => Style::LEVEL_2,
-                        HeadingLevel::H3 => Style::LEVEL_3,
-                        _ => Style::PLAIN,
-                    }),
-                    Tag::BlockQuote(_) => style.with(Style::QUOTE),
-                    Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_) => {
-                        style.with(Style::CODE).with(Style::BLOCK)
-                    }
-                    Tag::Emphasis => style.with(Style::EMPHASIS),
-                    Tag::Strong => style.with(Style::STRONG),
-                    Tag::Strikethrough => style.with(Style::STRIKE),
-                    Tag::Link { .. } | Tag::Image { .. } => style.with(Style::LINK),
-                    _ => style,
-                });
-            }
-            Event::End(_) => {
-                painter.syntax_until(range.end, style);
-                styles.pop();
-            }
-            Event::Text(_) => painter.leaf(range, style),
-            Event::Code(_) => {
-                let ticks = text[range.clone()]
-                    .bytes()
-                    .take_while(|b| *b == b'`')
-                    .count();
-                let style = style.with(Style::CODE);
-                painter.leaf(range.start + ticks..range.end - ticks, style);
-                painter.syntax_until(range.end, style);
-            }
-            Event::Html(_) | Event::InlineHtml(_) => {
-                painter.leaf(range, style.with(Style::CODE));
-            }
-            // Breaks, rules, task markers and footnote references are syntax,
-            // which the next leaf or end event paints.
-            _ => {}
+    let mut from = 0;
+    // Each turn but the first starts after a block that was never closed, of
+    // which a note has one or two. The limit keeps a strange one quick.
+    for turn in 0..8 {
+        match painter.paint(from, turn < 7) {
+            Some(rest) => from = rest,
+            None => break,
         }
     }
     painter.syntax_until(text.len(), Style::PLAIN);
     Highlights {
         spans: painter.spans,
     }
+}
+
+/// Where to go on from, if the block of code at `block` runs to the end of the
+/// note only because nothing closes it.
+fn unclosed(text: &str, block: &Range<usize>) -> Option<usize> {
+    if block.end < text.trim_end().len() {
+        return None;
+    }
+    let code = &text[block.clone()];
+    let fence = code.trim_start();
+    let mark = fence.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let marks = |line: &str| line.len() - line.trim_start_matches(mark).len();
+    let long = marks(fence);
+    let last = code.trim_end().lines().last()?;
+    let last = last.trim_start_matches([' ', '\t', '>']);
+    let closed = code.trim().contains('\n') && marks(last) >= long && marks(last) == last.len();
+    if closed {
+        return None;
+    }
+    let mut at = block.start;
+    for line in code.split_inclusive('\n') {
+        at += line.len();
+        if line.trim().is_empty() {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// Whether a heading is only half typed. See [`highlight`].
+fn begun(heading: &str) -> bool {
+    let heading = heading.trim_end_matches(['\r', '\n']);
+    if heading.starts_with('#') {
+        return heading.bytes().all(|b| b == b'#');
+    }
+    let under = heading.lines().last().unwrap_or_default();
+    under.trim_start_matches([' ', '\t', '>']).trim_end().len() < 3
 }
 
 struct Painter<'a> {
@@ -124,6 +132,78 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
+    /// Paints the styles from `from` on. If `split`, it stops after a block of
+    /// code that nothing closes, and says where.
+    fn paint(&mut self, from: usize, split: bool) -> Option<usize> {
+        let text = self.text;
+        let mut styles = vec![Style::PLAIN];
+        for (event, range) in Parser::new_ext(&text[from..], options()).into_offset_iter() {
+            let range = from + range.start..from + range.end;
+            let style = *styles.last().unwrap_or(&Style::PLAIN);
+            match event {
+                Event::Start(tag) => {
+                    self.syntax_until(range.start, style);
+                    if split
+                        && styles.len() == 1
+                        && matches!(tag, Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+                        && let Some(rest) = unclosed(text, &range)
+                    {
+                        let block = style.with(Style::CODE).with(Style::BLOCK);
+                        let end = range.start + text[range.start..rest].trim_end().len();
+                        let first = text[range.start..end]
+                            .find('\n')
+                            .unwrap_or(end - range.start);
+                        self.syntax_until(range.start + first, block);
+                        self.push(range.start + first..end, block);
+                        self.position = rest;
+                        return Some(rest);
+                    }
+                    styles.push(match tag {
+                        Tag::Heading { .. } if begun(&text[range.clone()]) => style,
+                        Tag::Heading { level, .. } => {
+                            style.with(Style::HEADING).with(match level {
+                                HeadingLevel::H1 => Style::LEVEL_1,
+                                HeadingLevel::H2 => Style::LEVEL_2,
+                                HeadingLevel::H3 => Style::LEVEL_3,
+                                _ => Style::PLAIN,
+                            })
+                        }
+                        Tag::BlockQuote(_) => style.with(Style::QUOTE),
+                        Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_) => {
+                            style.with(Style::CODE).with(Style::BLOCK)
+                        }
+                        Tag::Emphasis => style.with(Style::EMPHASIS),
+                        Tag::Strong => style.with(Style::STRONG),
+                        Tag::Strikethrough => style.with(Style::STRIKE),
+                        Tag::Link { .. } | Tag::Image { .. } => style.with(Style::LINK),
+                        _ => style,
+                    });
+                }
+                Event::End(_) => {
+                    self.syntax_until(range.end, style);
+                    styles.pop();
+                }
+                Event::Text(_) => self.leaf(range, style),
+                Event::Code(_) => {
+                    let ticks = text[range.clone()]
+                        .bytes()
+                        .take_while(|b| *b == b'`')
+                        .count();
+                    let style = style.with(Style::CODE);
+                    self.leaf(range.start + ticks..range.end - ticks, style);
+                    self.syntax_until(range.end, style);
+                }
+                Event::Html(_) | Event::InlineHtml(_) => {
+                    self.leaf(range, style.with(Style::CODE));
+                }
+                // Breaks, rules, task markers and footnote references are syntax,
+                // which the next leaf or end event paints.
+                _ => {}
+            }
+        }
+        None
+    }
+
     fn push(&mut self, range: Range<usize>, style: Style) {
         // Events can overlap where the parser expands a tab.
         let range = range.start.max(self.position)..range.end;
@@ -257,6 +337,52 @@ mod tests {
         assert!(code[0].1.has(Style::SYNTAX) && code[2].1.has(Style::SYNTAX));
         assert!(styled("---\ntitle: x\n---\n\nhi")[0].1.has(Style::CODE));
         assert_eq!(styled("plain words"), []);
+    }
+
+    #[test]
+    fn half_typed_marks_leave_the_words_around_them_alone() {
+        // A list, a rule or a heading, begun under a line of words.
+        for text in [
+            "words\n-",
+            "words\n--",
+            "words\n=",
+            "#",
+            "##",
+            "words\n#\nwords",
+        ] {
+            let heading = |(_, style): &(&str, Style)| style.has(Style::HEADING);
+            assert!(!styled(text).iter().any(heading), "{text:?}");
+        }
+        for text in ["words\n---", "words\n===", "# ", "## a", "#\ta"] {
+            let heading = |(_, style): &(&str, Style)| style.has(Style::HEADING);
+            assert!(styled(text).iter().any(heading), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn code_never_closed_ends_at_a_blank_line() {
+        let block = |text: &str| -> Vec<String> {
+            styled(text)
+                .into_iter()
+                .filter(|(_, style)| style.has(Style::BLOCK))
+                .map(|(text, _)| text.to_owned())
+                .collect()
+        };
+        let after = "\n\n## Two\n\nwords *here*\n";
+        assert_eq!(block(&format!("one\n\n```{after}")), ["```"]);
+        assert_eq!(
+            block(&format!("```rust\nlet a;{after}")),
+            ["```rust", "\nlet a;"]
+        );
+        let text = format!("```rust\nlet a;{after}");
+        assert!(styled(&text).contains(&("Two", Style::HEADING.with(Style::LEVEL_2))));
+        assert!(styled(&text).contains(&("here", Style::EMPHASIS)));
+        // Closed, or at the end, it is what Markdown says.
+        assert_eq!(block("```\na\n\nb\n```\n").concat(), "```\na\n\nb\n```");
+        assert_eq!(block("~~~~\na\n\nb\n~~~~\n\n").len(), 3);
+        assert_eq!(block("```\na\nb"), ["```\n", "a\nb"]);
+        // Many of them take no longer.
+        highlight(&"```\na\n\n~~~~\n\n".repeat(20_000));
     }
 
     #[test]

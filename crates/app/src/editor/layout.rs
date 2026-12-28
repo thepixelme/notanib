@@ -51,6 +51,9 @@ pub struct Line {
     /// Where the words start, in every row.
     pub indent: Pixels,
     pub words: Part,
+    /// How far right the caret goes. A space at the end of a row can hang over
+    /// the edge of the column, and the caret stays there with the words.
+    pub edge: Pixels,
     pub rows: SmallVec<[Row; 4]>,
 }
 
@@ -69,6 +72,7 @@ impl Line {
         marker: Option<Part>,
         hang: bool,
         words: Part,
+        edge: Pixels,
     ) -> Self {
         let skip = marker.as_ref().map_or(0, |marker| marker.text.len());
         let width = marker.as_ref().map_or(px(0.), |marker| marker.layout.width);
@@ -101,6 +105,7 @@ impl Line {
             marker_x,
             indent,
             words,
+            edge,
             rows,
         }
     }
@@ -144,7 +149,7 @@ impl Line {
         out.extend(
             stops(&self.words, words, *x)
                 .into_iter()
-                .map(|(ix, x)| (skip + ix, self.indent + x)),
+                .map(|(ix, x)| (skip + ix, (self.indent + x).min(self.edge))),
         );
         out
     }

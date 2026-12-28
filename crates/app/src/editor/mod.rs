@@ -2,6 +2,8 @@
 //! input methods into edits. It knows nothing about files.
 
 mod element;
+#[cfg(test)]
+mod feel_tests;
 mod input;
 mod layout;
 mod part;
@@ -13,9 +15,9 @@ use crate::theme::Theme;
 pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, MouseDownEvent,
-    Pixels, Point, Render, Role, SharedString, Subscription, Task, Window, accesskit, actions, div,
-    prelude::*, px, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
+    MouseDownEvent, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent, SharedString,
+    Subscription, Task, TouchPhase, Window, accesskit, actions, div, point, prelude::*, px, size,
 };
 use layout::Line;
 use notanib_core::markdown::{self, Highlights};
@@ -23,7 +25,7 @@ use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 actions!(
     editor,
@@ -36,6 +38,10 @@ actions!(
         MoveWordRight,
         MoveToRowStart,
         MoveToRowEnd,
+        MoveToLineStart,
+        MoveToLineEnd,
+        MoveParagraphUp,
+        MoveParagraphDown,
         MoveToStart,
         MoveToEnd,
         PageUp,
@@ -48,17 +54,30 @@ actions!(
         SelectWordRight,
         SelectToRowStart,
         SelectToRowEnd,
+        SelectToLineStart,
+        SelectToLineEnd,
+        SelectParagraphUp,
+        SelectParagraphDown,
         SelectToStart,
         SelectToEnd,
         SelectPageUp,
         SelectPageDown,
         SelectAll,
+        ScrollPageUp,
+        ScrollPageDown,
+        ScrollToStart,
+        ScrollToEnd,
+        ScrollToCaret,
         Backspace,
         Delete,
         DeleteWordLeft,
         DeleteWordRight,
         DeleteToRowStart,
         DeleteToRowEnd,
+        Kill,
+        Yank,
+        Transpose,
+        SplitLine,
         NewLine,
         Indent,
         Undo,
@@ -96,12 +115,48 @@ pub struct Scroll {
     pub offset: Pixels,
 }
 
+#[derive(Clone)]
 struct Drag {
     /// What the first click selected. Dragging never shrinks below it.
     origin: Range<usize>,
     clicks: usize,
     position: Point<Pixels>,
+    /// The mouse has moved since it was pressed.
+    moved: bool,
+    /// When the view last scrolled because the mouse was past its edge.
+    scrolled: Option<Instant>,
 }
+
+/// What the fingers on a trackpad are doing.
+#[derive(Clone, Copy, PartialEq)]
+enum Swipe {
+    /// Scrolling, or not there. A mouse's wheel is always this.
+    Free,
+    /// They let go, and the page may still be coasting.
+    Coasting,
+    /// The writer went on to something else, last coasting at this time.
+    Stopped(Instant),
+}
+
+/// Coasting sends a movement for every frame. After a gap longer than this it
+/// has ended, and what comes next is new.
+const COAST_GAP: Duration = Duration::from_millis(100);
+
+/// A place in the text to hold still while the text around it is laid out anew.
+#[derive(Clone, Copy)]
+struct Hold {
+    offset: usize,
+    upstream: bool,
+    /// The top of its row, from the top of the view.
+    top: Pixels,
+}
+
+/// What Kill took, for Yank to give back, as in every Mac text view. It isn't
+/// the clipboard.
+#[derive(Default)]
+struct Killed(String);
+
+impl Global for Killed {}
 
 /// Why the caret has to be in view.
 #[derive(Clone, Copy, PartialEq)]
@@ -120,8 +175,30 @@ enum Motion {
     Page(i32),
     RowStart,
     RowEnd,
+    LineStart,
+    LineEnd,
+    Paragraph(i32),
     Start,
     End,
+}
+
+impl Motion {
+    fn is_forward(self) -> bool {
+        match self {
+            Self::Right | Self::WordRight | Self::RowEnd | Self::LineEnd | Self::End => true,
+            Self::Rows(by) | Self::Page(by) | Self::Paragraph(by) => by > 0,
+            _ => false,
+        }
+    }
+
+    /// Selecting this way back over where the selection began keeps what was
+    /// selected, and grows the other side.
+    fn grows(self) -> bool {
+        !matches!(
+            self,
+            Self::Left | Self::Right | Self::Rows(_) | Self::Page(_)
+        )
+    }
 }
 
 pub struct Editor {
@@ -148,6 +225,18 @@ pub struct Editor {
     caret_shown: bool,
     blink: Option<Task<()>>,
     drag: Option<Drag>,
+    /// The last drag and what it selected, for a click with Shift to go on from.
+    dragged: Option<(Drag, Selection)>,
+    /// How far down the scroll bar's handle the mouse holds it.
+    grab: Option<Pixels>,
+    swipe: Swipe,
+    /// As far down as the view goes, in the last frame.
+    end: Scroll,
+    hold: Option<Hold>,
+    /// What the last frame was laid out with: the column and the type.
+    setting: Option<(Pixels, Typography)>,
+    /// The note's version after a kill. Another right after adds to it.
+    killed: Option<u64>,
     frame: Rc<RefCell<Option<Rc<Frame>>>>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -188,7 +277,15 @@ impl Editor {
                 this.blink = None;
                 cx.notify();
             }),
-            cx.observe_window_activation(window, |this, _, cx| this.show_caret(cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.show_caret(cx);
+                } else {
+                    // No caret is drawn, so there is nothing to blink.
+                    this.blink = None;
+                    cx.notify();
+                }
+            }),
         ];
         Self {
             buffer,
@@ -210,6 +307,13 @@ impl Editor {
             caret_shown: true,
             blink: None,
             drag: None,
+            dragged: None,
+            grab: None,
+            swipe: Swipe::Free,
+            end: Scroll::default(),
+            hold: None,
+            setting: None,
+            killed: None,
             frame: Rc::default(),
             focus,
             _subscriptions: subscriptions,
@@ -288,6 +392,7 @@ impl Editor {
         self.upstream = false;
         // What was under the mouse has moved.
         self.drag = None;
+        self.hold = None;
         self.highlights.apply(edit);
         self.parse(cx);
         cx.emit(EditorEvent::Edited);
@@ -335,13 +440,67 @@ impl Editor {
 
     fn delete_to(&mut self, motion: Motion, window: &mut Window, cx: &mut Context<Self>) {
         let (range, merge) = if self.selection.is_empty() {
-            let (to, _) = self.target(motion, window, cx);
             let at = self.selection.head;
+            let (to, _) = self.target(motion, (at, self.upstream), window, cx);
             (at.min(to)..at.max(to), Merge::Deleting)
         } else {
             (self.selection.range(), Merge::Never)
         };
         self.replace(range, "", merge, None, cx);
+    }
+
+    /// Takes the rest of the paragraph, or its break if there is no more.
+    fn kill(&mut self, _: &Kill, _: &mut Window, cx: &mut Context<Self>) {
+        let mut range = self.selection.range();
+        if range.is_empty() {
+            let at = range.start;
+            range.end = self.buffer.line_range(self.buffer.line_of(at)).end;
+            if range.is_empty() {
+                range.end = self.buffer.next_grapheme(at);
+            }
+        }
+        if range.is_empty() {
+            return;
+        }
+        let goes_on = self.killed == Some(self.buffer.version());
+        let text = self.buffer.slice(range.clone()).into_owned();
+        let killed = &mut cx.default_global::<Killed>().0;
+        if !goes_on {
+            killed.clear();
+        }
+        killed.push_str(&text);
+        self.replace(range, "", Merge::Deleting, None, cx);
+        self.killed = Some(self.buffer.version());
+    }
+
+    fn yank(&mut self, _: &Yank, _: &mut Window, cx: &mut Context<Self>) {
+        let text = cx.default_global::<Killed>().0.clone();
+        self.insert(&text, Merge::Never, cx);
+    }
+
+    /// Swaps the characters either side of the caret, or the last two of a line.
+    fn transpose(&mut self, _: &Transpose, _: &mut Window, cx: &mut Context<Self>) {
+        let line = self
+            .buffer
+            .line_range(self.buffer.line_of(self.selection.head));
+        let mut at = self.selection.head;
+        if at == line.end && at > line.start {
+            at = self.buffer.previous_grapheme(at);
+        }
+        if !self.selection.is_empty() || at == line.start {
+            return;
+        }
+        let start = self.buffer.previous_grapheme(at);
+        let end = self.buffer.next_grapheme(at);
+        let swapped = [at..end, start..at].map(|range| self.buffer.slice(range).into_owned());
+        self.replace(start..end, &swapped.concat(), Merge::Never, None, cx);
+    }
+
+    /// Breaks the line after the caret.
+    fn split_line(&mut self, _: &SplitLine, _: &mut Window, cx: &mut Context<Self>) {
+        let after = Selection::caret(self.selection.range().start);
+        let text = self.buffer.with_note_endings("\n");
+        self.replace(self.selection.range(), &text, Merge::Never, Some(after), cx);
     }
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -401,8 +560,14 @@ impl Editor {
         Shaper::new(self, view, window, cx).line(self, number, window)
     }
 
-    fn target(&self, motion: Motion, window: &Window, cx: &App) -> (usize, bool) {
-        let at = self.selection.head;
+    /// Where a motion goes from a place, and whether that is upstream of a wrap.
+    fn target(
+        &self,
+        motion: Motion,
+        (at, upstream): (usize, bool),
+        window: &Window,
+        cx: &App,
+    ) -> (usize, bool) {
         let buffer = &self.buffer;
         let offset = match motion {
             Motion::Left => buffer.previous_grapheme(at),
@@ -410,11 +575,15 @@ impl Editor {
             Motion::WordLeft => buffer.previous_word_start(at),
             Motion::WordRight if cfg!(target_os = "windows") => buffer.next_word_start(at),
             Motion::WordRight => buffer.next_word_end(at),
+            Motion::LineStart => buffer.line_start(buffer.line_of(at)),
+            Motion::LineEnd => buffer.line_range(buffer.line_of(at)).end,
+            Motion::Paragraph(by) if by < 0 => buffer.previous_paragraph(at),
+            Motion::Paragraph(_) => buffer.next_paragraph(at),
             Motion::Start => 0,
             Motion::End => buffer.len(),
             Motion::RowStart | Motion::RowEnd => {
                 let line = self.line(buffer.line_of(at), window, cx);
-                let row = line.row_of(at, self.upstream);
+                let row = line.row_of(at, upstream);
                 let range = &line.rows[row].range;
                 return if matches!(motion, Motion::RowStart) {
                     (line.start + range.start, false)
@@ -422,66 +591,113 @@ impl Editor {
                     (line.start + range.end, row + 1 < line.rows.len())
                 };
             }
-            Motion::Rows(rows) => return self.move_rows(rows, window, cx),
-            Motion::Page(pages) => {
-                let rows = self.frame.borrow().as_ref().map_or(20, |frame| {
-                    (frame.bounds.size.height / frame.line_height) as i32 - 3
-                });
-                return self.move_rows(pages * rows.max(1), window, cx);
-            }
+            // These need a column to keep, so `go` sees to them.
+            Motion::Rows(_) | Motion::Page(_) => at,
         };
         (offset, false)
     }
 
-    fn move_rows(&self, rows: i32, window: &Window, cx: &App) -> (usize, bool) {
-        let at = self.selection.head;
+    /// The row a number of rows, or as many as fit in a height, from the one
+    /// that holds a place. Also how far away it is, and whether the text ended
+    /// before that.
+    fn row_from(
+        &self,
+        (at, upstream): (usize, bool),
+        forward: bool,
+        rows: usize,
+        height: Pixels,
+        window: &Window,
+        cx: &App,
+    ) -> (Rc<Line>, usize, Pixels, bool) {
         let mut line = self.line(self.buffer.line_of(at), window, cx);
-        let mut row = line.row_of(at, self.upstream);
-        let x = self.goal.unwrap_or_else(|| line.x_of(at, row));
-        for _ in 0..rows.unsigned_abs() {
-            if rows < 0 {
+        let mut row = line.row_of(at, upstream);
+        let mut gone = px(0.);
+        for _ in 0..rows {
+            let (next, to, by) = if !forward {
                 if row > 0 {
-                    row -= 1;
+                    (line.clone(), row - 1, line.row_height)
                 } else if line.number > 0 {
-                    line = self.line(line.number - 1, window, cx);
-                    row = line.rows.len() - 1;
+                    let next = self.line(line.number - 1, window, cx);
+                    let last = next.rows.len() - 1;
+                    let by = line.lead + next.row_height;
+                    (next, last, by)
                 } else {
-                    return (0, false);
+                    return (line, row, gone, true);
                 }
             } else if row + 1 < line.rows.len() {
-                row += 1;
+                (line.clone(), row + 1, line.row_height)
             } else if line.number + 1 < self.buffer.line_count() {
-                line = self.line(line.number + 1, window, cx);
-                row = 0;
+                let next = self.line(line.number + 1, window, cx);
+                let by = line.row_height + next.lead;
+                (next, 0, by)
             } else {
-                return (self.buffer.len(), false);
+                return (line, row, gone, true);
+            };
+            if gone + by > height {
+                break;
             }
+            (line, row, gone) = (next, to, gone + by);
         }
-        line.offset_at(row, x)
+        (line, row, gone, false)
+    }
+
+    /// A page is what the window shows, less two rows to find your place by.
+    fn page(&self) -> Pixels {
+        self.frame.borrow().as_ref().map_or(px(400.), |frame| {
+            let shown = frame.bounds.size.height - element::TOP_STRIP;
+            (shown - frame.line_height * 2.).max(frame.line_height)
+        })
     }
 
     fn go(&mut self, motion: Motion, select: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Selection { anchor, head } = self.selection;
         let range = self.selection.range();
-        let vertical = matches!(motion, Motion::Rows(_) | Motion::Page(_));
-        // An arrow key leaves a selection by its edge.
-        let edge = match motion {
-            Motion::Left if !select && !range.is_empty() => Some(range.start),
-            Motion::Right if !select && !range.is_empty() => Some(range.end),
-            _ => None,
+        // Without Shift, a motion leaves a selection by the edge it goes towards.
+        let leaves = !select && !range.is_empty();
+        let at = match (leaves, motion.is_forward()) {
+            (false, _) => head,
+            (true, true) => range.end,
+            (true, false) => range.start,
         };
-        let goal = vertical.then(|| {
-            self.goal.unwrap_or_else(|| {
-                let at = self.selection.head;
-                let line = self.line(self.buffer.line_of(at), window, cx);
-                line.x_of(at, line.row_of(at, self.upstream))
-            })
-        });
-        let (head, upstream) = match edge {
-            Some(edge) => (edge, false),
-            None => self.target(motion, window, cx),
+        let from = (at, self.upstream && at == head);
+        let mut goal = None;
+        let (to, upstream) = match motion {
+            Motion::Left | Motion::Right if leaves => (at, false),
+            Motion::Rows(by) | Motion::Page(by) => {
+                let kept = self.goal.filter(|_| at == head);
+                let x = kept.unwrap_or_else(|| {
+                    let line = self.line(self.buffer.line_of(at), window, cx);
+                    line.x_of(at, line.row_of(at, from.1))
+                });
+                goal = Some(x);
+                let forward = by > 0;
+                let page = matches!(motion, Motion::Page(_));
+                let (rows, height) = if page {
+                    (usize::MAX, self.page())
+                } else {
+                    (by.unsigned_abs() as usize, Pixels::MAX)
+                };
+                let (line, row, gone, ended) =
+                    self.row_from(from, forward, rows, height, window, cx);
+                if page {
+                    // The page turns under the caret, which stays where it is.
+                    self.scroll.offset += if forward { gone } else { -gone };
+                }
+                match (ended, forward) {
+                    (true, true) => (self.buffer.len(), false),
+                    (true, false) => (0, false),
+                    _ => line.offset_at(row, x),
+                }
+            }
+            _ => self.target(motion, from, window, cx),
         };
-        let anchor = if select { self.selection.anchor } else { head };
-        self.select(Selection { anchor, head }, upstream, window, cx);
+        let crosses = (head < anchor && to > anchor) || (head > anchor && to < anchor);
+        let anchor = match (select, crosses && motion.grows()) {
+            (true, true) => head,
+            (true, false) => anchor,
+            (false, _) => to,
+        };
+        self.select(Selection { anchor, head: to }, upstream, window, cx);
         self.goal = goal;
         self.reveal(cx);
     }
@@ -495,6 +711,7 @@ impl Editor {
     ) {
         if self.selection != selection {
             self.buffer.seal();
+            self.killed = None;
         }
         self.selection = selection;
         self.upstream = upstream;
@@ -538,49 +755,67 @@ impl Editor {
     // The mouse.
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
+        self.stop_coasting();
         let Some(frame) = self.frame.borrow().clone() else {
             return;
         };
+        if let Some(bar) = frame.scrollbar {
+            // Wider than it is drawn, or it would be hard to catch.
+            let from = point(bar.left() - px(8.), bar.top());
+            let handle = Bounds::from_corners(from, point(frame.bounds.right(), bar.bottom()));
+            if handle.contains(&event.position) {
+                self.grab = Some(event.position.y - bar.top());
+                return;
+            }
+        }
+        window.focus(&self.focus, cx);
         let Some((offset, upstream)) = frame.offset_at(event.position) else {
             return;
         };
         // The text may have changed since that frame was drawn.
         let offset = self.buffer.snap(offset);
+        let drag = |origin, clicks| Drag {
+            origin,
+            clicks,
+            position: event.position,
+            moved: false,
+            scrolled: None,
+        };
         if event.modifiers.shift {
-            let anchor = self.selection.anchor;
-            self.select(
-                Selection {
-                    anchor,
-                    head: offset,
-                },
-                upstream,
-                window,
-                cx,
-            );
-            self.drag = Some(Drag {
-                origin: anchor..anchor,
-                clicks: 1,
-                position: event.position,
-            });
+            // On from the last click if its selection is still there: by words
+            // after a double-click, and never losing the first of them.
+            let last = self.dragged.take();
+            let (origin, clicks) = last
+                .filter(|(_, selection)| *selection == self.selection)
+                .map(|(drag, _)| (drag.origin, drag.clicks))
+                .unwrap_or((self.selection.anchor..self.selection.anchor, 1));
+            self.drag = Some(drag(origin, clicks));
+            self.extend(event.position, window, cx);
             return;
         }
         let clicks = (event.click_count.max(1) - 1) % 3 + 1;
         let origin = self.unit(clicks, offset, event.position, &frame);
-        self.select(
-            Selection {
-                anchor: origin.start,
-                head: origin.end,
-            },
-            upstream && clicks == 1,
-            window,
-            cx,
-        );
-        self.drag = Some(Drag {
-            origin,
-            clicks,
-            position: event.position,
-        });
+        let selection = Selection {
+            anchor: origin.start,
+            head: origin.end,
+        };
+        self.select(selection, upstream && clicks == 1, window, cx);
+        let drag = drag(origin, clicks);
+        self.dragged = Some((drag.clone(), selection));
+        self.drag = Some(drag);
+    }
+
+    /// The mouse holds some text or the scroll bar.
+    fn is_held(&self) -> bool {
+        self.drag.is_some() || self.grab.is_some()
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        self.drag = None;
+        if self.grab.take().is_some() {
+            self.show_scrollbar(cx);
+        }
+        cx.notify();
     }
 
     /// What a click selects: nothing, a word, or a line.
@@ -602,6 +837,14 @@ impl Editor {
     }
 
     fn mouse_drag(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drag) = &mut self.drag {
+            drag.moved |= drag.position != position;
+        }
+        self.extend(position, window, cx);
+    }
+
+    /// Selects from where the mouse was pressed to where it is.
+    fn extend(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(frame) = self.frame.borrow().clone() else {
             return;
         };
@@ -626,19 +869,117 @@ impl Editor {
                 head: unit.end.max(origin.end),
             }
         };
-        self.select(selection, upstream && clicks == 1, window, cx);
+        // The mouse can be still while the page isn't. Only a change is news.
+        if self.selection != selection {
+            self.select(selection, upstream && clicks == 1, window, cx);
+        }
+        self.dragged = self.drag.clone().map(|drag| (drag, selection));
     }
 
     // Scrolling.
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
         self.reveal = Some(Reveal::Moved);
+        self.hold = None;
+        self.stop_coasting();
         self.show_caret(cx);
     }
 
+    /// The writer has gone on to something else, so the page must not go on
+    /// coasting away from it.
+    fn stop_coasting(&mut self) {
+        if self.swipe == Swipe::Coasting {
+            self.swipe = Swipe::Stopped(Instant::now());
+        }
+    }
+
+    /// A wheel or a trackpad moved. GPUI doesn't tell fingers from the coasting
+    /// after them, but coasting is what comes once they have let go.
+    fn swiped(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        match event.touch_phase {
+            TouchPhase::Started => self.swipe = Swipe::Free,
+            TouchPhase::Ended | TouchPhase::Cancelled => self.swipe = Swipe::Coasting,
+            TouchPhase::Moved => {}
+        }
+        if let (Swipe::Stopped(last), ScrollDelta::Pixels(_)) = (self.swipe, event.delta) {
+            let now = Instant::now();
+            if now - last < COAST_GAP {
+                self.swipe = Swipe::Stopped(now);
+                return;
+            }
+            self.swipe = Swipe::Free;
+        }
+        let row = Typography::get(cx).line_height;
+        let distance = -event.delta.pixel_delta(row).y;
+        if distance != px(0.) {
+            self.scroll_by(distance, cx);
+        }
+    }
+
     fn scroll_by(&mut self, distance: Pixels, cx: &mut Context<Self>) {
-        self.scroll.offset += distance;
+        self.scroll_to(self.scroll.line, self.scroll.offset + distance, cx);
+    }
+
+    fn scroll_to(&mut self, line: usize, offset: Pixels, cx: &mut Context<Self>) {
+        self.scroll = Scroll { line, offset };
         self.reveal = None;
+        self.hold = None;
+        self.show_scrollbar(cx);
+    }
+
+    /// Turns the page and leaves the caret where it is, as a Mac's keys do.
+    fn turn_page(&mut self, by: f32, cx: &mut Context<Self>) {
+        self.swipe = Swipe::Free;
+        self.scroll_by(self.page() * by, cx);
+    }
+
+    /// Puts the caret in the middle of the window.
+    fn scroll_to_caret(&mut self, _: &ScrollToCaret, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.selection.head;
+        let line = self.line(self.buffer.line_of(at), window, cx);
+        let top = line.top_of(line.row_of(at, self.upstream));
+        let view = self.frame.borrow().as_ref().map(|f| f.bounds.size.height);
+        let above = (view.unwrap_or_default() - line.row_height) / 2.;
+        self.scroll_to(line.number, top - above, cx);
+    }
+
+    /// How far down the note the view starts, from 0 to 1.
+    fn progress(&self, lines: &[(Pixels, Rc<Line>)]) -> f32 {
+        let place = |scroll: Scroll, height: Option<Pixels>| {
+            let bytes = self.buffer.line_range(scroll.line);
+            let into = height.map_or(0., |height| (scroll.offset / height).clamp(0., 1.));
+            bytes.start as f32 + (bytes.len() + 1) as f32 * into
+        };
+        let height = lines.first().map(|(_, line)| line.height());
+        let end = place(self.end, None).max(1.);
+        (place(self.scroll, height) / end).clamp(0., 1.)
+    }
+
+    fn pull_scrollbar(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let frame = self.frame.borrow().clone();
+        let (Some(grab), Some(frame)) = (self.grab, frame) else {
+            return;
+        };
+        let Some(bar) = frame.scrollbar else {
+            return;
+        };
+        let track = element::track(frame.bounds);
+        let room = (track.size.height - bar.size.height).max(px(1.));
+        let progress = ((at.y - grab - track.top()) / room).clamp(0., 1.);
+        if progress == 0. {
+            return self.scroll_to(0, px(-1e6), cx);
+        }
+        if progress == 1. {
+            return self.scroll_to(self.end.line, self.end.offset, cx);
+        }
+        let byte = self.buffer.line_start(self.end.line) as f32 * progress;
+        let number = self.buffer.line_of(self.buffer.snap(byte as usize));
+        let line = self.line(number, window, cx);
+        let into = (byte - line.start as f32) / (line.text.len() + 1) as f32;
+        self.scroll_to(number, line.height() * into.clamp(0., 1.), cx);
+    }
+
+    fn show_scrollbar(&mut self, cx: &mut Context<Self>) {
         self.scrollbar_shown = true;
         self.scrollbar_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -667,6 +1008,7 @@ impl Editor {
             self.scroll.offset = px(-1e6);
         }
         self.top_margin = shaper.top_margin;
+        self.hold_still(shaper, window);
         self.scroll = self.settle(self.scroll, shaper.top_margin, &height);
 
         if let Some(reveal) = self.reveal.take() {
@@ -726,6 +1068,50 @@ impl Editor {
         if (self.scroll.line, self.scroll.offset) > (end.line, end.offset) {
             self.scroll = end;
         }
+        self.end = end;
+    }
+
+    /// When the window or the text changes size, rows break in new places. The
+    /// row with the caret stays where it is, or the top one if the caret is out
+    /// of view, rather than whatever is now as far down as they were.
+    fn hold_still(&mut self, shaper: &Shaper, window: &Window) {
+        let setting = shaper.setting();
+        let before = self.setting.replace(setting.clone());
+        if before.is_none_or(|before| before == setting) {
+            return;
+        }
+        let at_top = self.scroll.line == 0 && self.scroll.offset <= px(-1e6);
+        if at_top || self.reveal.is_some() {
+            return;
+        }
+        if self.hold.is_none() {
+            self.hold = self.frame.borrow().as_ref().and_then(|frame| {
+                let view = frame.bounds;
+                let shown = view.top() + element::TOP_STRIP..view.bottom();
+                let caret = frame
+                    .caret_bounds(self.selection.head, self.upstream)
+                    .filter(|caret| caret.top() >= shown.start && caret.bottom() <= shown.end)
+                    .map(|caret| (self.selection.head, self.upstream, caret.top()));
+                let (offset, upstream, top) = caret.or_else(|| frame.first_row(shown.start))?;
+                Some(Hold {
+                    offset,
+                    upstream,
+                    top: top - view.top(),
+                })
+            });
+        }
+        if let Some(Hold {
+            offset,
+            upstream,
+            top,
+        }) = self.hold
+        {
+            let line = shaper.line(self, self.buffer.line_of(self.buffer.snap(offset)), window);
+            self.scroll = Scroll {
+                line: line.number,
+                offset: line.top_of(line.row_of(offset, upstream)) - top,
+            };
+        }
     }
 
     fn line_height(&self, line: usize, shaper: &Shaper, window: &Window) -> Pixels {
@@ -758,19 +1144,27 @@ impl Editor {
         scroll
     }
 
+    /// Scrolls while a drag is past the top or the bottom, faster the further
+    /// it goes, and as fast on every screen however often it draws.
     fn scroll_while_dragging(&mut self, window: &mut Window) {
-        let (Some(drag), Some(frame)) = (&self.drag, self.frame.borrow().clone()) else {
+        let frame = self.frame.borrow().clone();
+        let (Some(drag), Some(frame)) = (&mut self.drag, frame) else {
             return;
         };
-        let position = drag.position;
-        let past = if position.y < frame.bounds.top() {
-            position.y - frame.bounds.top()
-        } else if position.y > frame.bounds.bottom() {
-            position.y - frame.bounds.bottom()
-        } else {
+        // The mouse can't leave a window that fills the screen, so past the edge
+        // starts a little inside it.
+        let top = frame.bounds.top() + element::TOP_STRIP.max(px(8.));
+        let bottom = frame.bounds.bottom() - px(8.);
+        let past = (drag.position.y - drag.position.y.clamp(top, bottom)) / px(1.);
+        if past == 0. || !drag.moved {
+            drag.scrolled = None;
             return;
-        };
-        self.scroll.offset += (past / 4.).clamp(px(-40.), px(40.));
+        }
+        let now = Instant::now();
+        let last = drag.scrolled.replace(now);
+        let since = last.map_or(1. / 120., |last| (now - last).as_secs_f32().min(0.05));
+        self.hold = None;
+        self.scroll.offset += px((past * 20.).clamp(-4000., 4000.) * since);
         // Extend the selection once this frame's new lines are on screen.
         let this = window.current_view();
         window.on_next_frame(move |window, cx| {
@@ -824,7 +1218,7 @@ impl Render for Editor {
         // Dragging past an edge scrolls on every frame, so keep extending.
         if let Some(drag) = &self.drag {
             let position = drag.position;
-            self.mouse_drag(position, window, cx);
+            self.extend(position, window, cx);
         }
         let this = cx.weak_entity();
         let note = self.mode == Mode::Note;
@@ -869,6 +1263,10 @@ impl Render for Editor {
             PageDown SelectPageDown Motion::Page(1);
             MoveToRowStart SelectToRowStart Motion::RowStart;
             MoveToRowEnd SelectToRowEnd Motion::RowEnd;
+            MoveToLineStart SelectToLineStart Motion::LineStart;
+            MoveToLineEnd SelectToLineEnd Motion::LineEnd;
+            MoveParagraphUp SelectParagraphUp Motion::Paragraph(-1);
+            MoveParagraphDown SelectParagraphDown Motion::Paragraph(1);
             MoveToStart SelectToStart Motion::Start;
             MoveToEnd SelectToEnd Motion::End;
         );
@@ -886,14 +1284,32 @@ impl Render for Editor {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::kill))
+            .on_action(cx.listener(Self::yank))
+            .on_action(cx.listener(Self::transpose))
             .when(note, |el| {
-                el.on_action(cx.listener(|this, _: &NewLine, _, cx| {
-                    this.insert("\n", Merge::Never, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Indent, _, cx| {
-                    this.insert("\t", Merge::Typing, cx);
-                }))
-                .line_height(Typography::get(cx).line_height)
+                el.on_action(cx.listener(Self::split_line))
+                    .on_action(cx.listener(Self::scroll_to_caret))
+                    .on_action(cx.listener(|this, _: &ScrollPageUp, _, cx| {
+                        this.turn_page(-1., cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ScrollPageDown, _, cx| {
+                        this.turn_page(1., cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ScrollToStart, _, cx| {
+                        this.scroll_to(0, px(-1e6), cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ScrollToEnd, _, cx| {
+                        let last = this.buffer.line_count() - 1;
+                        this.scroll_to(last, px(1e6), cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &NewLine, _, cx| {
+                        this.insert("\n", Merge::Never, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Indent, _, cx| {
+                        this.insert("\t", Merge::Typing, cx);
+                    }))
+                    .line_height(Typography::get(cx).line_height)
             })
             .child(EditorElement::new(cx.entity()))
     }

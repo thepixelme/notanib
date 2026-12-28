@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) and 3.3 (Markdown on the page, the list, empty screens, increased contrast) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) 3.3 (Markdown on the page, the list, empty screens, increased contrast) and 3.4 (the feel of writing) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -23,6 +23,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes) a
 - **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
 - **Heading marks hang in the margin** (2026-12-28), so headings and text share an edge while every character stays visible. In a narrow window they go back into the line.
 - **Increased contrast is worked out from the theme, not a theme of its own** (2026-12-28), so it holds for themes people make.
+- **Keys follow Apple's own text view, measured** (2026-12-28). `scripts/appkit-keys.swift` asks a real one what 363 key presses do, and a test holds the editor to its answers. When unsure what a key should do, add a row there rather than guess.
+- **Three small departures from Markdown while typing** (2026-12-28), so half-typed marks don't move the page: see [EDITOR](docs/EDITOR.md#markdown).
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
 

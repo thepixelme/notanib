@@ -86,6 +86,28 @@ impl Buffer {
         self.len()
     }
 
+    /// The start of the paragraph, or of the one before if already there. A
+    /// paragraph is a line of the file.
+    pub fn previous_paragraph(&self, offset: usize) -> usize {
+        let line = self.line_of(offset);
+        if offset > self.line_start(line) {
+            self.line_start(line)
+        } else {
+            self.line_start(line.saturating_sub(1))
+        }
+    }
+
+    /// The end of the paragraph, or of the one after if already there.
+    pub fn next_paragraph(&self, offset: usize) -> usize {
+        let line = self.line_of(offset);
+        let end = self.line_range(line).end;
+        if offset < end || line + 1 == self.line_count() {
+            end
+        } else {
+            self.line_range(line + 1).end
+        }
+    }
+
     /// What a double-click selects: the word, space or mark under `offset`.
     pub fn word_at(&self, offset: usize) -> Range<usize> {
         let line = self.line_range(self.line_of(offset));

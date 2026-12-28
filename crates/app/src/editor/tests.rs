@@ -9,7 +9,10 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
-fn note<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut VisualTestContext) {
+pub fn note<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Editor>, &'a mut VisualTestContext) {
     cx.update(|cx| {
         cx.set_global(crate::themes::ours());
         cx.set_global(Typography::new(&Settings::default(), 0));
@@ -25,7 +28,7 @@ fn note<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut 
     (editor, cx)
 }
 
-trait State {
+pub trait State {
     /// The text with `|` at the caret, or `<` and `>` around the selection.
     fn shown(&self, cx: &mut VisualTestContext) -> String;
 }
@@ -191,15 +194,20 @@ fn up_and_down_follow_wrapped_rows_and_keep_the_column(cx: &mut TestAppContext) 
 #[gpui::test]
 fn the_end_of_a_wrapped_row_is_not_the_start_of_the_next(cx: &mut TestAppContext) {
     let (editor, cx) = note(&"word ".repeat(100), cx);
-    cx.simulate_keystrokes("end");
+    let (home, end) = if cfg!(target_os = "macos") {
+        ("cmd-left", "cmd-right")
+    } else {
+        ("home", "end")
+    };
+    cx.simulate_keystrokes(end);
     let first = editor.read_with(cx, |e, _| (e.selection.head, e.upstream));
     assert!(first.0 > 0 && first.1);
-    cx.simulate_keystrokes("end");
+    cx.simulate_keystrokes(end);
     assert_eq!(
         editor.read_with(cx, |e, _| (e.selection.head, e.upstream)),
         first
     );
-    cx.simulate_keystrokes("home");
+    cx.simulate_keystrokes(home);
     assert_eq!(editor.read_with(cx, |e, _| e.selection.head), 0);
 }
 
@@ -255,7 +263,12 @@ fn the_caret_stays_in_view(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(end);
     cx.run_until_parked();
     assert!(visible(cx));
-    cx.simulate_keystrokes("pageup pageup up");
+    let page = if cfg!(target_os = "macos") {
+        "alt-pageup"
+    } else {
+        "pageup"
+    };
+    cx.simulate_keystrokes(&format!("{page} {page} up"));
     cx.run_until_parked();
     assert!(visible(cx));
     cx.simulate_keystrokes(start);
@@ -331,10 +344,11 @@ fn typing_ends_a_drag_and_outlives_a_stale_frame(cx: &mut TestAppContext) {
     // Once, a click whose release went unheard kept selecting what was typed,
     // by offsets from the last frame, until one was past the end.
     let (editor, cx) = note("a longer line", cx);
+    let y = drawn(&editor, cx, |frame| frame.lines[0].0 + px(5.));
     cx.update(|window, cx| {
         editor.update(cx, |editor, cx| {
             let event = MouseDownEvent {
-                position: point(px(700.), px(60.)),
+                position: point(px(700.), y),
                 click_count: 1,
                 button: gpui::MouseButton::Left,
                 ..MouseDownEvent::default()
@@ -673,7 +687,7 @@ impl PlatformTextSystem for TwoFonts {
     }
 }
 
-fn with_fonts(text: &str, check: impl FnOnce(&Entity<Editor>, &mut VisualTestContext)) {
+pub fn with_fonts(text: &str, check: impl FnOnce(&Entity<Editor>, &mut VisualTestContext)) {
     let dispatcher = TestDispatcher::new(0);
     let mut cx = TestAppContext::build_with_text_system(dispatcher, None, Arc::new(TwoFonts));
     let (editor, window) = note(text, &mut cx);

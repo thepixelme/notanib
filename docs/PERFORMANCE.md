@@ -47,7 +47,7 @@ Most of that is waiting for the display's next refresh. Drawing itself takes abo
 
 Only the last two rows show a real cost: joining sizes takes work for each line of code that comes into view. The worst page still draws in a fifth of a 120 Hz frame (p99 5.0 in one run, 1.2 in the other). The rest is within what two runs of the same program differ by.
 
-Turning pages needs `NOTANIB_BENCH_PAGES=1` beside `NOTANIB_BENCH_KEYS=200`, in the `profiler` build. A trackpad's scrolling hasn't been timed.
+Turning pages needs `NOTANIB_BENCH_DO=pages` beside `NOTANIB_BENCH_KEYS=200`, in the `profiler` build. `arrows` and `scroll` are there too. `scroll` sends the events a trackpad would, not a real one's.
 
 ## After themes
 
@@ -88,6 +88,34 @@ No difference beyond what two runs of the same program show.
 | The same, every line full of inline code | 3.32, 3.34 | 3.34, 3.34 |
 
 Turning pages of prose may cost a few hundredths of a millisecond more. Nothing else differs beyond what two runs of the same program show.
+
+## After Phase 3.4
+
+2026-12-28, against a build of 3.3 with the same bench, one after the other on the same Mac at 120 Hz. Milliseconds from the event to the screen, p50 / p99, 200 events each. "Long" is a 1 MB note of very long paragraphs.
+
+| | Before | After |
+| --- | --- | --- |
+| Typing, 10 KB | 5.4 / 9.9 | 5.1 / 9.7 |
+| Typing, 120 KB | 4.7 / 9.0 | 4.8 / 8.5 |
+| Typing, 1 MB | 5.8 / 8.6 | 5.8 / 8.7 |
+| Typing, 10 MB | 3.0 / 7.9 | 3.7 / 8.0 |
+| Typing, long | 5.5 / 9.1 | 5.4 / 9.0 |
+| Scrolling, 120 KB | 5.5 / 8.3 | 5.5 / 9.4 |
+| Scrolling, 10 MB | 7.6 / 9.3 | 6.3 / 10.8 |
+| Scrolling, long, middle of four runs | 6.3 / 11.0 | 6.6 / 11.4 |
+| Arrow keys, 10 MB | 8.1 / 10.1 | 5.9 / 9.7 |
+| Turning pages, 10 MB | 4.9 / 10.0 | 4.9 / 8.8 |
+| Start, warm, median of 20, 10 KB / 10 MB | 178 / 246 | 177 / 237 |
+| Memory at rest, footprint | 55 MB | 55 MB |
+| CPU at rest | 0.00% | 0.00% |
+
+No difference beyond what two runs of the same program show. The phase changed what happens, not how fast:
+
+| | Before | After |
+| --- | --- | --- |
+| Key presses that differ from Apple's text view, of 363 | 96 | 0 |
+| A space typed at the end of a full row | The word before it jumps to the next row | Nothing moves |
+| Half-typed `#`, `-` or a fence | Text around it changes size | Text past the next blank line stays |
 
 ## Files
 

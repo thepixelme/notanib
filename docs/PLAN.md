@@ -87,7 +87,20 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** the system's real increased contrast switch, since turning it on changes the whole Mac. The look was seen by telling a temporary build that it was on. The menu was pressed through macOS's accessibility, in a temporary build that takes menu commands in the background. There the picker opened and was cancelled, but no file could be chosen in it; what follows a choice is tested. VoiceOver, a 1x display and true full screen are still untried.
 
-**Next, once the owner approves it.** Nothing after 3.3 is approved.
+## Done: Phase 3.4, the feel of writing
+
+2026-12-28. Refining what was there, with nothing animated. How it works is in [EDITOR](EDITOR.md), and the figures are in [PERFORMANCE](PERFORMANCE.md#after-phase-34).
+
+- [x] **Keyboard.** Every one of 363 key presses compared with Apple's text view gives the same result; 96 did not before
+- [x] **Caret.** As tall as the letters beside it, never past the column's edge, still in a window that isn't in front
+- [x] **Selection.** Shift-click by the unit it began with, clicks above and below the text, dragging past an edge that is also the screen's
+- [x] **Scrolling.** Whole pixels, no coasting after a key, a steady scroll bar that can be pulled, and the row in use held still when the width or text size changes
+- [x] **Typing.** A space at a row's end moves nothing, and half-typed marks don't restyle the page
+- [x] Looked at in the app's own drawing, off screen, before and after; speed measured on notes up to 10 MB
+
+**Not seen or tried:** a real trackpad's momentum, a real drag at the screen's edge, and VoiceOver. Scrolling was tested with the events a trackpad sends.
+
+**Next, once the owner approves it.** Nothing after 3.4 is approved. Writing without distraction, once part of Phase 3, is a new feature and is still to be decided.
 
 ## Final product testing
 

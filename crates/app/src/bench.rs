@@ -1,7 +1,9 @@
 //! Measures typing in the real window. Built only with the `profiler`
 //! feature, and run by `scripts/measure.py`.
 
-use gpui::{AnyWindowHandle, AsyncApp, Keystroke};
+use gpui::{
+    AnyWindowHandle, AsyncApp, Keystroke, PlatformInput, ScrollDelta, ScrollEvent, point, px,
+};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -56,25 +58,43 @@ pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
 }
 
 /// Types a keystroke every 25 ms into the open note, then prints how long
-/// each took to reach the screen, and quits. With `NOTANIB_BENCH_PAGES` set it
-/// turns pages instead, so that every frame draws lines not seen before.
+/// each took to reach the screen, and quits. `NOTANIB_BENCH_DO` picks something
+/// else to do: `pages` turns pages, so that every frame draws lines not seen
+/// before, `arrows` holds the down arrow, and `scroll` is a fast swipe on a
+/// trackpad.
 pub async fn type_into(window: AnyWindowHandle, keys: usize, cx: &mut AsyncApp) {
     cx.background_executor().timer(Duration::from_secs(1)).await;
     if keys == 0 {
         return;
     }
     let echo = std::env::var_os("NOTANIB_BENCH_ECHO").is_some();
-    let pages = std::env::var_os("NOTANIB_BENCH_PAGES").is_some();
+    let what = std::env::var("NOTANIB_BENCH_DO").unwrap_or_default();
+    let pause = match what.as_str() {
+        "scroll" | "arrows" => Duration::from_millis(8),
+        _ => Duration::from_millis(25),
+    };
     let mut handled = Vec::with_capacity(keys);
     for index in 0..keys {
-        let key = if pages {
-            "pagedown"
-        } else {
-            ["n", "o", "t", "a", "space"][index % 5]
+        let key = match what.as_str() {
+            "pages" => "alt-pagedown",
+            "arrows" => "down",
+            _ => ["n", "o", "t", "a", "space"][index % 5],
         };
         let key = Keystroke::parse(key).expect("a plain key");
         let started = Instant::now();
-        let sent = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+        let sent = window.update(cx, |_, window, cx| {
+            if what == "scroll" {
+                let middle = window.viewport_size() / 2.;
+                let swipe = ScrollEvent {
+                    position: point(middle.width, middle.height),
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-37.5))),
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::Scroll(swipe), cx);
+            } else {
+                window.dispatch_keystroke(key, cx);
+            }
+        });
         handled.push(started.elapsed());
         if sent.is_err() {
             return;
@@ -83,9 +103,7 @@ pub async fn type_into(window: AnyWindowHandle, keys: usize, cx: &mut AsyncApp) 
             // For scripts/crash.py, which kills the app and counts what it kept.
             println!("key {}", index + 1);
         }
-        cx.background_executor()
-            .timer(Duration::from_millis(25))
-            .await;
+        cx.background_executor().timer(pause).await;
     }
     handled.sort();
     let _ = window.update(cx, |_, window, _| {

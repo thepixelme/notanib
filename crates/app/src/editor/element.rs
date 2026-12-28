@@ -69,6 +69,11 @@ pub struct Frame {
     rise: Pixels,
     /// The lines on screen, each with its top edge in the window.
     pub lines: Vec<(Pixels, Rc<Line>)>,
+    /// The note's last line is one of them.
+    pub ends: bool,
+    /// The caret in ordinary text. It is as tall as the letters beside it.
+    caret_height: Pixels,
+    pub scrollbar: Option<Bounds<Pixels>>,
     /// How a screen reader knows each row: its line's place above, and its own.
     pub nodes: RefCell<HashMap<accesskit::NodeId, (usize, usize)>>,
 }
@@ -87,6 +92,19 @@ impl Frame {
     }
 
     pub fn offset_at(&self, position: gpui::Point<Pixels>) -> Option<(usize, bool)> {
+        // Above the first line is the start of the note, and below the last its end.
+        if let Some((top, line)) = self.lines.first()
+            && line.number == 0
+            && position.y < *top
+        {
+            return Some((0, false));
+        }
+        if let Some((top, line)) = self.lines.last()
+            && self.ends
+            && position.y > *top + line.height()
+        {
+            return Some((line.end(), false));
+        }
         let (line, row) = self.row_at(position.y)?;
         Some(line.offset_at(row, position.x - self.left))
     }
@@ -109,6 +127,15 @@ impl Frame {
         Some((line.start + ix, upstream))
     }
 
+    /// The first row below `y`: where it starts, and its top.
+    pub fn first_row(&self, y: Pixels) -> Option<(usize, bool, Pixels)> {
+        self.lines.iter().find_map(|(top, line)| {
+            let row = (0..line.rows.len()).find(|row| *top + line.top_of(*row) >= y)?;
+            let start = line.start + line.rows[row].range.start;
+            Some((start, false, *top + line.top_of(row)))
+        })
+    }
+
     pub fn caret_bounds(&self, offset: usize, upstream: bool) -> Option<Bounds<Pixels>> {
         let (top, line) = self
             .lines
@@ -120,6 +147,18 @@ impl Frame {
             point(self.left + line.x_of(offset, row), *top + line.top_of(row)),
             size(CARET_WIDTH, height),
         ))
+    }
+
+    /// The caret as it is drawn: as tall as the letters it stands among, not as
+    /// tall as their row.
+    pub fn caret(&self, offset: usize, upstream: bool) -> Option<Bounds<Pixels>> {
+        let mut caret = self.caret_bounds(offset, upstream)?;
+        let (_, line) = self.lines.iter().find(|(_, line)| offset <= line.end())?;
+        let height = (self.caret_height * line.setting.scale).min(caret.size.height);
+        caret.origin.y += (caret.size.height - height) / 2.;
+        caret.origin.x -= CARET_WIDTH / 2.;
+        caret.size.height = height;
+        Some(caret)
     }
 }
 
@@ -138,7 +177,6 @@ pub struct Prepaint {
     hitbox: Hitbox,
     selection: Vec<Bounds<Pixels>>,
     caret: Option<Bounds<Pixels>>,
-    scrollbar: Option<Bounds<Pixels>>,
     placeholder: Option<Line>,
 }
 
@@ -181,14 +219,16 @@ impl Element for EditorElement {
     ) -> Prepaint {
         self.editor.update(cx, |editor, cx| {
             let shaper = Shaper::new(editor, bounds.size, window, cx);
-            let margin = shaper.top_margin;
             let view = bounds.size.height;
             editor.place_scroll(&shaper, view, window);
 
             let left = bounds.left() + ((bounds.size.width - shaper.width) / 2.).max(px(0.));
             let mut lines = Vec::new();
-            let mut top = bounds.top() - editor.scroll.offset;
-            for number in editor.scroll.line..editor.buffer.line_count() {
+            // On a whole pixel of the screen. Between two, words, headings and the
+            // caret would each round their own way, and shake as they scroll.
+            let mut top = bounds.top() - window.pixel_snap(editor.scroll.offset);
+            let count = editor.buffer.line_count();
+            for number in editor.scroll.line..count {
                 if top >= bounds.bottom() {
                     break;
                 }
@@ -197,7 +237,14 @@ impl Element for EditorElement {
                 lines.push((top, line));
                 top += height;
             }
+            let ends = lines
+                .last()
+                .is_some_and(|(_, line)| line.number + 1 == count);
+            let scrollbar = scrollbar(editor, &lines, &shaper, bounds);
             let frame = Rc::new(Frame {
+                ends,
+                caret_height: shaper.typography.size * CARET_HEIGHT,
+                scrollbar,
                 bounds,
                 left,
                 width: shaper.width,
@@ -210,13 +257,11 @@ impl Element for EditorElement {
             let selection = selection_bounds(editor, &frame);
             let focused = editor.focus.is_focused(window) && window.is_window_active();
             let caret = (focused && editor.caret_shown && editor.selection.is_empty())
-                .then(|| frame.caret_bounds(editor.selection.head, editor.upstream))
-                .flatten()
-                .map(|caret| trim_caret(caret, &shaper));
+                .then(|| frame.caret(editor.selection.head, editor.upstream))
+                .flatten();
             editor.caret_bottom = frame
                 .caret_bounds(editor.selection.head, editor.upstream)
                 .map(|caret| caret.bottom() - bounds.top());
-            let scrollbar = scrollbar(editor, &frame, margin, view);
             let placeholder = (editor.buffer.is_empty() && !editor.placeholder.is_empty())
                 .then(|| shaper.placeholder(&editor.placeholder, cx, window))
                 .flatten();
@@ -226,7 +271,6 @@ impl Element for EditorElement {
                 frame,
                 selection,
                 caret,
-                scrollbar,
                 placeholder,
             }
         })
@@ -305,7 +349,7 @@ impl Element for EditorElement {
             if let Some(caret) = prepaint.caret {
                 window.paint_quad(fill(caret, theme.accent).corner_radii(px(1.)));
             }
-            if let Some(bar) = prepaint.scrollbar {
+            if let Some(bar) = prepaint.frame.scrollbar {
                 window.paint_quad(fill(bar, theme.scrollbar).corner_radii(SCROLLBAR_WIDTH / 2.));
             }
         });
@@ -376,8 +420,7 @@ impl EditorElement {
             if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                 editor.update(cx, |editor, cx| {
                     if editor.mode == Mode::Note {
-                        let height = Typography::get(cx).line_height;
-                        editor.scroll_by(-event.delta.pixel_delta(height).y, cx);
+                        editor.swiped(event, cx);
                     }
                 });
             }
@@ -386,12 +429,14 @@ impl EditorElement {
         // over before the next frame, and its end must not go unheard.
         let editor = self.editor.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase == DispatchPhase::Capture && editor.read(cx).drag.is_some() {
+            if phase == DispatchPhase::Capture && editor.read(cx).is_held() {
                 editor.update(cx, |editor, cx| {
-                    if event.pressed_button == Some(MouseButton::Left) {
-                        editor.mouse_drag(event.position, window, cx);
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        editor.let_go(cx);
+                    } else if editor.grab.is_some() {
+                        editor.pull_scrollbar(event.position, window, cx);
                     } else {
-                        editor.drag = None;
+                        editor.mouse_drag(event.position, window, cx);
                     }
                 });
             }
@@ -400,12 +445,9 @@ impl EditorElement {
         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
             if phase == DispatchPhase::Capture
                 && event.button == MouseButton::Left
-                && editor.read(cx).drag.is_some()
+                && editor.read(cx).is_held()
             {
-                editor.update(cx, |editor, cx| {
-                    editor.drag = None;
-                    cx.notify();
-                });
+                editor.update(cx, |editor, cx| editor.let_go(cx));
             }
         });
     }
@@ -414,6 +456,8 @@ impl EditorElement {
 /// Where the words go in a window.
 pub struct Page {
     pub width: Pixels,
+    /// An ordinary character's width.
+    character: Pixels,
     pub top_margin: Pixels,
 }
 
@@ -429,6 +473,7 @@ impl Page {
         let longest = character * typography.line_length;
         let margin = (view.width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end);
         Self {
+            character,
             width: (view.width - margin * 2.).min(longest).max(character * 8.),
             top_margin: (view.height / 10.)
                 .clamp(TOP_MARGIN.start, TOP_MARGIN.end)
@@ -443,6 +488,7 @@ pub struct Shaper {
     theme: Theme,
     mode: Mode,
     pub width: Pixels,
+    character: Pixels,
     pub line_height: Pixels,
     pub top_margin: Pixels,
     /// See Frame.
@@ -459,16 +505,21 @@ impl Shaper {
         let available = view.width;
         let mut typography = Typography::get(cx);
         let theme = Theme::get(cx);
-        let (width, line_height, top_margin) = match editor.mode {
+        let (width, character, line_height, top_margin) = match editor.mode {
             Mode::Note => {
                 let page = Page::new(&typography, view, window);
-                (page.width, typography.line_height, page.top_margin)
+                (
+                    page.width,
+                    page.character,
+                    typography.line_height,
+                    page.top_margin,
+                )
             }
             Mode::Field => {
                 let style = window.text_style();
                 typography.text = style.font();
                 typography.size = style.font_size.to_pixels(window.rem_size());
-                (available, window.line_height(), px(0.))
+                (available, px(1.), window.line_height(), px(0.))
             }
         };
         let text = window.text_system();
@@ -486,12 +537,18 @@ impl Shaper {
             theme,
             mode: editor.mode,
             width,
+            character,
             line_height,
             top_margin,
             rise,
             code_scale,
             hang,
         }
+    }
+
+    /// What decides where rows break.
+    pub fn setting(&self) -> (Pixels, Typography) {
+        (self.width, self.typography.clone())
     }
 
     pub fn line(&self, editor: &Editor, number: usize, window: &Window) -> Rc<Line> {
@@ -592,12 +649,17 @@ impl Shaper {
                     Some(shaped),
                     hang,
                     words,
+                    self.width,
                 );
             }
         }
         let words = part(text.clone(), runs, wrap);
+        let edge = match self.mode {
+            Mode::Note => self.width,
+            Mode::Field => Pixels::MAX,
+        };
         Line::new(
-            number, start, text, setting, row_height, lead, None, false, words,
+            number, start, text, setting, row_height, lead, None, false, words, edge,
         )
     }
 
@@ -809,17 +871,6 @@ fn underline(
     out
 }
 
-/// A caret as tall as the letters, not as tall as the line spacing.
-fn trim_caret(caret: Bounds<Pixels>, shaper: &Shaper) -> Bounds<Pixels> {
-    let height =
-        caret.size.height * (shaper.typography.size * CARET_HEIGHT / shaper.line_height).min(1.);
-    let mut caret = caret;
-    caret.origin.y += (caret.size.height - height) / 2.;
-    caret.origin.x -= px(1.);
-    caret.size.height = height;
-    caret
-}
-
 fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
     let range = editor.selection.range();
     if range.is_empty() {
@@ -859,34 +910,41 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
     out
 }
 
-/// A hint of where you are. It counts lines, since the height of text that was
-/// never shaped isn't known.
+/// Where you are in the note, and a handle to go elsewhere. The height of text
+/// that was never shaped isn't known, so the length of the text stands for it.
+/// The handle is the same size all the way down.
 fn scrollbar(
     editor: &Editor,
-    frame: &Frame,
-    margin: Pixels,
-    view: Pixels,
+    lines: &[(Pixels, Rc<Line>)],
+    shaper: &Shaper,
+    bounds: Bounds<Pixels>,
 ) -> Option<Bounds<Pixels>> {
-    if editor.mode == Mode::Field || !editor.scrollbar_shown {
+    if editor.mode == Mode::Field || !(editor.scrollbar_shown || editor.grab.is_some()) {
         return None;
     }
-    let total = editor.buffer.line_count() as f32;
-    let first = frame.lines.first()?;
-    let into = ((frame.bounds.top() - first.0) / first.1.height()).clamp(0., 1.);
-    let shown = frame.lines.len() as f32;
-    if editor.scroll.line == 0 && shown >= total && editor.scroll.offset <= -margin {
+    let count = editor.buffer.line_count();
+    if editor.scroll.line == 0 && lines.len() == count && editor.scroll.offset <= -shaper.top_margin
+    {
         return None;
     }
-    let track = view - px(8.);
-    let height = (track * (shown / total)).max(px(28.)).min(track);
-    let progress = ((editor.scroll.line as f32 + into) / (total - 1.).max(1.)).clamp(0., 1.);
+    let per_row = shaper.width / shaper.character;
+    let rows = (editor.buffer.len() as f32 / per_row + count as f32 / 2.).max(count as f32);
+    let track = track(bounds);
+    let shown = bounds.size.height / (shaper.line_height * rows);
+    let height = (track.size.height * shown)
+        .max(px(28.))
+        .min(track.size.height);
+    let top = track.top() + (track.size.height - height) * editor.progress(lines);
     Some(Bounds::new(
-        point(
-            frame.bounds.right() - SCROLLBAR_WIDTH - px(3.),
-            frame.bounds.top() + px(4.) + (track - height) * progress,
-        ),
+        point(track.left(), top),
         size(SCROLLBAR_WIDTH, height),
     ))
+}
+
+/// What the scroll bar moves in.
+pub fn track(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let corner = bounds.top_right() + point(-SCROLLBAR_WIDTH - px(3.), px(4.));
+    Bounds::new(corner, size(SCROLLBAR_WIDTH, bounds.size.height - px(8.)))
 }
 
 /// Describes the rows on screen to a screen reader. `scale` turns points into

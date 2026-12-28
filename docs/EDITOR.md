@@ -15,6 +15,7 @@ The editor edits Markdown source. There is no second document model: what you se
 - A selection is an anchor and a head. The caret is a selection of nothing.
 - Left, right and delete move by **grapheme**: `ế` or a family emoji is one step, however it is encoded. Backspace removes a whole one.
 - Up and down follow the rows on screen and remember their column.
+- On a Mac every key does what it does in Apple's text view. `scripts/appkit-keys.swift` presses keys in a real one and writes down where the selection goes, in `editor/appkit.txt`. A test presses the same keys here.
 - At a wrap, one offset has two places: the end of one row and the start of the next. The view remembers which (`upstream`).
 
 ## Drawing
@@ -22,6 +23,10 @@ The editor edits Markdown source. There is no second document model: what you se
 - Each line of the file is laid out by the system's own text engine, wrapped at a comfortable width.
 - Only lines in view are laid out. The scroll position is a line and a distance into it, so a note's length doesn't matter, and an edit above the view doesn't move it.
 - GPUI sets a line in one size. A line with code in it is shaped a piece at a time, joined, and wrapped by us, asking GPUI where each row may break (`editor/part.rs`). Every other line goes the ordinary way.
+- Spaces at the end of a row hang past the edge, and the caret stops at it. GPUI moves a word down when only the space after it doesn't fit, so such a line is wrapped by us.
+- The top of the view is on a whole screen pixel when drawn. GPUI rounds letters and rectangles one by one, and they would shake against each other otherwise. The scroll position itself keeps the fraction.
+- When the width or type changes, the caret's row is put back where it was, or the top row if the caret is out of view.
+- GPUI doesn't say whether a scroll event is a finger or the page coasting. Movement after the fingers lift is coasting, and a key or click ends it until the next touch or a pause of 100 ms.
 - Every row stands on a baseline worked out from the writing font, so other fonts in it can't move the words.
 - Caret places come from the glyphs. Within a ligature such as "fi" they are spaced evenly.
 - The mouse is read against the last frame drawn. The text may have changed since, so those offsets are always snapped to it.
@@ -38,6 +43,8 @@ Tests simulate both. A real Vietnamese keyboard is still to be tried ([PLAN](PLA
 ## Markdown
 
 `pulldown-cmark` gives exact source ranges. Whatever is not text in its output is syntax, and is drawn quieter. Spans carry styles that combine, such as strong inside a link.
+
+Three things differ from Markdown, because they would change the page around someone still typing: `#` alone is not a heading until a space follows, one or two `-` or `=` under a line don't make it a heading (three do), and a block of code nothing closes ends at the first blank line. Only the drawing is affected, never the file.
 
 Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the background, and the old spans move with the text until the new ones arrive.
 
@@ -58,7 +65,9 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 
 - Right-to-left and mixed-direction text shows, but its caret and selection are in the wrong places. Code beside it is the size of the text.
 - A single line of several megabytes is laid out whole, and will be slow.
-- The scrollbar's size and place are estimates.
+- The scroll bar's place and size come from the length of the text, not its height.
+- An opening fence typed above other blocks of code pairs with the next fence until it is closed, so the text between looks like code for that moment.
+- macOS can ask for a caret that doesn't blink. The app doesn't follow it.
 
 ## Towards live formatting
 
