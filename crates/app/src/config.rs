@@ -113,6 +113,8 @@ pub struct State {
     pub note: Option<PathBuf>,
     pub sidebar_hidden: bool,
     pub zoom: i32,
+    /// The theme's id. None is ours to choose.
+    pub theme: Option<String>,
     /// x, y, width, height.
     pub window: Option<[f32; 4]>,
 }
@@ -144,6 +146,7 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub settings: PathBuf,
+    pub themes: PathBuf,
     pub state: PathBuf,
     pub recovery: PathBuf,
 }
@@ -165,6 +168,7 @@ impl Paths {
     pub fn new(config: &Path, data: &Path) -> Self {
         Self {
             settings: config.join("settings.toml"),
+            themes: config.join("themes"),
             state: data.join("state.toml"),
             recovery: data.join("recovery"),
         }

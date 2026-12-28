@@ -1,69 +1,145 @@
-//! Paper and ink. One accent, and grey made from the ink itself.
+//! The colours in use: paper and ink, worked out from a theme file and made
+//! safe to read. The files themselves are in themes.rs.
 
-use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
+use gpui::{App, Global, Hsla, Rgba, rgb};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub paper: Hsla,
-    /// The list, and blocks of code.
-    pub sidebar: Hsla,
-    /// The note that is open, and a row under the pointer.
+    /// The list of notes, and blocks of code.
+    pub list: Hsla,
+    /// The note that is open.
     pub row: Hsla,
-    pub row_hover: Hsla,
+    /// Whatever is under the pointer.
+    pub hover: Hsla,
     pub ink: Hsla,
-    /// Text that supports: other notes, banners, code.
-    pub ink_soft: Hsla,
+    pub heading: Hsla,
+    /// Text that supports: other notes, code, quotes.
+    pub soft: Hsla,
     /// Markdown marks and hints.
-    pub ink_faint: Hsla,
+    pub faint: Hsla,
     pub accent: Hsla,
     pub selection: Hsla,
     /// A selection in a window that isn't in front.
     pub selection_idle: Hsla,
     pub scrollbar: Hsla,
     pub notice: Hsla,
+    /// Words that aren't in their file. No theme can set these two.
+    pub alarm: Hsla,
+    pub on_alarm: Hsla,
 }
 
 impl Global for Theme {}
 
+/// The colours a theme file can hold, for one appearance.
+#[derive(Clone, Copy, Default)]
+pub struct Colors {
+    pub paper: Rgba,
+    pub ink: Rgba,
+    pub accent: Rgba,
+    pub list: Option<Rgba>,
+    pub row: Option<Rgba>,
+    pub heading: Option<Rgba>,
+    pub soft: Option<Rgba>,
+    pub faint: Option<Rgba>,
+    pub selection: Option<Rgba>,
+}
+
+/// The least contrast for text, from WCAG 2.
+const READABLE: f32 = 4.5;
+
 impl Theme {
-    pub fn for_appearance(appearance: WindowAppearance) -> Self {
-        match appearance {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
-            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
-        }
+    /// Fills in what the file leaves out, then moves any colour that can't be
+    /// read. Also says which of the file's own colours had to move.
+    pub fn new(c: &Colors) -> (Self, Vec<&'static str>) {
+        let (black, white) = (rgb(0x000000), rgb(0xffffff));
+        // The end of the scale that text on this paper heads for. Black or
+        // white is always above 4.5, whatever the paper.
+        let dark = contrast(white, c.paper) > contrast(black, c.paper);
+        let (far, near) = if dark { (white, black) } else { (black, white) };
+        // What the file leaves out is worked out from colours that do show.
+        let shown = |color| nudge(color, far, |color| contrast(color, c.paper) >= READABLE);
+        let (own_ink, own_accent) = (shown(c.ink), shown(c.accent));
+        let mut moved = Vec::new();
+
+        // A ground is good when the darkest or lightest ink shows on it.
+        let mut ground = |name, given: Option<Rgba>, own: Rgba, behind: Option<Rgba>| {
+            let fit = |color| nudge(color, c.paper, |color| contrast(far, color) >= READABLE);
+            let mut color = fit(given.unwrap_or(own));
+            if let Some(behind) = behind.filter(|behind| same(color, *behind)) {
+                // Paper of a middling grey has room on one side only.
+                color = [own, mix(behind, near, 0.12), mix(behind, far, 0.12)]
+                    .map(fit)
+                    .into_iter()
+                    .find(|color| !same(*color, behind))
+                    .unwrap_or(color);
+            }
+            if given.is_some_and(|given| given != color) {
+                moved.push(name);
+            }
+            color
+        };
+        let list = ground("list", c.list, mix(c.paper, own_ink, 0.04), None);
+        let row = mix(list, own_ink, if dark { 0.1 } else { 0.07 });
+        let row = ground("row", c.row, row, Some(list));
+        let hover = ground("hover", None, mix(list, row, 0.5), None);
+        let notice = ground("notice", None, mix(c.paper, own_ink, 0.06), None);
+        let selection = mix(c.paper, own_accent, if dark { 0.26 } else { 0.16 });
+        let selection = ground("selection", c.selection, selection, Some(c.paper));
+        let soft = c.soft.unwrap_or(mix(own_ink, c.paper, 0.22));
+        let idle = mix(c.paper, soft, if dark { 0.13 } else { 0.1 });
+        let idle = ground("selection", None, idle, None);
+
+        let mut text = |name, given: Option<Rgba>, own: Rgba, grounds: &[Rgba]| {
+            let color = nudge(given.unwrap_or(own), far, |color| {
+                grounds.iter().all(|g| contrast(color, *g) >= READABLE)
+            });
+            if given.is_some_and(|given| given != color) {
+                moved.push(name);
+            }
+            color
+        };
+        let page = [c.paper, selection, idle];
+        let quiet = [c.paper, list, selection, idle];
+        let all = [c.paper, list, row, hover, notice, selection, idle];
+        let ink = text("ink", Some(c.ink), c.ink, &all);
+        let heading = text("heading", c.heading, ink, &page);
+        let soft = text("soft", c.soft, soft, &all);
+        let faint = text("faint", c.faint, mix(ink, c.paper, 0.32), &quiet);
+        let accent = text("accent", Some(c.accent), c.accent, &all);
+
+        // Burnt orange or amber, whichever stands out more from this paper.
+        let alarm = [(rgb(0xa63c06), white), (rgb(0xf2a65a), rgb(0x1c1410))]
+            .into_iter()
+            .max_by(|a, b| contrast(a.0, c.paper).total_cmp(&contrast(b.0, c.paper)))
+            .unwrap_or((black, white));
+
+        let theme = Self {
+            paper: c.paper.into(),
+            list: list.into(),
+            row: row.into(),
+            hover: hover.into(),
+            ink: ink.into(),
+            heading: heading.into(),
+            soft: soft.into(),
+            faint: faint.into(),
+            accent: accent.into(),
+            selection: selection.into(),
+            selection_idle: idle.into(),
+            scrollbar: Hsla::from(soft).opacity(0.3),
+            notice: notice.into(),
+            alarm: alarm.0.into(),
+            on_alarm: alarm.1.into(),
+        };
+        (theme, moved)
     }
 
-    pub fn light() -> Self {
+    /// The same theme for what sits on an alarm: its buttons.
+    pub fn on_alarm(self) -> Self {
         Self {
-            paper: rgb(0xfbfaf7).into(),
-            sidebar: rgb(0xf3f2ee).into(),
-            row: rgb(0xe5e5e3).into(),
-            row_hover: rgb(0xecebe7).into(),
-            ink: rgb(0x1a2233).into(),
-            ink_soft: rgb(0x4f586a).into(),
-            ink_faint: rgb(0x646c7b).into(),
-            accent: rgb(0x27457f).into(),
-            selection: rgba(0x27457f2e).into(),
-            selection_idle: rgba(0x4f586a24).into(),
-            scrollbar: rgba(0x4f586a4d).into(),
-            notice: rgb(0xeeefee).into(),
-        }
-    }
-
-    pub fn dark() -> Self {
-        Self {
-            paper: rgb(0x15181d).into(),
-            sidebar: rgb(0x111317).into(),
-            row: rgb(0x242932).into(),
-            row_hover: rgb(0x1b1f26).into(),
-            ink: rgb(0xd5d8dd).into(),
-            ink_soft: rgb(0xa3aab6).into(),
-            ink_faint: rgb(0x8a92a0).into(),
-            accent: rgb(0x94aee0).into(),
-            selection: rgba(0x94aee042).into(),
-            selection_idle: rgba(0xa3aab62e).into(),
-            scrollbar: rgba(0xa3aab64d).into(),
-            notice: rgb(0x1d222a).into(),
+            accent: self.on_alarm,
+            hover: self.on_alarm.opacity(0.1),
+            ..self
         }
     }
 
@@ -72,13 +148,37 @@ impl Theme {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::Rgba;
+/// Goes towards `end` only as far as it must. `end` itself is always good.
+fn nudge(color: Rgba, end: Rgba, good: impl Fn(Rgba) -> bool) -> Rgba {
+    (0..20)
+        .map(|step| mix(color, end, step as f32 / 20.))
+        .find(|color| good(*color))
+        .unwrap_or(end)
+}
 
-    fn luminance(color: Hsla) -> f32 {
-        let c = Rgba::from(color);
+fn mix(a: Rgba, b: Rgba, share: f32) -> Rgba {
+    let part = |a: f32, b: f32| a + (b - a) * share;
+    Rgba {
+        r: part(a.r, b.r),
+        g: part(a.g, b.g),
+        b: part(a.b, b.b),
+        a: 1.,
+    }
+}
+
+/// Too close to tell apart.
+fn same(a: Rgba, b: Rgba) -> bool {
+    apart(a, b) < 0.03
+}
+
+fn apart(a: Rgba, b: Rgba) -> f32 {
+    let parts = [a.r - b.r, a.g - b.g, a.b - b.b];
+    parts.into_iter().map(f32::abs).fold(0., f32::max)
+}
+
+/// WCAG 2's contrast ratio, from 1 to 21.
+fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let luminance = |c: Rgba| {
         let channel = |v: f32| {
             if v <= 0.04045 {
                 v / 12.92
@@ -87,32 +187,101 @@ mod tests {
             }
         };
         0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// Every pair of text and ground the window draws.
+    pub fn assert_readable(t: &Theme, what: &str) {
+        let page = [t.paper, t.selection, t.selection_idle];
+        let quiet = [t.paper, t.list, t.selection, t.selection_idle];
+        let all = [
+            t.paper,
+            t.list,
+            t.row,
+            t.hover,
+            t.notice,
+            t.selection,
+            t.selection_idle,
+        ];
+        let pressed = mix(t.alarm.into(), t.on_alarm.into(), 0.1);
+        let alarm = [t.alarm, pressed.into()];
+        for (name, text, grounds) in [
+            ("ink", t.ink, &all[..]),
+            ("heading", t.heading, &page),
+            ("soft", t.soft, &all),
+            ("faint", t.faint, &quiet),
+            ("accent", t.accent, &all),
+            ("alarm", t.on_alarm, &alarm),
+        ] {
+            for ground in grounds {
+                let ratio = contrast(text.into(), (*ground).into());
+                // A hair under, for the trip through hue and back.
+                assert!(ratio >= READABLE - 0.01, "{what}: {name} is at {ratio}");
+            }
+        }
+        assert!(contrast(t.alarm.into(), t.paper.into()) > 1.75, "{what}");
+        for (a, b) in [(t.selection, t.paper), (t.row, t.list)] {
+            assert!(apart(a.into(), b.into()) > 0.029, "{what}");
+        }
     }
 
-    fn contrast(a: Hsla, b: Hsla) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    pub fn ink_on_paper(t: &Theme) -> f32 {
+        contrast(t.ink.into(), t.paper.into())
     }
 
     #[test]
-    fn text_is_readable_on_every_ground_it_sits_on() {
-        for t in [Theme::light(), Theme::dark()] {
-            for (text, ground, least) in [
-                (t.ink, t.paper, 7.0),
-                (t.ink_soft, t.paper, 4.5),
-                (t.ink_faint, t.paper, 4.5),
-                (t.ink_faint, t.sidebar, 4.5),
-                (t.ink, t.sidebar, 7.0),
-                (t.accent, t.paper, 4.5),
-                (t.accent, t.notice, 4.5),
-                (t.ink, t.row, 7.0),
-                (t.ink_soft, t.sidebar, 4.5),
-                (t.ink_soft, t.row, 4.5),
-                (t.ink_soft, t.notice, 4.5),
-            ] {
-                let ratio = contrast(text, ground);
-                assert!(ratio >= least, "{ratio} is under {least}");
-            }
+    fn no_colours_can_hide_the_words_or_an_alarm() {
+        // A small random number generator, so that a failure comes back.
+        let mut seed = 7u32;
+        let mut color = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            rgb(seed >> 8)
+        };
+        for _ in 0..20_000 {
+            let c = Colors {
+                paper: color(),
+                ink: color(),
+                accent: color(),
+                list: Some(color()),
+                row: Some(color()),
+                heading: Some(color()),
+                soft: Some(color()),
+                faint: Some(color()),
+                selection: Some(color()),
+            };
+            assert_readable(&Theme::new(&c).0, "random");
         }
+        for paper in 0..=255 {
+            let paper = rgb(paper * 0x010101);
+            let c = Colors {
+                paper,
+                ink: paper,
+                accent: paper,
+                ..Colors::default()
+            };
+            let (theme, moved) = Theme::new(&c);
+            assert_readable(&theme, "one colour for everything");
+            assert_eq!(moved, ["ink", "accent"]);
+        }
+    }
+
+    #[test]
+    fn three_colours_are_enough() {
+        let c = Colors {
+            paper: rgb(0xffffff),
+            ink: rgb(0x202020),
+            accent: rgb(0x204080),
+            ..Colors::default()
+        };
+        let (theme, moved) = Theme::new(&c);
+        assert_readable(&theme, "three colours");
+        assert!(moved.is_empty());
+        assert_eq!(theme.ink, rgb(0x202020).into());
     }
 }

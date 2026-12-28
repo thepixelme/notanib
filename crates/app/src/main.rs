@@ -6,6 +6,7 @@ mod config;
 mod editor;
 mod keys;
 mod theme;
+mod themes;
 mod workspace;
 
 use config::{Paths, Settings, State, Typography};
@@ -15,7 +16,7 @@ use gpui::{
 };
 use std::path::PathBuf;
 use std::time::Instant;
-use theme::Theme;
+use themes::Themes;
 use workspace::Workspace;
 
 fn main() {
@@ -32,7 +33,8 @@ fn main() {
             let paths = Paths::find();
             let settings = Settings::load(&paths);
             let state = State::load(&paths);
-            cx.set_global(Theme::for_appearance(cx.window_appearance()));
+            let themes = Themes::load(&paths.themes, state.theme.as_deref());
+            cx.set_global(themes.at(cx.window_appearance()));
             let fallback = Settings::default();
             cx.set_global(Typography::new(
                 settings.as_ref().unwrap_or(&fallback),
@@ -43,12 +45,12 @@ fn main() {
             cx.on_action(|_: &keys::Hide, cx| cx.hide());
             cx.on_action(|_: &keys::HideOthers, cx| cx.hide_other_apps());
             cx.on_action(|_: &keys::ShowAll, cx| cx.unhide_other_apps());
-            cx.set_menus(keys::menus());
+            cx.set_menus(keys::menus(&themes));
 
             let options = window_options(&state, cx);
             let opened = cx.open_window(options, move |window, cx| {
                 let workspace =
-                    cx.new(|cx| Workspace::new(paths, settings, state, open, window, cx));
+                    cx.new(|cx| Workspace::new(paths, settings, themes, state, open, window, cx));
                 let weak = workspace.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |workspace, cx| workspace.closing(window, cx))

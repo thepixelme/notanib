@@ -1,0 +1,32 @@
+# A notanib theme. Change a colour, save, and come back to notanib to see it.
+# Only paper, ink and accent are needed. Leave out any other line and notanib
+# works that colour out. The guide is docs/THEMES.md, with the source.
+
+notanib-theme = 1  # the version of this format, not of your theme
+
+name = "European Atelier"
+version = "1.0"
+author = "notanib"
+description = "Soft ivory and warm-black ink, with a wine accent."
+
+[light]
+paper = "#faf8f1"       # the page
+list = "#f2efe6"        # the list of notes, and blocks of code
+row = "#e4dfd3"         # the note that is open, in the list
+ink = "#2b2623"         # what you write
+heading = "#1c1715"     # headings
+soft = "#5a524c"        # code, quotes, and the other notes
+faint = "#6a6059"       # Markdown marks and hints
+accent = "#74313f"      # links, buttons and the caret
+selection = "#eee1dc"   # selected text
+
+[dark]
+paper = "#211f1d"
+list = "#1b1918"
+row = "#332f2c"
+ink = "#e6dfd2"
+heading = "#f3ede1"
+soft = "#bdb3a7"
+faint = "#b0a599"
+accent = "#dda8a8"
+selection = "#493734"

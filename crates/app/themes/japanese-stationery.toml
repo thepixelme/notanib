@@ -1,0 +1,32 @@
+# A notanib theme. Change a colour, save, and come back to notanib to see it.
+# Only paper, ink and accent are needed. Leave out any other line and notanib
+# works that colour out. The guide is docs/THEMES.md, with the source.
+
+notanib-theme = 1  # the version of this format, not of your theme
+
+name = "Japanese Stationery"
+version = "1.0"
+author = "notanib"
+description = "Natural paper and blue-black ink, with a deep teal accent."
+
+[light]
+paper = "#faf8f3"       # the page
+list = "#f2f0e9"        # the list of notes, and blocks of code
+row = "#e2e3dd"         # the note that is open, in the list
+ink = "#1f2a35"         # what you write
+heading = "#15202b"     # headings
+soft = "#515a5f"        # code, quotes, and the other notes
+faint = "#5f676a"       # Markdown marks and hints
+accent = "#1f5c70"      # links, buttons and the caret
+selection = "#d8e6e7"   # selected text
+
+[dark]
+paper = "#1b1f25"
+list = "#171a20"
+row = "#29313a"
+ink = "#e3e0d6"
+heading = "#f1eee5"
+soft = "#b4b9b9"
+faint = "#a8afb1"
+accent = "#8ac0cf"
+selection = "#2a424d"

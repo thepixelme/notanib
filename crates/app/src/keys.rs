@@ -1,6 +1,7 @@
 //! Shortcuts and menus, following each platform's own habits.
 
 use crate::editor::*;
+use crate::themes::Themes;
 use crate::workspace::*;
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
 
@@ -135,7 +136,7 @@ pub fn bind(cx: &mut App) {
     }
 }
 
-pub fn menus() -> Vec<Menu> {
+pub fn menus(themes: &Themes) -> Vec<Menu> {
     let mut app = vec![
         MenuItem::action("Settings\u{2026}", OpenSettings),
         MenuItem::separator(),
@@ -190,6 +191,39 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action("Larger Text", ZoomIn),
             MenuItem::action("Smaller Text", ZoomOut),
             MenuItem::action("Normal Size", ZoomReset),
+            MenuItem::separator(),
+            MenuItem::submenu(theme_menu(themes)),
         ]),
     ]
+}
+
+fn theme_menu(themes: &Themes) -> Menu {
+    let item = |entry: &crate::themes::Entry| {
+        let alike = |other: &&crate::themes::Entry| other.name == entry.name;
+        let name = if entry.is_broken() {
+            format!("{} (has a mistake)", entry.name)
+        } else if !entry.is_built_in() && themes.entries().iter().filter(alike).count() > 1 {
+            format!("{} ({})", entry.name, entry.id)
+        } else {
+            entry.name.clone()
+        };
+        let id = entry.id.clone();
+        MenuItem::action(name, UseTheme { id }).checked(entry.id == themes.chosen_id())
+    };
+    let (ours, theirs): (Vec<_>, Vec<_>) = themes
+        .entries()
+        .iter()
+        .partition(|entry| entry.is_built_in());
+    let mut items: Vec<_> = ours.into_iter().map(item).collect();
+    if !theirs.is_empty() {
+        items.push(MenuItem::separator());
+        items.extend(theirs.into_iter().map(item));
+    }
+    items.extend([
+        MenuItem::separator(),
+        MenuItem::action("Edit Theme\u{2026}", EditTheme),
+        MenuItem::action("Install Theme\u{2026}", InstallTheme),
+        MenuItem::action("Show Themes Folder", ShowThemes),
+    ]);
+    Menu::new("Theme").items(items)
 }

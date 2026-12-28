@@ -269,7 +269,7 @@ impl Element for EditorElement {
                             line.height() + CODE_EDGE.height * 2.,
                         ),
                     );
-                    window.paint_quad(fill(ground, theme.sidebar));
+                    window.paint_quad(fill(ground, theme.list));
                 }
             }
             for bounds in &prepaint.selection {
@@ -498,7 +498,7 @@ impl Shaper {
     }
 
     fn placeholder(&self, text: &SharedString, _: &App, window: &Window) -> Option<Line> {
-        let run = self.run(text.len(), markdown::Style::PLAIN, self.theme.ink_faint);
+        let run = self.run(text.len(), markdown::Style::PLAIN, self.theme.faint);
         let plain = setting([].into_iter());
         Some(self.shape(0, 0, text.clone(), &[run], plain, 0, window))
     }
@@ -532,11 +532,13 @@ impl Shaper {
     fn color(&self, style: markdown::Style) -> Hsla {
         use markdown::Style as S;
         if style.has(S::SYNTAX) {
-            self.theme.ink_faint
+            self.theme.faint
         } else if style.has(S::LINK) {
             self.theme.accent
         } else if style.has(S::CODE) || style.has(S::QUOTE) {
-            self.theme.ink_soft
+            self.theme.soft
+        } else if style.has(S::HEADING) {
+            self.theme.heading
         } else {
             self.theme.ink
         }
@@ -561,7 +563,7 @@ impl Shaper {
         }
         push(at..line.end, markdown::Style::PLAIN);
         match &editor.marked {
-            Some(marked) => underline(runs, line, marked, self.theme.ink_soft),
+            Some(marked) => underline(runs, line, marked, self.theme.soft),
             None => runs,
         }
     }

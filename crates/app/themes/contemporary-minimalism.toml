@@ -1,0 +1,32 @@
+# A notanib theme. Change a colour, save, and come back to notanib to see it.
+# Only paper, ink and accent are needed. Leave out any other line and notanib
+# works that colour out. The guide is docs/THEMES.md, with the source.
+
+notanib-theme = 1  # the version of this format, not of your theme
+
+name = "Contemporary Minimalism"
+version = "1.0"
+author = "notanib"
+description = "Clean white and graphite, with an indigo accent."
+
+[light]
+paper = "#fcfcfd"       # the page
+list = "#f3f4f6"        # the list of notes, and blocks of code
+row = "#e3e5ea"         # the note that is open, in the list
+ink = "#26282c"         # what you write
+heading = "#121417"     # headings
+soft = "#53575f"        # code, quotes, and the other notes
+faint = "#626670"       # Markdown marks and hints
+accent = "#34478a"      # links, buttons and the caret
+selection = "#e0e5f4"   # selected text
+
+[dark]
+paper = "#18191c"
+list = "#131417"
+row = "#292b31"
+ink = "#dddfe3"
+heading = "#f1f2f4"
+soft = "#b0b3ba"
+faint = "#a5a9b1"
+accent = "#a6b6ea"
+selection = "#313851"

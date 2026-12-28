@@ -25,14 +25,23 @@ impl Desk {
         cx.executor().allow_parking();
         let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
         let mut state = State::load(&paths);
+        let themes = Themes::load(&paths.themes, state.theme.as_deref());
         state.folder = Some(dir.path().join("notes"));
         cx.update(|cx| {
-            cx.set_global(Theme::light());
+            cx.set_global(themes.at(gpui::WindowAppearance::Light));
             cx.set_global(Typography::new(&Settings::default(), 0));
             crate::keys::bind(cx);
         });
         let (workspace, cx) = cx.add_window_view(|window, cx| {
-            let mut this = Workspace::new(paths, Ok(Settings::default()), state, None, window, cx);
+            let mut this = Workspace::new(
+                paths,
+                Ok(Settings::default()),
+                themes,
+                state,
+                None,
+                window,
+                cx,
+            );
             // Tests look at the disk when they mean to, not when it says so.
             this.watching = None;
             this
@@ -1001,4 +1010,97 @@ async fn follows_git_and_other_editors(cx: &mut TestAppContext) {
     git("reset -q --hard");
     desk.look(cx);
     assert_eq!(desk.trouble(cx), None);
+}
+
+/// What the strip above the note says, and whether it is an alarm.
+fn strip(desk: &Desk, cx: &mut VisualTestContext) -> Option<String> {
+    desk.workspace.update(cx, |this, cx| {
+        let theme = Theme::get(cx);
+        this.notice(theme, cx).map(|(text, _)| text.to_string())
+    })
+}
+
+const PINE: &str = r##"
+notanib-theme = 1
+name = "Pine"
+[light]
+paper = "#ffffff"
+ink = "#1f2a24"
+accent = "#1f5a3c"
+"##;
+
+#[gpui::test]
+async fn a_theme_is_installed_used_and_remembered(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    let file = desk.dir.path().join("sent to me.toml");
+    fs::write(&file, PINE).unwrap();
+    let before = cx.update(|_, cx| Theme::get(cx));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.install(&file, window, cx));
+    let after = cx.update(|_, cx| Theme::get(cx));
+    assert_ne!(before, after);
+    assert_eq!(strip(&desk, cx), None);
+    let (saved, themes) = desk.workspace.read_with(cx, |this, _| {
+        (State::load(&this.paths), this.paths.themes.clone())
+    });
+    assert_eq!(saved.theme.as_deref(), Some("Pine theme.toml"));
+
+    // Broken while in use: the colours stay, and it says why.
+    let installed = themes.join("Pine theme.toml");
+    fs::write(&installed, "oops").unwrap();
+    let reload = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.reload_themes(window, cx));
+    };
+    reload(cx);
+    assert!(cx.update(|_, cx| Theme::get(cx)) == after);
+    assert!(strip(&desk, cx).unwrap().contains("has a mistake"));
+    fs::write(&installed, PINE.replace("#ffffff", "#f0fff0")).unwrap();
+    reload(cx);
+    assert_eq!(strip(&desk, cx), None);
+    assert!(cx.update(|_, cx| Theme::get(cx)) != after);
+
+    // Picking a broken one says so, until a good one is picked.
+    fs::write(themes.join("bad.toml"), "oops").unwrap();
+    cx.dispatch_action(UseTheme {
+        id: "bad.toml".into(),
+    });
+    assert!(strip(&desk, cx).unwrap().contains("has a mistake"));
+    cx.dispatch_action(UseTheme {
+        id: "original".into(),
+    });
+    assert_eq!(strip(&desk, cx), None);
+    let saved = desk
+        .workspace
+        .read_with(cx, |this, _| State::load(&this.paths));
+    assert_eq!(saved.theme.as_deref(), Some("original"));
+}
+
+#[gpui::test]
+async fn a_theme_never_hides_a_warning_about_words(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("notes")).unwrap();
+    let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
+    fs::create_dir_all(&paths.themes).unwrap();
+    fs::write(paths.themes.join("bad.toml"), "oops").unwrap();
+    let gone = dir.path().join("notes/gone.md");
+    recovery::write(&paths.recovery, &gone, &Rope::from("words")).unwrap();
+    State {
+        theme: Some("bad.toml".into()),
+        ..State::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let (desk, cx) = Desk::reopen(dir, cx);
+    let said = strip(&desk, cx).unwrap();
+    assert!(said.starts_with("Unsaved writing from"), "{said}");
+    assert!(said.contains("has a mistake"), "{said}");
+
+    // Nor does a message about a theme that couldn't be installed.
+    let bad = desk.dir.path().join("config/themes/bad.toml");
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.install(&bad, window, cx));
+    let said = strip(&desk, cx).unwrap();
+    assert!(said.starts_with("Unsaved writing from"), "{said}");
+    assert!(said.contains("couldn't be installed"), "{said}");
 }

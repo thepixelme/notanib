@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 fn note<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        cx.set_global(Theme::light());
+        cx.set_global(crate::themes::ours());
         cx.set_global(Typography::new(&Settings::default(), 0));
         crate::keys::bind(cx);
     });
@@ -315,7 +315,7 @@ fn a_large_note_is_styled_in_the_background(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_name_field_stays_on_one_line(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.set_global(Theme::light());
+        cx.set_global(crate::themes::ours());
         cx.set_global(Typography::new(&Settings::default(), 0));
         crate::keys::bind(cx);
     });

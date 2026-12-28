@@ -1,0 +1,32 @@
+# A notanib theme. Change a colour, save, and come back to notanib to see it.
+# Only paper, ink and accent are needed. Leave out any other line and notanib
+# works that colour out. The guide is docs/THEMES.md, with the source.
+
+notanib-theme = 1  # the version of this format, not of your theme
+
+name = "Original"
+version = "1.0"
+author = "notanib"
+description = "The first colours notanib had: near-white and blue-black."
+
+[light]
+paper = "#fbfaf7"       # the page
+list = "#f3f2ee"        # the list of notes, and blocks of code
+row = "#e5e5e3"         # the note that is open, in the list
+ink = "#1a2233"         # what you write
+heading = "#1a2233"     # headings
+soft = "#4c5567"        # code, quotes, and the other notes
+faint = "#5a6270"       # Markdown marks and hints
+accent = "#27457f"      # links, buttons and the caret
+selection = "#dce0e7"   # selected text
+
+[dark]
+paper = "#15181d"
+list = "#111317"
+row = "#242932"
+ink = "#d5d8dd"
+heading = "#d5d8dd"
+soft = "#abb1bd"
+faint = "#99a1ae"
+accent = "#9cb4e3"
+selection = "#2f3848"

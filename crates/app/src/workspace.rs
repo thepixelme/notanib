@@ -4,12 +4,14 @@
 use crate::config::{Paths, Settings, State, Typography};
 use crate::editor::{Editor, EditorEvent, Scroll};
 use crate::theme::Theme;
+use crate::themes::Themes;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
-    AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    FontWeight, PathPromptOptions, Render, Role, ScrollStrategy, SharedString, Subscription, Task,
-    UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px, uniform_list,
+    Action, AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, FocusHandle,
+    Focusable, FontWeight, PathPromptOptions, Render, Role, ScrollStrategy, SharedString,
+    Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px,
+    uniform_list,
 };
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError};
@@ -39,10 +41,19 @@ actions!(
         ZoomOut,
         ZoomReset,
         OpenSettings,
+        EditTheme,
+        InstallTheme,
+        ShowThemes,
         ConfirmName,
         CancelName,
     ]
 );
+
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = notanib, no_json)]
+pub struct UseTheme {
+    pub id: String,
+}
 
 /// How long after the last keystroke a note is saved.
 const SAVE_AFTER: Duration = Duration::from_secs(1);
@@ -113,6 +124,7 @@ struct Opening {
 enum About {
     Folder,
     Settings,
+    Theme,
     Other,
 }
 
@@ -164,6 +176,7 @@ struct Renaming {
 pub struct Workspace {
     paths: Paths,
     settings: Settings,
+    themes: Themes,
     state: State,
     folder: Option<PathBuf>,
     notes: Vec<NoteEntry>,
@@ -206,19 +219,18 @@ impl Workspace {
     pub fn new(
         paths: Paths,
         settings: Result<Settings, String>,
+        themes: Themes,
         state: State,
         open: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe_window_appearance(window, |_, window, cx| {
-                cx.set_global(Theme::for_appearance(window.appearance()));
-                window.refresh();
-            }),
+            cx.observe_window_appearance(window, |this, window, cx| this.recolor(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.reload_settings(window, cx);
+                    this.reload_themes(window, cx);
                     this.look_at_disk(cx);
                 } else {
                     this.save(cx);
@@ -232,10 +244,12 @@ impl Workspace {
         let message = settings
             .as_ref()
             .err()
-            .map(|error| (About::Settings, settings_error(error)));
+            .map(|error| (About::Settings, settings_error(error)))
+            .or_else(|| Some((About::Theme, themes.problem()?.into())));
         let mut this = Self {
             paths,
             settings: settings.unwrap_or_default(),
+            themes,
             folder: None,
             notes: Vec::new(),
             note: None,
@@ -282,7 +296,9 @@ impl Workspace {
     /// showing, so it is said there.
     fn say(&mut self, text: String) {
         match &mut self.note {
-            Some(note) if note.trouble.is_some() => note.aside = Some(format!("{text}.")),
+            Some(note) if note.trouble.is_some() => {
+                note.aside = Some(format!("{}.", text.trim_end_matches('.')));
+            }
             _ => self.message = Some((About::Other, text.into())),
         }
     }
@@ -1381,6 +1397,105 @@ impl Workspace {
         }
     }
 
+    // Themes.
+
+    fn recolor(&self, window: &mut Window, cx: &mut App) {
+        cx.set_global(self.themes.at(window.appearance()));
+        window.refresh();
+    }
+
+    /// Shows the themes as they are now, and says what is wrong with the chosen
+    /// one, if anything.
+    fn retheme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recolor(window, cx);
+        cx.set_menus(crate::keys::menus(&self.themes));
+        self.over(About::Theme);
+        let remark = self.themes.chosen().and_then(|entry| entry.remark());
+        if let Some(remark) = self.themes.problem().or(remark) {
+            self.message = Some((About::Theme, remark.into()));
+        }
+        cx.notify();
+    }
+
+    fn reload_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.themes.reload() {
+            self.retheme(window, cx);
+        }
+    }
+
+    fn use_theme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The file may have changed since the menu was made.
+        self.themes.reload();
+        if self.themes.choose(id) {
+            self.state.theme = Some(id.to_owned());
+            self.remember();
+            self.retheme(window, cx);
+        } else {
+            self.retheme(window, cx);
+            let remark = self.themes.entry(id).and_then(|entry| entry.remark());
+            let remark = remark.unwrap_or_else(|| "That theme's file is gone.".into());
+            self.message = Some((About::Theme, remark.into()));
+        }
+    }
+
+    fn edit_theme(&mut self, _: &EditTheme, window: &mut Window, cx: &mut Context<Self>) {
+        match self.themes.file_to_edit() {
+            Ok((id, path)) => {
+                if id != self.themes.chosen_id() {
+                    self.use_theme(&id, window, cx);
+                }
+                cx.open_with_system(&path);
+            }
+            Err(error) => {
+                self.say(format!("Can't make a theme to edit: {error}."));
+                cx.notify();
+            }
+        }
+    }
+
+    fn show_themes(&mut self, _: &ShowThemes, _: &mut Window, cx: &mut Context<Self>) {
+        match self.themes.folder() {
+            Ok(folder) => cx.open_with_system(folder),
+            Err(error) => {
+                self.say(format!("Can't make the themes folder: {error}."));
+                cx.notify();
+            }
+        }
+    }
+
+    fn install_theme(&mut self, _: &InstallTheme, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Install".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                for path in &paths {
+                    this.install(path, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn install(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        match self.themes.install(path) {
+            Ok(id) => self.use_theme(&id, window, cx),
+            Err(error) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.say(format!(
+                    "\u{201c}{name}\u{201d} couldn't be installed: {error}"
+                ));
+                cx.notify();
+            }
+        }
+    }
+
     fn remember(&self) {
         if let Err(error) = self.state.save(&self.paths) {
             log::warn!("couldn't remember the window: {error}");
@@ -1498,6 +1613,12 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::confirm_name))
             .on_action(cx.listener(Self::cancel_name))
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
+                this.use_theme(&chosen.id, window, cx);
+            }))
+            .on_action(cx.listener(Self::edit_theme))
+            .on_action(cx.listener(Self::install_theme))
+            .on_action(cx.listener(Self::show_themes))
             .on_action(cx.listener(|this, _: &RevealNote, _, cx| {
                 if let Some(note) = &this.note {
                     cx.reveal_path(&note.path);
@@ -1584,7 +1705,7 @@ impl Workspace {
             .flex_none()
             .w(px(SIDEBAR_WIDTH))
             .h_full()
-            .bg(theme.sidebar)
+            .bg(theme.list)
             .pt(px(titlebar))
             .child(
                 div()
@@ -1684,8 +1805,7 @@ impl Workspace {
             .cursor_pointer()
             .when(open, |el| el.bg(theme.row))
             .when(!open, |el| {
-                el.text_color(theme.ink_soft)
-                    .hover(|el| el.bg(theme.row_hover))
+                el.text_color(theme.soft).hover(|el| el.bg(theme.hover))
             })
             .child(div().flex_shrink_0().max_w_full().truncate().child(
                 // A name of only spaces would leave nothing to click.
@@ -1697,7 +1817,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_size(px(11.))
-                    .text_color(theme.ink_soft)
+                    .text_color(theme.soft)
                     .child(entry.folder.clone()),
             );
         }
@@ -1741,17 +1861,30 @@ impl Workspace {
                     .into()
             }
             None => match (&self.message, self.kept.as_slice()) {
-                (Some((_, message)), _) => message.clone(),
+                (Some((_, message)), []) => message.clone(),
                 (None, []) => return None,
-                (None, [path]) => {
-                    let title = store::title(path);
-                    format!("Unsaved writing from \u{201c}{title}\u{201d} was kept.").into()
-                }
-                (None, paths) => {
-                    format!("Unsaved writing from {} notes was kept.", paths.len()).into()
+                (message, kept) => {
+                    let from = match kept {
+                        [path] => format!("\u{201c}{}\u{201d}", store::title(path)),
+                        paths => format!("{} notes", paths.len()),
+                    };
+                    // Nothing else there is to say may stand in front of this.
+                    let kept = format!("Unsaved writing from {from} was kept.");
+                    match message {
+                        Some((_, message)) => format!("{kept} {message}").into(),
+                        None => kept.into(),
+                    }
                 }
             },
         };
+        // Whether this is about words that aren't in their file.
+        let alarm = match trouble {
+            Some(Trouble::Unreadable(_)) => aside.is_some(),
+            Some(_) => true,
+            None => !self.kept.is_empty(),
+        };
+        let quiet = theme;
+        let theme = if alarm { theme.on_alarm() } else { theme };
         let text = match aside {
             Some(aside) => format!("{aside} {text}").into(),
             None => text,
@@ -1800,7 +1933,7 @@ impl Workspace {
                 button("look-again", "Look again", theme)
                     .on_click(cx.listener(|this, _, _, cx| this.look_at_note(cx))),
             ),
-            None if self.message.is_none() => {
+            None if !self.kept.is_empty() => {
                 buttons.push(
                     button("show-kept", "Show it", theme)
                         .on_click(cx.listener(|this, _, window, cx| this.show_kept(window, cx))),
@@ -1825,6 +1958,10 @@ impl Workspace {
         } else {
             24.
         };
+        // On an alarm a button is a shape as well, since its colour is the text's.
+        let buttons = buttons
+            .into_iter()
+            .map(|button| button.when(alarm, |el| el.bg(theme.hover)));
         Some((
             text.clone(),
             div()
@@ -1840,14 +1977,10 @@ impl Workspace {
                 .py(px(6.))
                 .pl(px(left))
                 .pr(px(14.))
-                .bg(theme.notice)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(theme.ink_soft)
-                        .child(text.clone()),
-                )
+                .bg(if alarm { quiet.alarm } else { quiet.notice })
+                .text_color(if alarm { quiet.on_alarm } else { quiet.ink })
+                .when(alarm, |el| el.font_weight(FontWeight::MEDIUM))
+                .child(div().flex_1().min_w_0().child(text.clone()))
                 .children(buttons)
                 .into_any_element(),
         ))
@@ -1871,7 +2004,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .gap(px(12.))
-            .child(div().text_color(theme.ink_soft).child(text))
+            .child(div().text_color(theme.soft).child(text))
             .child(
                 button(id, label, theme).on_click(cx.listener(move |this, _, window, cx| {
                     if folder {
@@ -1905,7 +2038,7 @@ fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful
         .text_color(theme.accent)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|el| el.bg(theme.row_hover))
+        .hover(|el| el.bg(theme.hover))
         .child(label);
     focus_ring(el, theme)
 }
