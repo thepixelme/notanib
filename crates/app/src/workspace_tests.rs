@@ -918,3 +918,87 @@ async fn our_own_save_lists_nothing_and_moves_the_note_up(cx: &mut TestAppContex
     changed(&desk.path("a.md"), cx);
     assert_eq!(first(cx).1, before + 2);
 }
+
+/// Real programs, each of which replaces files in its own way.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn follows_git_and_other_editors(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "main one\n"), ("b.md", "other\n")], cx);
+    let folder = desk.dir.path().join("notes");
+    let git = |args: &str| {
+        let folder = folder.to_str().unwrap();
+        let who = "-C|-c|user.name=t|-c|user.email=t@example.com|-c|commit.gpgsign=false";
+        let mut all: Vec<&str> = who.split('|').collect();
+        all.insert(1, folder);
+        all.extend(args.split(' '));
+        run("git", &all);
+    };
+    git("init -q -b main");
+    git("add .");
+    git("commit -qm one");
+    git("checkout -qb draft");
+    fs::write(desk.path("a.md"), "draft one\n").unwrap();
+    fs::rename(desk.path("b.md"), desk.path("c.md")).unwrap();
+    git("add -A");
+    git("commit -qm two");
+    git("checkout -q main");
+    let names = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            let mut names: Vec<_> = this.notes.iter().map(|n| n.title.clone()).collect();
+            names.sort();
+            names.join(" ")
+        })
+    };
+    desk.look(cx);
+    desk.show("a.md", cx);
+
+    // With nothing unsaved, the page follows the file.
+    git("checkout -q draft");
+    desk.look(cx);
+    assert_eq!(desk.text(cx), "draft one\n");
+    assert_eq!(names(cx), "a c");
+    let path = desk.path("a.md");
+    let path = path.to_str().unwrap();
+    run(
+        "vim",
+        &[
+            "-u",
+            "NONE",
+            "-es",
+            "-c",
+            "normal ggIvim ",
+            "-c",
+            "wq",
+            path,
+        ],
+    );
+    desk.look(cx);
+    assert_eq!(desk.text(cx), "vim draft one\n");
+    run("sed", &["-i.bak", "s/vim/sed/", path]);
+    desk.look(cx);
+    assert_eq!(desk.text(cx), "sed draft one\n");
+    assert_eq!(desk.trouble(cx), None);
+
+    // With unsaved words, neither version is lost.
+    cx.simulate_input("mine ");
+    git("checkout -qf main");
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Changed"));
+    assert_eq!(desk.read("a.md"), "main one\n");
+    assert_eq!(desk.text(cx), "mine sed draft one\n");
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.keep_both(window, cx));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "main one\n");
+    assert_eq!(desk.read("a (my version).md"), "mine sed draft one\n");
+
+    // A note git takes away keeps its text, and is well again when it returns.
+    desk.show("a.md", cx);
+    git("rm -q a.md");
+    desk.look(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    assert_eq!(desk.text(cx), "main one\n");
+    git("reset -q --hard");
+    desk.look(cx);
+    assert_eq!(desk.trouble(cx), None);
+}
