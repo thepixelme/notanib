@@ -29,7 +29,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `config` | Settings (read only) and state (ours) |
-| `theme`, `keys` | Colours; shortcuts and menus |
+| `themes` | Theme files: reading, listing, installing, saying what is wrong |
+| `theme` | The colours in use, worked out from a file and made safe to read |
+| `keys` | Shortcuts and menus |
 
 All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Three things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; and the app's own small files.
 
@@ -61,8 +63,14 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| `settings.toml` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
+| `settings.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
+
+The chosen theme is in `state.toml`, because the app never writes to `settings.toml`.
+
+## Files from strangers
+
+People share themes, so a theme file is treated like anything from the internet. Only a regular file of up to 64 KB is read, 100 at most. It can hold colours and a few words, and an unknown line is refused. A theme's name is stripped of characters that could fake other text before it is shown, and of anything but letters, digits, spaces and dashes before it names a file. `Theme::new` makes every pair readable. `themes_tests.rs` tries huge files, pipes, loops, deep nesting and thousands of random edits.
 
 ## Why GPUI
 

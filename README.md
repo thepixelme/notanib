@@ -23,6 +23,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Never overwrites a change made elsewhere. It asks which version to keep, or keeps both.
 - Keeps a recovery copy whenever a note can't be saved.
 - Follows the system's light and dark appearance.
+- Comes with four themes, and takes your own: a theme is a small text file you can edit and share.
 
 It has no telemetry and never uses the network.
 
@@ -43,7 +44,7 @@ It has no telemetry and never uses the network.
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⌘,` | Settings |
 
-Settings are a commented TOML file: font, size, line height, code font and line length.
+Settings are a commented TOML file: font, size, line height, code font and line length. Themes are in the View menu, and [the guide](docs/THEMES.md) shows how to make one.
 
 ## Build it
 
@@ -60,7 +61,7 @@ Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from you
 
 ## Read more
 
-[Vision](docs/VISION.md) · [Design](docs/DESIGN.md) · [Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Audit](docs/EXPERIENCE-AUDIT.md) · [Dependencies](docs/DEPENDENCIES.md)
+[Vision](docs/VISION.md) · [Design](docs/DESIGN.md) · [Themes](docs/THEMES.md) · [Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Audit](docs/EXPERIENCE-AUDIT.md) · [Dependencies](docs/DEPENDENCIES.md)
 
 ## Licence
 

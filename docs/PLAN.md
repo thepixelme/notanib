@@ -59,7 +59,21 @@ Looked at on one built-in display at 2x. **Not seen:** a 1x display, true full s
 
 The notes in `samples/` are invented, and are for looking at type. Use them after any change to it.
 
-**Next, once the owner approves it:** Phase 3.2, colour and light.
+## Done: Phase 3.2, ink and paper
+
+2026-12-28. What was chosen and why is in [DESIGN](DESIGN.md#colour), and the guide to theme files is [THEMES](THEMES.md).
+
+- [x] Three directions compared in the app with the colours there were. The owner chose all four, with European Atelier as the default
+- [x] Themes are files anyone can read, edit, share and install, with no scripts, account or network
+- [x] Every text contrast at 4.5 or more, on selected text too, held by tests for our themes and for any other
+- [x] Warnings about words that aren't saved look like nothing else, and no theme can change them
+- [x] Looked at in the app: the four themes in light and dark with selected text; and in the default theme English, Vietnamese, mixed and technical notes, code, a nearly empty note, no note, no folder, 420 and 1720 wide, an inactive selection, a failed save, a conflict, a missing file, recovered writing, and broken and hostile theme files
+- [x] Changing theme, and light to dark, in the running app
+- [x] Speed measured before and after ([PERFORMANCE](PERFORMANCE.md#after-themes))
+
+**Not seen or tried:** a 1x display, true full screen, VoiceOver, the system's increased contrast setting (the app doesn't follow it), and colours on another screen. The menu's items were listed in the running app, but their clicks were sent from inside the app, not by a mouse. The file picker, and opening a theme in an editor, were not driven by hand; what they do once a file is picked is tested.
+
+**Next, once the owner approves it:** Phase 3.3.
 
 ## Final product testing
 

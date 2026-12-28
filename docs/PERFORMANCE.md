@@ -49,6 +49,28 @@ Only the last two rows show a real cost: joining sizes takes work for each line 
 
 Turning pages needs `NOTANIB_BENCH_PAGES=1` beside `NOTANIB_BENCH_KEYS=200`, in the `profiler` build. A trackpad's scrolling hasn't been timed.
 
+## After themes
+
+2026-12-28, Phase 3.2, against a build of 3.1, one after the other on the same Mac. Milliseconds.
+
+| | Before | After |
+| --- | --- | --- |
+| Start, first run of a copy | 437, 255, 258 | 292, 287, 281 |
+| Start, warm, median at 10 KB / 1 MB / 10 MB | 172 / 175 / 178 | 171 / 170 / 180 |
+| Memory at rest, resident | 55 MB, 97 MB | 55 MB, 97 MB |
+| CPU at rest | 0.00% | 0.00% |
+| Key to frame, 10 KB, p50 / p99 / max | 5.4 / 9.7 / 10.0 | 5.4 / 9.8 / 9.8 |
+| Key to frame, 1 MB | 5.3 / 9.1 / 9.2 | 5.2 / 9.2 / 10.5 |
+| Key to frame, 10 MB | 1.8 / 7.1 / 7.3 | 1.7 / 7.9 / 10.7 |
+| Draw a frame while turning pages of prose, p50 | 0.63, 0.67 | 0.72, 0.65 |
+| The same, every line full of inline code | 3.16, 3.27 | 3.18, 3.56 |
+
+No difference beyond what two runs of the same program show.
+
+- **100 theme files installed** start in 172 and 180, against 176 and 172 with none (medians of 10).
+- **Changing theme** takes about 3 to handle, 6 at worst. The new colours then reach the screen in 5 typically and 21 at worst, over 100 changes in a 10 KB note, and no slower in a 1 MB one.
+- **The system changing between light and dark** takes about 2.5 to handle, and 4 more to the screen, 12 at worst. Both were timed with a temporary build that is not in the repository.
+
 ## Files
 
 2026-12-28, `notanib-core` called directly from a small release program outside the repository, same Mac, internal disk, files already in memory. Median and worst, in milliseconds.

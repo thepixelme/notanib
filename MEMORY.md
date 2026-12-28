@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2 and 3.1 (typography and the writing surface) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface) and 3.2 (colour and themes) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -17,6 +17,9 @@ Phases 1, 2 and 3.1 (typography and the writing surface) are done on macOS. Neve
 - **Autosave with a check before every write.** If the file isn't what we last saw, nothing is written and the writer chooses.
 - **Settings and state are separate files.** The app never rewrites the settings file.
 - **Georgia 18, line height 1.65, 68 characters** (2026-12-28). Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
+- **Four themes, European Atelier by default, and theme files people can edit and share** (the owner, 2026-12-28). This replaced "No theme picker". The format is versioned and holds only colours.
+- **Warnings can't be themed** (2026-12-28). A shared theme must never be able to hide that words aren't saved. For the same reason unreadable colours are moved, not refused: someone's theme should still work.
+- **The chosen theme is in `state.toml`** (2026-12-28), since the app never writes the settings file.
 - **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
@@ -39,6 +42,8 @@ Phases 1, 2 and 3.1 (typography and the writing surface) are done on macOS. Neve
 - GPUI centres a line by its tallest font, so a borrowed letter could shift the words. We place the baseline ourselves.
 - GPUI's test fonts are all alike, so tests of mixed sizes use a made-up pair (`TwoFonts` in `editor/tests.rs`). The same tests passed with the Mac's own fonts, through `gpui_platform_apple::AppleTextSystem`, in a copy outside the repository.
 - The random test of the text buffer found, on about its tenth run, that undo could lose text when a replacement touched a deletion. The editor never makes that edit. Failing cases are kept in `crates/core/proptest-regressions`.
+- Kept unsaved writing used to be hidden at launch by any other message, such as a mistake in the settings. Found while adding theme messages, fixed 2026-12-28.
+- The menu's items are greyed out while the app is in the background, so a tool that presses them from there can't. Send the action from inside a temporary build.
 - To see the light appearance without changing the system, launch with `-NSRequiresAquaSystemAppearance YES` after the path.
 - A failed recovery copy used to turn an open conflict into an ordinary failed save, and the next autosave then replaced the other program's version unasked. Shown by a test on the old code and fixed 2026-12-28. A choice, once open, ends only when the writer makes it.
 - GPUI 0.3 doesn't tell macOS what has the keyboard, so VoiceOver would only hear "the window". `main.rs` has two workarounds. Check both at every GPUI upgrade ([EDITOR](docs/EDITOR.md#screen-readers)).

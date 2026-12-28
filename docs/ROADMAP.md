@@ -21,7 +21,7 @@ Performance goals, accessibility, and never losing words apply in every phase, n
 
 Line length, margins, vertical rhythm, headings, lists that wrap well, code, caret comfort at the end of a note, scrolling, light and dark surfaces, font rendering, writing without distraction, and type for other languages. Starts with audit findings 9 to 16 and the proposals in [DESIGN](DESIGN.md), and with a side-by-side look at the reference apps.
 
-In parts. 3.1, typography and the writing surface, is [done](PLAN.md#done-phase-31-typography-and-the-writing-surface). 3.2 is colour and light.
+In parts. 3.1, typography and the writing surface, is [done](PLAN.md#done-phase-31-typography-and-the-writing-surface). 3.2, colour and themes, is [done](PLAN.md#done-phase-32-ink-and-paper).
 
 - Every proposed value in DESIGN is accepted or replaced after real use, in both appearances.
 - Three people write for two hours and report no discomfort we can fix.
@@ -46,7 +46,7 @@ Continuing and indenting lists, tasks, quotes, formatting shortcuts, links, code
 
 ## Phase 6: visual identity
 
-An original icon, the lowercase wordmark, the final colours, the list, the empty, failed and recovery states, feedback, and full keyboard operation and accessibility.
+An original icon, the lowercase wordmark, the list, the empty, failed and recovery states, feedback, and full keyboard operation and accessibility.
 
 
 - Every state in DESIGN is built and has been looked at in both appearances.
@@ -99,6 +99,7 @@ None of this should need any knowledge of Markdown.
 Any of these may change or never happen. Each has to pass [the questions in VISION](VISION.md#before-adding-anything).
 
 - What links to this note
+- Paper and ink chosen apart: papers such as White, Natural, Ivory and Midnight, with inks such as Carbon, Blue-black, Indigo, Pine and Walnut. Theme files can already do this by hand. Any picker has to keep every pair readable
 - Tables drawn in place
 - An outline of the note
 - Export to HTML and PDF

@@ -1,0 +1,94 @@
+# Themes
+
+A theme sets notanib's colours. It is one small text file: you can read it, change it in any editor, and send it to someone. It works the same on every system, needs no account and no connection, and holds only colours, so there is nothing in it to run.
+
+Four come with the app: **European Atelier** (the default), **Japanese Stationery**, **Contemporary Minimalism** and **Original**. Each has a light and a dark side, and notanib follows the system between them.
+
+![The four themes](images/color/themes.png)
+
+## Use one
+
+Everything is under **View, Theme** on a Mac.
+
+| | |
+| --- | --- |
+| Pick a name | Changes the colours at once. notanib remembers it |
+| Edit Theme… | Opens the theme's file in your text editor. For one of ours, it makes a copy first, called "My …", and switches to that |
+| Install Theme… | Copies a theme file someone gave you into the themes folder, and uses it |
+| Show Themes Folder | Opens the folder. Put files in, take them out, or copy one to share it |
+
+Installing never replaces a file: a second theme with the same name gets a number. The folder is `themes`, beside [the settings file](ARCHITECTURE.md#where-things-are-kept).
+
+The menu isn't drawn on Windows or Linux yet. There, put the file in the folder and name it in `state.toml` while notanib is closed: `theme = "pine.toml"`, or `theme = "original"` for one of ours.
+
+## Make one
+
+Choose the theme closest to what you want, then **Edit Theme…**. Change a colour, save, and come back to notanib to see it.
+
+This is a whole theme:
+
+```toml
+notanib-theme = 1
+name = "Pine"
+
+[light]
+paper = "#fbfcfa"
+ink = "#1f2a24"
+accent = "#1f5a3c"
+
+[dark]
+paper = "#18201c"
+ink = "#dfe5dc"
+accent = "#8fc4a4"
+```
+
+It is written in [TOML](https://toml.io): `name = value` on each line, words and colours in quotes, and anything after `#` outside quotes is a note to yourself.
+
+### At the top
+
+| | |
+| --- | --- |
+| `notanib-theme` | **Needed.** The version of this format, which is 1. It isn't your theme's version |
+| `name` | **Needed.** What the menu shows |
+| `version`, `author`, `description`, `license` | Optional, for people. notanib doesn't show them |
+
+### In `[light]` and `[dark]`
+
+A theme with only one of the two uses it for both. Colours are six digits, like `#1f2a24`.
+
+| | |
+| --- | --- |
+| `paper` | **Needed.** The page |
+| `ink` | **Needed.** What you write |
+| `accent` | **Needed.** Links, buttons and the caret |
+| `list` | The list of notes, and blocks of code |
+| `row` | The note that is open, in the list |
+| `heading` | Headings |
+| `soft` | Code, quotes, and the other notes in the list |
+| `faint` | Markdown marks and hints |
+| `selection` | Selected text |
+
+Leave out any that isn't needed and notanib works it out from the three that are. That is a good way to start.
+
+### What makes one good
+
+- Text should have a contrast of at least 4.5 with everything behind it, and your ink at least 7 with the paper. Any WCAG contrast checker gives the number.
+- Check `faint` and `accent` on `selection`. That is where themes fail first.
+- Keep `list` and `row` close to the paper, so the page stays the brightest thing.
+- One accent. A theme with three reads as an app, not a page.
+
+## What a theme can't do
+
+- **Hide words.** A colour too close to what is behind it is moved until it reaches 4.5. notanib names the ones it moved. The file isn't touched.
+- **Change a warning.** Words that aren't saved are announced in burnt orange or amber, whichever stands out more from the paper. Themes have no say in it.
+- **Do anything.** There are no scripts, links, fonts, images or sizes. An unknown line is a mistake, not ignored.
+
+## When a file is wrong
+
+notanib says what and where, such as *line 5: "fafaf1" isn't a colour. Write it like #2b2623.* If the theme was in use, its last good colours stay until the file is fixed. If it was wrong at launch, you get European Atelier. The menu marks the file "(has a mistake)".
+
+A file has to be plain UTF-8 text, end in `.toml` and be no bigger than 64 KB. The first 100 in the folder are listed.
+
+## The format's promise
+
+A theme for format 1 keeps working. If a later notanib needs something this can't say, it will be format 2, and notanib will still read 1. An older notanib that meets a newer format says so and leaves it alone.

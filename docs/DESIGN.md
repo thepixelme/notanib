@@ -8,13 +8,13 @@ Values here have one of three standings:
 - **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
-The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1. The colours are Phase 3.2's to settle. All of it stays open to what a day of real writing shows.
+The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1, and the colours in Phase 3.2. All of it stays open to what a day of real writing shows.
 
 ## Principles
 
 1. **The text is the interface.** It has the strongest contrast. Everything else is quieter.
 2. **Space before lines, lines before boxes.** No shadows or borders where spacing does the job.
-3. **One accent**, used for the caret, selection, links and actions, and nothing else.
+3. **One accent**, used for the caret, links and actions, with a tint of it behind selected text.
 4. **Every state is designed**: empty, focused, hovered, selected, inactive, failed.
 5. **Nothing moves by itself**, and nothing you are reading jumps.
 6. **Native first.** The system's fonts for controls, its menus, keys, dialogs and appearance.
@@ -71,35 +71,68 @@ Markdown marks stay visible and quiet, in the faint colour. Making them step bac
 
 ## Colour
 
-Ink on paper: dark text with a little blue in it, on a surface that is close to white without glare. In the dark, soft light text on a deep neutral, never white on black.
+Settled in Phase 3.2, 2026-12-28, by looking at the real app. All of it is **now**.
 
-| Role | Light | Dark |
-| --- | --- | --- |
-| Paper | `#fbfaf7` | `#15181d` |
-| List and code surface | `#f3f2ee` | `#111317` |
-| Selected row | `#e5e5e3` | `#242932` |
-| Ink | `#1a2233` | `#d5d8dd` |
-| Soft ink: list, quotes, code | `#4f586a` | `#a3aab6` |
-| Faint ink: marks, hints | `#646c7b` | `#8a92a0` |
-| Accent | `#27457f` | `#94aee0` |
-| Text selection | accent, 18% | accent, 26% |
+There are four themes, and people can make and share their own: [THEMES.md](THEMES.md). The brief for this phase asked for one direction out of three. The owner chose all of them, with European Atelier as the default, and asked for themes that anyone can read, edit, share and install.
 
-Contrast, calculated with the WCAG 2 formula:
+![The four themes, with selected text](images/color/themes.png)
 
-| | Light | Dark |
-| --- | --- | --- |
-| Ink on paper | 15.2 | 12.5 |
-| Soft ink on paper | 6.9 | 7.6 |
-| Faint ink on paper | 5.1 | 5.7 |
-| Faint ink on the list | 4.7 | 5.9 |
-| Accent on paper | 9.0 | 8.0 |
-| Ink on selected text | 11.2 | 7.4 |
+- **European Atelier**, the default. Soft ivory, warm-black ink, a wine accent. The warmest of the four, and the furthest from a system app.
+- **Japanese Stationery.** Paper white, blue-black ink, a teal accent.
+- **Contemporary Minimalism.** Neutral white and grey, an indigo accent. The least character, on purpose.
+- **Original.** The colours of the first version, with selected text and marks made easier to read.
 
-**Why these.** The first light paper was a cool, near-pure white. This one is slightly warm, by a few steps, so that a long session is easier and the blue in the ink shows. It must read as white, not cream. The accent is a deeper blue-black in place of a brighter interface blue. The faint ink is above 4.5, the usual minimum for text, because marks and hints are text.
+![Before and after](images/color/before-after.png)
 
-**Rules.** Ink at least 7:1, all other text at least 4.5:1, on every surface it appears on. On a selected row, secondary text uses the soft ink, because faint ink there falls to 4.2. Colour is never the only sign of anything. Follow the system's appearance. No theme picker.
+### Roles
 
-**Other inks**, for the identity work in Phase 6, each at least 8:1 on the paper: blue-black `#1f3a5f`, indigo `#3a3f8f`, midnight `#22305c`, dark teal `#1f5257`, graphite `#3d434d`. One will be chosen. They are not options for the reader to set.
+The code names what a colour is for, never what it is. A theme file sets the first nine; the app works out the rest.
+
+| Role | For | Atelier light | Atelier dark |
+| --- | --- | --- | --- |
+| `paper` | The page | `#faf8f1` | `#211f1d` |
+| `list` | The list, blocks of code | `#f2efe6` | `#1b1918` |
+| `row` | The open note | `#e4dfd3` | `#332f2c` |
+| `ink` | Writing | `#2b2623` | `#e6dfd2` |
+| `heading` | Headings | `#1c1715` | `#f3ede1` |
+| `soft` | Code, quotes, other notes | `#5a524c` | `#bdb3a7` |
+| `faint` | Marks, hints | `#6a6059` | `#b0a599` |
+| `accent` | Links, buttons, the caret | `#74313f` | `#dda8a8` |
+| `selection` | Selected text | `#eee1dc` | `#493734` |
+| Idle selection | The same, window not in front | `#eae7e0` | `#35322f` |
+| Hover | Under the pointer | `#ebe7dc` | `#272422` |
+| Notice | A quiet message | `#eeebe5` | `#2d2b28` |
+| Alarm | Words that aren't in their file | `#a63c06`, white text | `#f2a65a`, `#1c1410` text |
+
+The other themes' values are in [their files](../crates/app/themes). Every colour is solid, so the numbers below are what is on screen.
+
+### Contrast
+
+Calculated with the WCAG 2 formula, from the theme files. "Lowest" is the worst pairing of any text colour with anything it can sit on, which is always marks or links on selected text.
+
+| | Ink | Ink, selected | Heading | Soft | Faint | Accent | Lowest | Alarm text | Alarm on paper |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Atelier, light | 14.1 | 11.7 | 16.7 | 7.2 | 5.8 | 8.8 | 4.8 | 6.4 | 6.0 |
+| Atelier, dark | 12.4 | 8.4 | 14.1 | 8.0 | 6.8 | 8.0 | 4.6 | 9.0 | 8.1 |
+| Japanese, light | 13.7 | 11.4 | 15.5 | 6.6 | 5.4 | 7.0 | 4.5 | 6.4 | 6.1 |
+| Japanese, dark | 12.5 | 8.0 | 14.3 | 8.3 | 7.4 | 8.3 | 4.8 | 9.0 | 8.2 |
+| Minimalism, light | 14.4 | 11.7 | 18.0 | 7.1 | 5.6 | 8.5 | 4.6 | 6.4 | 6.3 |
+| Minimalism, dark | 13.2 | 8.7 | 15.7 | 8.4 | 7.5 | 8.8 | 4.9 | 9.0 | 8.7 |
+| Original, light | 15.2 | 12.0 | 15.2 | 7.2 | 5.9 | 9.0 | 4.6 | 6.4 | 6.2 |
+| Original, dark | 12.5 | 8.3 | 12.5 | 8.3 | 6.8 | 8.5 | 4.5 | 9.0 | 8.8 |
+
+**Below 3:1, on purpose.** The open row beside the list (1.1 to 1.3) and selected text beside the paper (1.2 to 1.6) are quiet tints. The open row's name also changes from soft ink to ink, and screen readers are told. Someone who can't see a faint tint may still find a selection hard to spot. Following the system's increased contrast setting would answer that, and isn't built.
+
+### Rules
+
+- Ink at least 7:1 in our own themes. All other text at least 4.5:1, on every surface it appears on. Tests check both.
+- A theme file can't break the second rule. Colours that fall short are moved until they don't, and the app says which.
+- **No theme can touch a warning.** Alarm is burnt orange or amber, whichever stands out more from the paper, and it fills the strip. Nothing else in the app is a filled band of strong colour, so it can't be taken for the wine accent.
+- Colour is never the only sign of anything.
+- Light and dark follow the system. A theme always has both.
+- Themes hold colours and nothing else. Type has its own settings.
+
+![Warnings, and themes that try to hide them](images/color/warnings.png)
 
 ## Layout
 
@@ -121,12 +154,12 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 
 - The caret is 2 px wide, 1.25 times the font size high, in the accent colour. It blinks ten times and then rests. Both are **now**, and stay.
 - It moves instantly. A gliding caret adds delay to the one thing that must have none.
-- The selection is a quiet tint, greyer when the window is inactive. Text on it stays above 7:1.
+- The selection is a quiet tint of the accent, and grey when the window is inactive. Ink on it stays above 7:1, and everything else above 4.5:1.
 
 ## Feedback and motion
 
 - A press shows in the next frame. Hover only changes a background.
-- Saving is silent. Failing to save is said once, in a strip above the text, in plain words with the choices beside it. It stays until it is settled and goes away when it is.
+- Saving is silent. Anything that puts words at risk is said once, in a strip filled with the alarm colour above the text, in plain words with the choices beside it. It stays until it is settled and goes away when it is. Smaller news, such as a mistake in the settings or a theme, is a quiet strip that can be dismissed. It never takes the place of the first kind.
 - Keyboard focus is visible on every control: a 2 px accent ring.
 - Nothing is animated today. Anything added later lasts at most 120 ms, never delays input, and is off when the system asks for reduced motion.
 

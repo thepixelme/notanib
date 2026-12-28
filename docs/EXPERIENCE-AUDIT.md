@@ -169,7 +169,7 @@ Each finding says how we know:
 
 ### 16. The light paper is cool, and hints are faint. Low
 
-**Changed 2026-12-28.** The colours are in and every contrast is above 4.5. The day with each is still to come.
+**Changed 2026-12-28.** The page is now a soft ivory with warm-black ink by default, three other themes come with the app, and tests hold every text contrast above 4.5, selected text included ([DESIGN](DESIGN.md#colour)). The day with each is still to come.
 
 - **Now:** near-pure white with a hint of blue (seen). Marks and hints have a contrast of 4.0, under the usual 4.5 (calculated).
 - **Do:** try the proposed colours. That warmer paper is more comfortable over hours is a guess.
