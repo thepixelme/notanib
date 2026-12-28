@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-The foundation works on macOS. Phase 1 (vision, design direction, audit) is written. **The look went into the app on 2026-12-28 as a starting point**. **Phase 2 has started**, on macOS only: its list is in [docs/PLAN.md](docs/PLAN.md). Never tried: a real Vietnamese keyboard, VoiceOver, Windows, Linux.
+Phases 1, 2 and 3.1 (typography and the writing surface) are done on macOS. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -16,7 +16,8 @@ The foundation works on macOS. Phase 1 (vision, design direction, audit) is writ
 - **A new note is a file straight away**, `Untitled.md`. There is no unsaved, nameless state to lose.
 - **Autosave with a check before every write.** If the file isn't what we last saw, nothing is written and the writer chooses.
 - **Settings and state are separate files.** The app never rewrites the settings file.
-- **Georgia is the Mac default** (2026-12-27). Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide ("ồn", "Viết"), seen side by side.
+- **Georgia 18, line height 1.65, 68 characters** (2026-12-28). Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
+- **Inline code is sized by x-height, from the fonts in use** (2026-12-28), not by a fixed share, so it is right for whatever fonts the writer sets.
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Deleting notes is not offered yet.** It wasn't asked for, and it should go through the system trash.
 
@@ -34,7 +35,9 @@ The foundation works on macOS. Phase 1 (vision, design direction, audit) is writ
 - Building GPUI's shaders ahead of time needs Xcode's separate Metal Toolchain. We use `runtime_shaders` instead, which compiles them at launch. Start time meets its goal anyway.
 - Right after drawing, macOS counts about 110 MB more graphics memory for the app, and lets go of it within seconds. Measure memory at rest.
 - SQLite's `remove_diacritics 2` finds "viết" for "viet" but not "đẹp" for "dep" (tried on 3.54.1). Search will need its own folding of đ.
-- The line length setting counts widths of "0". Georgia's is wide, so 68 gives 80 to 90 real characters.
+- GPUI draws a line in one size and keeps its rules for wrapping to itself. `editor/part.rs` gets round both. In rows narrower than a word the two can differ by a space.
+- GPUI centres a line by its tallest font, so a borrowed letter could shift the words. We place the baseline ourselves.
+- GPUI's test fonts are all alike, so tests of mixed sizes use a made-up pair (`TwoFonts` in `editor/tests.rs`). The same tests passed with the Mac's own fonts, through `gpui_platform_apple::AppleTextSystem`, in a copy outside the repository.
 - The random test of the text buffer found, on about its tenth run, that undo could lose text when a replacement touched a deletion. The editor never makes that edit. Failing cases are kept in `crates/core/proptest-regressions`.
 - To see the light appearance without changing the system, launch with `-NSRequiresAquaSystemAppearance YES` after the path.
 - A failed recovery copy used to turn an open conflict into an ordinary failed save, and the next autosave then replaced the other program's version unasked. Shown by a test on the old code and fixed 2026-12-28. A choice, once open, ends only when the writer makes it.

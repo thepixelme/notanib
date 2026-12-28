@@ -28,6 +28,27 @@ Typing in larger notes, in milliseconds:
 
 Most of that is waiting for the display's next refresh. Drawing itself takes about 1 ms.
 
+## After the type changed
+
+2026-12-28, Phase 3.1, both versions built and run on the same Mac within an hour or two. Milliseconds.
+
+| | Before | After |
+| --- | --- | --- |
+| Start, first run of a copy | 308, 266, 275 | 411, 291, 296 |
+| Start, warm, median at 10 KB / 1 MB / 10 MB | 178 / 183 / 201 | 183 / 172 / 179 |
+| Memory at rest, resident | 55 MB, 96 MB | 55 MB, 97 MB |
+| CPU at rest | 0.00% | 0.00% |
+| Key to frame, 10 KB, p50 / p99 / max | 4.9 / 9.5 / 9.6 | 5.0 / 8.7 / 8.8 |
+| Key to frame, 1 MB | 5.5 / 8.7 / 8.7 | 5.6 / 8.6 / 9.5 |
+| Key to frame, 10 MB | 2.5 / 8.0 / 9.2 | 3.3 / 8.0 / 8.1 |
+| Draw a frame while turning pages of prose, p50 | 0.30, 0.31 | 0.34, 0.35 |
+| The same, every line full of inline code | 0.35, 0.36 | 0.90, 1.66 |
+| Draw a frame while typing there, p50 | 0.53, 0.52 | 0.63, 0.65 |
+
+Only the last two rows show a real cost: joining sizes takes work for each line of code that comes into view. The worst page still draws in a fifth of a 120 Hz frame (p99 5.0 in one run, 1.2 in the other). The rest is within what two runs of the same program differ by.
+
+Turning pages needs `NOTANIB_BENCH_PAGES=1` beside `NOTANIB_BENCH_KEYS=200`, in the `profiler` build. A trackpad's scrolling hasn't been timed.
+
 ## Files
 
 2026-12-28, `notanib-core` called directly from a small release program outside the repository, same Mac, internal disk, files already in memory. Median and worst, in milliseconds.

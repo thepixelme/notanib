@@ -8,7 +8,7 @@ Values here have one of three standings:
 - **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
-The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. They stay open until someone has written with them for a day.
+The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1. The colours are Phase 3.2's to settle. All of it stays open to what a day of real writing shows.
 
 ## Principles
 
@@ -22,33 +22,48 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 
 ## Type
 
+Settled in Phase 3.1, 2026-12-28, by looking at the real app. All of it is **now**.
+
 | | Now | Before |
 | --- | --- | --- |
 | Writing | Georgia 18 (Mac, Windows), DejaVu Serif (Linux) | The same |
-| Line height | 1.6 | The same |
-| Line length | 66 characters of ordinary lowercase text, 29 times the font size in Georgia (522 px at 18) | 68, counted in widths of "0": 80 to 90 real characters |
-| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the same size as text. All bold | Same size as text, bold |
-| Code | Menlo or Consolas or DejaVu Sans Mono. A block is 0.88 times the text, on the list's colour. Inside a sentence it is still full size, and looks large: GPUI 0.3 sets a line in one size | Same size as text |
-| Controls | System font 13 | The same; 11 to 12 for secondary details |
+| Line height | 1.65: 30 px | 1.6: 29 px |
+| Line length | 68 average characters, 537 px at 18. Full rows hold about 66 in English and 63 in Vietnamese | 66, which held 63 and 62 |
+| Headings | H1 1.5, H2 1.25, H3 1.1 times the text; H4 to H6 the size of text. All bold. The space between rows is the same 12 px as in text | The same sizes, with space that grew with the letters |
+| Code in a sentence | Menlo, sized so that its x is as tall as Georgia's: 0.88, or 15.8 px beside 18. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
+| Code in a block | 0.88 of the text, letters and rows, on the list's colour with 4 px above and below | The same, with no space above and below |
+| Controls | System font 13 | The same |
 
-**Why Georgia.** It is on every Mac and Windows machine, was drawn for screens, and has a sturdy regular weight. Checked on macOS: it sets stacked Vietnamese accents cleanly in roman, bold and italic, where Palatino, Charter and Iowan Old Style collide. Its numerals drop below the line, which suits prose and not tables. We bundle no fonts.
+The writer's own font, size, line height and line length still win. There are no presets.
 
-**Why a shorter line.** Common typographic advice for continuous reading is 45 to 75 characters. Past that the eye loses its place on the way back. The setting counts what people think of as characters: an average over ordinary lowercase text, not "0", which is wide in Georgia.
+![Inline code, before and after](images/type/inline-code.png)
 
-**Why modest headings.** They should help you find your way in a long note, not shout. Rows are as much taller as their text is larger.
+**Why Georgia.** Looked at in the app beside Charter, Iowan Old Style, Palatino, Baskerville and the system's sans, with the same notes. Georgia has every Vietnamese letter in every style. Charter and Iowan lack the 24 with ơ and ư and borrow them from another font, and in those two and Palatino stacked accents run into the next letter ("buổi", "viết"). The sans is clean but has no warmth. New York can't be asked for by name in GPUI 0.3. Georgia is also on every Mac and Windows machine, and was drawn for screens. Its numerals drop below the line, which suits prose and not tables. We bundle no fonts.
 
-**International text.** Mixed scripts fall back to the system's fonts, checked for Chinese, Cyrillic, Greek and emoji. Line height has to fit the tallest accents a language stacks. Text direction is a known limit ([risks](PLAN.md#risks)).
+**Why these measures.** Three settings, with the same notes and window:
+
+![Compact, balanced and spacious](images/type/configurations.png)
+
+- *Compact*, 17 / 1.5 / 72: a page to read. Dense to write in, and Vietnamese accents come close to the row above.
+- *Balanced*, 18 / 1.6 / 66: right in size, slightly short in the line, so more rows end early.
+- *Spacious*, 19 / 1.7 / 64: rows start to come apart, and less of a thought is in view.
+
+The choice is the balanced one with a little more air and a little more line. Common advice for long reading is 45 to 75 characters. Georgia's tallest Vietnamese capitals need 1.24 times the size (1.27 in bold), so nothing touches.
+
+**Inline code.** Every letter stands on one baseline, so code never moves the words beside it or changes a row's height. Text that also runs right to left is still set in one size.
+
+**International text.** Mixed scripts fall back to the system's fonts, checked for Chinese, Japanese, Korean, Cyrillic, Greek and emoji. Letters written with separate marks look and measure like the ready-made ones. Text direction is a known limit ([risks](PLAN.md#risks)).
 
 ## The writing surface
 
 | | Now | Before |
 | --- | --- | --- |
-| Side margin | 48, down to 24 in a narrow window | 48 |
-| Top margin | 72 | 72 |
-| While scrolling | A 38 px strip in the paper colour that text passes behind | Text ran to the top edge, under the window buttons |
-| Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The caret sat on the last row of the window |
-| Wrapped list items and quotes | Line up under the first word | Returned to the margin |
-| Smallest window | 420 × 320. The list hides when the text would have less than 320 px, and ⌘\ still shows it | The list stayed |
+| Side margin | A twelfth of the page, between 24 and 48 at least | The same |
+| Top margin | A tenth of the window's height, between 56 and 112. A note at its top stays there while the window changes | 72 |
+| While scrolling | A 38 px strip in the paper colour that text passes behind | The same |
+| Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The same |
+| Wrapped list items and quotes | Line up under the first word | The same |
+| Smallest window | 420 × 320. The list hides when the text would have less than 320 px, and ⌘\ still shows it | The same |
 
 The column is centred in the space it has. Blank lines in the file are the space between paragraphs: we show what is there and don't add space that isn't.
 

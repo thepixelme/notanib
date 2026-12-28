@@ -105,7 +105,7 @@ Each finding says how we know:
 
 ### 9. Lines are too long. High
 
-**Changed 2026-12-28.** 66 characters by an average over ordinary text. A day of writing is still to come.
+**Fixed 2026-12-28.** Full rows hold about 66 characters in English and 63 in Vietnamese, counted in the app (Phase 3.1). A day of writing is still to come.
 
 - **Now (seen):** 80 to 90 characters a line in a default window, though the setting says 68. It counts widths of "0", which is wide in Georgia.
 - **Why it matters:** this affects every minute of reading. The eye loses its place on the way back.
@@ -135,7 +135,7 @@ Each finding says how we know:
 
 ### 12. Headings don't stand apart. Medium
 
-**Changed 2026-12-28.** Typing speed measured again, unchanged.
+**Fixed 2026-12-28.** In Phase 3.1 a heading that wraps got the row spacing of text, where it had been loose. Typing speed is unchanged.
 
 - **Now (seen):** every level is bold at the size of the text. Only the number of `#` marks tells them apart.
 - **Do:** the small steps in [DESIGN](DESIGN.md#type).
@@ -151,7 +151,7 @@ Each finding says how we know:
 
 ### 14. Code looks too big. Low
 
-**Partly fixed 2026-12-28.** Blocks, yes. Code inside a sentence is still full size, because GPUI 0.3 sets a line in one size.
+**Fixed 2026-12-28.** Code in a sentence is sized so that its x is as tall as the text's ([DESIGN](DESIGN.md#type)).
 
 - **Now (seen):** Menlo at the size of Georgia looks larger, both in a line and in a block. Blocks have nothing else to mark them.
 - **Do:** 0.88 of the text size and a quiet surface behind blocks.

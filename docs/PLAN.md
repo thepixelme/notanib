@@ -24,7 +24,9 @@ What it never had is carried into Phase 2: a real Vietnamese keyboard, VoiceOver
 - [x] This plan and the roadmap in the new order
 - [ ] The owner agrees with the direction. On 2026-12-28: go on, the look is a starting point
 
-## Next: Phase 2, reliability and trust
+## Done: Phase 2, reliability and trust
+
+Everything that needs no person is done. What does is under [final product testing](#final-product-testing).
 
 **Done when** we have tried hard to make notanib lose words on macOS, and it didn't, and a change that would break that is caught before it lands.
 
@@ -43,12 +45,30 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19, which has a published flaw ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) with no fix in version 5.
 12. **A day of real writing.** Moved to [final product testing](#final-product-testing).
 
+## Done: Phase 3.1, typography and the writing surface
+
+2026-12-28. What was chosen and why is in [DESIGN](DESIGN.md#type).
+
+- [x] Six typefaces and three settings compared in the app, in English and Vietnamese
+- [x] Line height, line length, top margin and row spacing settled
+- [x] Inline code sized to the words around it, on one baseline, with tests
+- [x] Looked at in the app: English, Vietnamese and code in both appearances, headings, a nearly empty note, a large one, and windows from 420 × 320 to 1700 × 1000
+- [x] Speed measured before and after ([PERFORMANCE](PERFORMANCE.md#after-the-type-changed))
+
+Looked at on one built-in display at 2x. **Not seen:** a 1x display, true full screen, and anything wider than 1700.
+
+The notes in `samples/` are invented, and are for looking at type. Use them after any change to it.
+
+**Next, once the owner approves it:** Phase 3.2, colour and light.
+
 ## Final product testing
 
 These need a person, so they wait for the finished product and hold no phase open. Until then, none of this is verified.
 
 - [ ] **Vietnamese by hand.** A paragraph with Apple's Telex and with a popular third-party keyboard, fixing accents mid-word, and undo. *Every problem is a test or a filed issue.* Tests simulate both ways these keyboards work, but no real one has been used.
 - [ ] **VoiceOver.** *It reads the note, the caret, the list and its selection, and names every button.* So far only what macOS reports to a screen reader has been checked.
+- [ ] **A second device.** *A change arriving through iCloud Drive or Dropbox, and working offline, lose nothing.* Tried on one Mac only, and it passed there.
+- [ ] **Windows and Linux.** Nothing has been run on either.
 - [ ] **A day of real writing** by someone other than the author, with problems filed.
 
 ## Hand checks
@@ -70,7 +90,7 @@ Run these on each platform, and after every GPUI upgrade:
 | GPUI is young and pre-1.0, with many open issues on Windows and Linux | Pin it, upgrade alone, keep the core free of it, try the other platforms before adding features |
 | GPUI puts the caret wrong in right-to-left and mixed text | Say so. Fix upstream, or build on its glyph positions |
 | Screen readers reach only what is on screen, and two fixes for GPUI are ours ([EDITOR](EDITOR.md#screen-readers)) | Offer them upstream. Check both at every GPUI upgrade |
-| Rows of different heights (headings) and hanging indents touch scrolling, clicks and the caret | Prototype and measure in Phase 3 before settling the design |
-| Slow, synced or network folders have never been tried | Phase 2, items 6 and 7 |
-| Linux limits how many folders a program may watch | Try a very large folder in Phase 2. Fall back to checking when the window is entered |
+| Lines with code are wrapped by our own code, which has to agree with GPUI's | A test compares the two at 174 widths. Run it at every GPUI upgrade |
+| Network folders and a second synced device have never been tried | Said here. A slow disk was imitated, and synced folders tried on one Mac |
+| Linux limits how many folders a program may watch | Try a very large folder there. Fall back to checking when the window is entered |
 | One Mac is all we have measured | Say so beside every number |

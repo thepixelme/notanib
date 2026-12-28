@@ -21,6 +21,8 @@ The editor edits Markdown source. There is no second document model: what you se
 
 - Each line of the file is laid out by the system's own text engine, wrapped at a comfortable width.
 - Only lines in view are laid out. The scroll position is a line and a distance into it, so a note's length doesn't matter, and an edit above the view doesn't move it.
+- GPUI sets a line in one size. A line with code in it is shaped a piece at a time, joined, and wrapped by us, asking GPUI where each row may break (`editor/part.rs`). Every other line goes the ordinary way.
+- Every row stands on a baseline worked out from the writing font, so other fonts in it can't move the words.
 - Caret places come from the glyphs. Within a ligature such as "fi" they are spaced evenly.
 - The mouse is read against the last frame drawn. The text may have changed since, so those offsets are always snapped to it.
 
@@ -52,7 +54,7 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 
 ## Not right yet
 
-- Right-to-left and mixed-direction text shows, but its caret and selection are in the wrong places.
+- Right-to-left and mixed-direction text shows, but its caret and selection are in the wrong places. Code beside it is the size of the text.
 - A single line of several megabytes is laid out whole, and will be slow.
 - The scrollbar's size and place are estimates.
 
@@ -62,6 +64,6 @@ Hiding syntax and drawing headings larger needs no new text model:
 
 1. Spans already say which bytes are syntax.
 2. A line's layout already maps between offsets and places. It would gain hidden ranges, shown again when the caret's line touches them.
-3. Nothing assumes one height for every line of text beyond the shared row height, which would move into the line.
+3. Each line already has its own row height.
 
 Images and tables would then be blocks a line can be drawn as. The source stays the only thing that is edited or saved.
