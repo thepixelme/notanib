@@ -1,0 +1,63 @@
+# notanib
+
+A fast, quiet Markdown notes app for the desktop, written in Rust with [GPUI](https://gpui.rs).
+
+Open it. Start writing. Enjoy writing.
+
+![notanib in the light](docs/images/light.png)
+
+notanib opens a folder of Markdown files and lets you write in them. The files are the notes: there is no database, account or format of its own, and any other program can read and change them.
+
+## Status
+
+Early. The first editor works on macOS, where it has been used and measured. **Windows and Linux have not been built or run yet.** The code is written for all three, and the core library type-checks for them.
+
+## What it does
+
+- Lists the notes in a folder, newest first. Creates, renames and saves them.
+- Edits Markdown source, with headings, emphasis, code, links and quotes styled as you type.
+- Moves by character as you see it, so accents, Vietnamese and emoji behave.
+- Saves by itself a second after you pause, and when you leave the note or the window.
+- Never overwrites a change made elsewhere. It asks which version to keep, or keeps both.
+- Keeps a recovery copy whenever a note can't be saved.
+- Follows the system's light and dark appearance.
+
+It has no telemetry and never uses the network.
+
+## Shortcuts
+
+`⌘` is `Ctrl` on Windows and Linux.
+
+| | |
+| --- | --- |
+| `⌘N` | New note |
+| `⌘O` | Open a folder |
+| `⌘S`, `⇧⌘S` | Save, save as |
+| `F2`, `⇧⌘R` (Mac) | Rename |
+| `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
+| `⌘\` | Show or hide the list |
+| `⌘+`, `⌘-`, `⌘0` | Text size |
+| `⌘,` | Settings |
+
+Settings are a commented TOML file: font, size, line height, code font and line length.
+
+## Build it
+
+Install [Rust](https://rustup.rs) 1.101 or later. On a Mac you also need Xcode.
+
+```sh
+cargo run --release              # reopens the last folder
+cargo run --release -- ~/Notes   # opens a folder, or a single note
+cargo test
+scripts/bundle-macos.sh          # makes dist/notanib.app
+```
+
+Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from your own while developing.
+
+## Read more
+
+[Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Dependencies](docs/DEPENDENCIES.md)
+
+## Licence
+
+[MIT](LICENSE). GPUI is Apache-2.0; see [Dependencies](docs/DEPENDENCIES.md#licences).

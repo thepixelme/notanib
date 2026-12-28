@@ -1,0 +1,52 @@
+# Performance
+
+Measured, not estimated. One Mac so far, and nothing on Windows or Linux.
+
+## Goals and results
+
+2026-12-27, notanib 0.1.0 at `6673b5b`, release build (thin LTO, one codegen unit, stripped), Rust 1.101.0, GPUI 0.3.0.
+MacBook Pro with Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1, built-in display at 2x.
+
+| | Goal | Measured | |
+| --- | --- | --- | --- |
+| Start, cold | < 500 ms | 237–271 ms | First run of a fresh copy. **Not a true cold start**, see below |
+| Start, warm | < 200 ms | 166 ms median | 8 runs, 162–216 ms |
+| Memory at rest | < 100 MB | 55 MB | Resident size 96 MB |
+| CPU at rest | < 0.5% | 0.00% | Over 10 s, once the caret stops blinking. About 0.7% while it blinks |
+| Typing to frame | < 16 ms | 5.8 ms typical, 10.2 ms at worst | Handling plus drawing, 200 keys, 10 KB note |
+| Open an ordinary note | < 50 ms | Not timed alone | Starting with a 10 MB note took 5 ms longer than with a 10 KB one |
+| Search 10,000 notes | < 50 ms | Not built | |
+| Download | < 30 MB | 3.6 MB | Zipped macOS app for Apple silicon |
+
+Typing in larger notes, in milliseconds:
+
+| Note | Handle a key, p50 / p99 | Then to the frame, p50 / p99 / max |
+| --- | --- | --- |
+| 10 KB | 0.26 / 0.40 | 5.5 / 9.7 / 9.8 |
+| 1 MB | 0.31 / 0.48 | 5.3 / 9.2 / 10.1 |
+| 10 MB | 1.21 / 1.58 | 1.9 / 8.1 / 10.6 |
+
+Most of that is waiting for the display's next refresh. Drawing itself takes about 1 ms.
+
+## How
+
+```sh
+cargo build --release && cp target/release/notanib target/plain
+cargo build --release --features profiler
+scripts/measure.py target/plain target/release/notanib
+```
+
+It takes about a minute. Leave the windows uncovered.
+
+- **Start** runs from spawning the process to the frame after the first, by the clock.
+- **Cold** runs a copy the system has never seen, so it is checked and loaded afresh. Its libraries and fonts are already in memory. A real cold start needs a restart of the machine and hasn't been measured. An earlier round, on a busier machine, gave 234–557 ms.
+- **Memory** is macOS's `footprint`, 14 s after launch with a 10 KB note. For some seconds after drawing it reads about 170 MB, because the graphics system holds more. The 100 MB goal is met only at rest.
+- **CPU** is processor time used over 10 s.
+- **Typing** sends keys through the app every 25 ms and times two things: handling the key, and from there until the frame is handed to the system. It leaves out the keyboard, the system's input handling and the screen, so what a person feels is longer.
+
+## Keeping it fast
+
+- Lay out only what is in view. Never compute a whole note's height.
+- Nothing on the main thread may grow with the size of the note without a limit.
+- Draw nothing when nothing changes.
+- Measure before and after any change that could matter, and update this page with the date and commit.

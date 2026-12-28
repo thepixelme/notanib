@@ -1,0 +1,71 @@
+# Architecture
+
+Two crates, one direction of dependency.
+
+```
+crates/app   notanib         windows, keys, drawing, when to save
+     │
+     ▼
+crates/core  notanib-core    text, Markdown, files. No GPUI.
+```
+
+## Core
+
+| Module | Owns |
+| --- | --- |
+| `buffer` | The text as a rope, edits, undo, line endings, UTF-16 conversion |
+| `motion` | Where the next character, word or line is |
+| `markdown` | Styled spans over the source |
+| `store` | Listing, loading, safe saving, naming |
+| `note` | An open file: its path, what we believe is on disk, and that version |
+| `recovery` | Copies of notes that could not be saved |
+| `watch` | Telling us the folder changed |
+
+## App
+
+| Module | Owns |
+| --- | --- |
+| `main` | Start, window, quit |
+| `workspace` | The open folder and note, saving, conflicts, the list |
+| `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
+| `config` | Settings (read only) and state (ours) |
+| `theme`, `keys` | Colours; shortcuts and menus |
+
+Autosaves, checks of the disk, listing the folder and parsing large notes run in the background. Opening a note, and the save on leaving one, happen on the main thread so that nothing can come between.
+
+## A keystroke
+
+1. The system hands it to the input method, which hands text to `editor/input.rs`.
+2. The buffer applies the edit and records the undo step.
+3. Styles are recomputed, or shifted along while a background parse runs.
+4. GPUI draws. Only the lines in view are laid out.
+5. The workspace hears "edited" and schedules a save: one second after the last key, five at most.
+
+## Saving without losing anything
+
+`NoteFile` remembers the exact contents it last read or wrote. To save, it:
+
+1. reads the file again. If it isn't what we remember, it stops and reports a conflict;
+2. writes a temporary file beside it, flushes it to disk, and copies the permissions and extended attributes;
+3. renames it over the original.
+
+Each save carries the text's version, so a slow save can't replace a newer one.
+
+On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered again at the next start. Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
+
+**Limits.** Another program can still write in the instant between the check and the rename. Replacing a file breaks hard links to it and doesn't carry over access control lists. A crash can lose up to five seconds of typing.
+
+## Where things are kept
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| `settings.toml` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
+| `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
+
+## Why GPUI
+
+It draws native windows on the GPU from Rust, on macOS, Windows and Linux, with input method and accessibility support built in, and it runs a serious editor every day in Zed. The costs are real: it is pre-1.0, and everything about text editing beyond laying out a line is ours to write. We found nothing that rules it out. The risks are in [PLAN.md](PLAN.md#risks).
+
+## Later: search
+
+Files stay the truth, and an index is a cache that can be deleted. The likely choice is SQLite with FTS5: one file, one C library, and more than enough for tens of thousands of notes. Tantivy is a faster engine but a bigger one, with an index to manage. Both would need đ folded to d before indexing. Measure a plain scan of the files first. It may be fast enough to need no index.

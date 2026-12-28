@@ -24,7 +24,7 @@ toml = "1.2"
 unicode-segmentation = "1.14.0"
 
 [features]
-# Logs typing latency and frame times on quit. See docs/PERFORMANCE.md.
+# Lets scripts/measure.py time typing in the real window. See docs/PERFORMANCE.md.
 profiler = ["gpui/profiler"]
 
 [dev-dependencies]

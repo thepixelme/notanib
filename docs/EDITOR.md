@@ -1,0 +1,60 @@
+# Editor
+
+The editor edits Markdown source. There is no second document model: what you see is a drawing of the file's text.
+
+## Text
+
+- A rope of UTF-8 (`crop`). Every position is a **byte offset** on a character boundary.
+- Cheap to copy, so parsing and saving work on snapshots.
+- The note's own line endings are kept, and pasted text is given the same ones.
+- An edit replaces one range. It returns enough to move other positions along.
+- Undo joins typing into steps, which end when the caret moves. An input method's composition is one step.
+
+## Caret and selection
+
+- A selection is an anchor and a head. The caret is a selection of nothing.
+- Left, right and delete move by **grapheme**: `ế` or a family emoji is one step, however it is encoded. Backspace removes a whole one.
+- Up and down follow the rows on screen and remember their column.
+- At a wrap, one offset has two places: the end of one row and the start of the next. The view remembers which (`upstream`).
+
+## Drawing
+
+- Each line of the file is laid out by the system's own text engine, wrapped at a comfortable width.
+- Only lines in view are laid out. The scroll position is a line and a distance into it, so a note's length doesn't matter, and an edit above the view doesn't move it.
+- Caret places come from the glyphs. Within a ligature such as "fi" they are spaced evenly.
+- The mouse is read against the last frame drawn. The text may have changed since, so those offsets are always snapped to it.
+
+## Input methods
+
+`editor/input.rs` is the only place that speaks UTF-16. It handles both ways of typing Vietnamese:
+
+- **Marked text:** the word is underlined while it is composed, then committed.
+- **Replacement:** letters go straight in, and the keyboard replaces the last few to add an accent.
+
+Tests simulate both. A real Vietnamese keyboard is still to be tried ([PLAN](PLAN.md)).
+
+## Markdown
+
+`pulldown-cmark` gives exact source ranges. Whatever is not text in its output is syntax, and is drawn quieter. Spans carry styles that combine, such as strong inside a link.
+
+Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the background, and the old spans move with the text until the new ones arrive.
+
+## Screen readers
+
+The note is exposed as a text area with its visible lines, caret and selection. A screen reader can't yet move the selection.
+
+## Not right yet
+
+- Right-to-left and mixed-direction text shows, but its caret and selection are in the wrong places.
+- A single line of several megabytes is laid out whole, and will be slow.
+- The scrollbar's size and place are estimates.
+
+## Towards live formatting
+
+Hiding syntax and drawing headings larger needs no new text model:
+
+1. Spans already say which bytes are syntax.
+2. A line's layout already maps between offsets and places. It would gain hidden ranges, shown again when the caret's line touches them.
+3. Nothing assumes one height for every line of text beyond the shared row height, which would move into the line.
+
+Images and tables would then be blocks a line can be drawn as. The source stays the only thing that is edited or saved.

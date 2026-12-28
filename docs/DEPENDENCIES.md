@@ -1,0 +1,37 @@
+# Dependencies
+
+Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checked 2026-12-27.
+
+## Core
+
+| Crate | For | Licence | Instead of |
+| --- | --- | --- | --- |
+| `crop` 0.4 | The text rope, with lines, UTF-16 and graphemes | MIT | `ropey`: indexes by character, no grapheme support |
+| `pulldown-cmark` 0.13 | Markdown with exact source ranges | MIT | `comrak`: builds a whole tree, which we don't need yet; `tree-sitter-md`: incremental, but a C library and not a full CommonMark parser |
+| `unicode-segmentation` 1 | Graphemes and words | MIT or Apache-2.0 | `icu_segmenter`: better for Thai, Chinese and Japanese words, but carries more data |
+| `notify` 9 | Watching the folder | CC0-1.0 | Polling |
+| `rustix`, `xattr` (Unix) | Flushing, permissions and attributes when saving | MIT or Apache-2.0 | `atomic-write-file`: doesn't do our conflict check or attributes |
+
+## App
+
+| Crate | For | Licence | Instead of |
+| --- | --- | --- | --- |
+| `gpui`, `gpui_platform` 0.3 | Windows, input, text layout, drawing | Apache-2.0 | See [ARCHITECTURE](ARCHITECTURE.md#why-gpui). `gpui-ce` is a community fork, if we ever need one |
+| `serde`, `toml` | Settings and state | MIT or Apache-2.0 | |
+| `dirs` | Where those files belong | MIT or Apache-2.0 | |
+| `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |
+| `log`, `env_logger` | Diagnostics, printed locally | MIT or Apache-2.0 | |
+
+For tests only: `proptest`, `tempfile`.
+
+GPUI brings most of the few hundred crates in the tree. That is the largest cost of using it: build time, and trust.
+
+## Licences
+
+notanib is MIT. Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. No crate is available only under the GPL.
+
+Downloads must include the notices of what they contain, GPUI's Apache-2.0 licence among them. **The bundle script doesn't do that yet**, so don't hand out its builds. It is in [the plan](PLAN.md#phase-2-ready-to-share).
+
+## Upgrading
+
+Upgrade `gpui` and `gpui_platform` together and alone. Read the changes, run the tests, do the [hand checks](PLAN.md#hand-checks), and measure again.
