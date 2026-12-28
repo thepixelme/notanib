@@ -42,6 +42,7 @@ pub fn title(path: &Path) -> String {
 ///
 /// Also removes what a save leaves behind when the app is killed in the middle.
 pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
+    slow::wait("list");
     let mut notes = Vec::new();
     let mut folders = vec![(root.to_owned(), fs::read_dir(root)?)];
     while let Some((folder, entries)) = folders.pop() {
@@ -76,12 +77,17 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
             }
         }
     }
+    sort(&mut notes);
+    Ok(notes)
+}
+
+/// The order of the list: most recently changed first.
+pub fn sort(notes: &mut [NoteEntry]) {
     notes.sort_by(|a, b| {
         b.modified
             .cmp(&a.modified)
             .then_with(|| a.path.cmp(&b.path))
     });
-    Ok(notes)
 }
 
 /// Whether this is our own temporary file, from a save that never finished. A
@@ -128,6 +134,7 @@ impl std::fmt::Display for LoadError {
 }
 
 pub fn load(path: &Path) -> Result<Contents, LoadError> {
+    slow::wait("load");
     let bytes = fs::read(path).map_err(LoadError::Io)?;
     let text = String::from_utf8(bytes).map_err(|_| LoadError::NotText)?;
     Ok(match text.strip_prefix(BOM) {
@@ -161,12 +168,37 @@ impl std::fmt::Display for SaveError {
     }
 }
 
+/// Tells one written file from another without reading it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    id: u64,
+}
+
+impl Stamp {
+    fn of(metadata: &fs::Metadata) -> io::Result<Self> {
+        Ok(Self {
+            modified: metadata.modified()?,
+            len: metadata.len(),
+            #[cfg(unix)]
+            id: std::os::unix::fs::MetadataExt::ino(metadata),
+        })
+    }
+
+    pub fn read(path: &Path) -> io::Result<Self> {
+        Self::of(&fs::metadata(path)?)
+    }
+}
+
 /// Replaces the file in one step, so a crash leaves the old text or the new
 /// text and never a mixture.
 ///
 /// With `expected`, the file must still hold exactly that. Without it, the file
 /// is replaced or created whatever it holds.
-pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<(), SaveError> {
+pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<Stamp, SaveError> {
+    slow::wait("save");
     // Write through a link instead of replacing the link with a file.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let old = match fs::metadata(&target) {
@@ -193,6 +225,14 @@ pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<
         .fill(new, old.is_some().then_some(target.as_path()))
         .map_err(SaveError::Io)?;
 
+    // Taken before the rename, which keeps it. Afterwards it could already be
+    // another program's file.
+    let stamp = temporary
+        .file
+        .metadata()
+        .and_then(|metadata| Stamp::of(&metadata))
+        .map_err(SaveError::Io)?;
+
     // Check as late as possible. Another program would have to write between
     // here and the rename for its change to be lost.
     if let Some(expected) = expected {
@@ -201,7 +241,7 @@ pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<
     fs::rename(&temporary.path, &target).map_err(SaveError::Io)?;
     std::mem::forget(temporary);
     sync_folder(&target);
-    Ok(())
+    Ok(stamp)
 }
 
 fn check(path: &Path, expected: &Contents) -> Result<(), SaveError> {
@@ -301,6 +341,7 @@ fn sync_folder(path: &Path) {
 
 /// Creates an empty note with a name nothing else in the folder has.
 pub fn create(folder: &Path) -> io::Result<PathBuf> {
+    slow::wait("create");
     unused_name(folder, "Untitled", "md", |path| {
         OpenOptions::new().write(true).create_new(true).open(path)?;
         Ok(())
@@ -309,6 +350,7 @@ pub fn create(folder: &Path) -> io::Result<PathBuf> {
 
 /// Saves `contents` beside `path` under a new name, for keeping both versions.
 pub fn save_beside(path: &Path, contents: &Contents) -> io::Result<PathBuf> {
+    slow::wait("save beside");
     let folder = path.parent().unwrap_or(Path::new("."));
     let ext = path.extension().and_then(OsStr::to_str).unwrap_or("md");
     let name = format!("{} (my version)", title(path));
@@ -348,6 +390,7 @@ fn unused_name(
 /// Gives a note a new title, keeping its folder and extension. Never replaces
 /// another file.
 pub fn rename(path: &Path, title: &str) -> io::Result<PathBuf> {
+    slow::wait("rename");
     let title = title.trim();
     check_title(title).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     let mut name = title.to_owned();
@@ -414,6 +457,24 @@ fn check_title(title: &str) -> Result<(), &'static str> {
         return Err("the name has a character that file names can't use");
     }
     Ok(())
+}
+
+/// Pretends the disk is slow, to find out what waits for it. Only in builds
+/// with the `slow-disk` feature, and for `NOTANIB_SLOW_DISK` milliseconds.
+mod slow {
+    #[cfg(feature = "slow-disk")]
+    pub fn wait(what: &str) {
+        let slow = std::env::var("NOTANIB_SLOW_DISK").ok();
+        if let Some(ms) = slow.and_then(|ms| ms.parse().ok()) {
+            if std::thread::current().name() == Some("main") {
+                println!("main thread waits: {what}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+    }
+
+    #[cfg(not(feature = "slow-disk"))]
+    pub fn wait(_: &str) {}
 }
 
 #[cfg(test)]

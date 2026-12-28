@@ -29,7 +29,7 @@ accesskit_macos = "0.26.3"
 
 [features]
 # Lets scripts/measure.py time typing in the real window. See docs/PERFORMANCE.md.
-profiler = ["gpui/profiler"]
+profiler = ["gpui/profiler", "notanib-core/slow-disk"]
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }

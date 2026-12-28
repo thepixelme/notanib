@@ -31,7 +31,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `config` | Settings (read only) and state (ours) |
 | `theme`, `keys` | Colours; shortcuts and menus |
 
-Autosaves, checks of the disk, listing the folder and parsing large notes run in the background. Opening a note, and the save on leaving one, happen on the main thread so that nothing can come between.
+All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Three things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; and the app's own small files.
+
+`NoteFile` sits behind a lock that is held while the disk works, so the main thread never waits for it. After a save the app keeps the file's date, size and identity. A folder event about a file that still matches those is our own, and nothing is read again.
 
 ## A keystroke
 

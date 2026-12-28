@@ -34,7 +34,7 @@ impl Desk {
         let (workspace, cx) = cx.add_window_view(|window, cx| {
             let mut this = Workspace::new(paths, Ok(Settings::default()), state, None, window, cx);
             // Tests look at the disk when they mean to, not when it says so.
-            this.watch = None;
+            this.watching = None;
             this
         });
         cx.run_until_parked();
@@ -163,6 +163,7 @@ async fn conflict(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
 async fn a_conflict_can_keep_mine(cx: &mut TestAppContext) {
     let (desk, cx) = conflict(cx).await;
     desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    cx.run_until_parked();
     assert_eq!(desk.read("a.md"), "mine!");
     cx.simulate_input("!");
     desk.wait(cx);
@@ -174,6 +175,7 @@ async fn a_conflict_can_keep_mine(cx: &mut TestAppContext) {
 async fn a_conflict_can_use_the_file_and_undo_that(cx: &mut TestAppContext) {
     let (desk, cx) = conflict(cx).await;
     desk.workspace.update(cx, |this, cx| this.use_disk(cx));
+    cx.run_until_parked();
     assert_eq!(desk.text(cx), "theirs");
     cx.dispatch_action(crate::editor::Undo);
     assert_eq!(desk.text(cx), "mine!");
@@ -215,6 +217,7 @@ async fn a_deleted_note_keeps_its_text_and_can_be_saved_again(cx: &mut TestAppCo
     assert!(!desk.path("a.md").exists());
     desk.workspace
         .update_in(cx, |this, window, cx| this.restore(window, cx));
+    cx.run_until_parked();
     assert_eq!(desk.read("a.md"), "words");
     assert_eq!(desk.trouble(cx), None);
 }
@@ -381,6 +384,7 @@ async fn kept_text_from_a_folder_that_is_gone_asks_where_to_go(cx: &mut TestAppC
     assert_eq!(desk.text(cx), "mine!");
     desk.workspace
         .update_in(cx, |this, window, cx| this.restore(window, cx));
+    cx.run_until_parked();
     let target = desk.dir.path().join("moved/found.md");
     let chosen = target.clone();
     cx.simulate_new_path_selection(move |_| Some(chosen));
@@ -844,4 +848,73 @@ fn a_message_is_settled_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(!trouble(cx));
     assert_eq!(desk.read("a.md"), "mine one");
     assert_eq!(keyboard(&desk, cx), "page");
+}
+
+#[gpui::test]
+async fn words_written_while_the_next_note_opens_are_kept(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "bee")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("one");
+    let path = desk.path("b.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.open_note(&path, window, cx);
+        // The disk hasn't answered. The list has moved on, and the page has not.
+        assert_eq!(this.current(), Some(path.as_path()));
+        let editor = this.note.as_ref().unwrap().editor.clone();
+        editor.update(cx, |editor, cx| editor.reload(&Rope::from("one two"), cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(desk.text(cx), "bee");
+    assert_eq!(desk.read("a.md"), "one two");
+}
+
+#[gpui::test]
+async fn a_note_stays_while_its_words_are_nowhere_else(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    fs::write(desk.path("b.md"), "bee").unwrap();
+    let recovery = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone());
+    fs::remove_dir_all(&recovery).unwrap();
+    fs::write(&recovery, "").unwrap();
+    cx.simulate_input("?");
+    desk.show("b.md", cx);
+    assert_eq!(desk.text(cx), "mine!?");
+    assert!(aside(&desk, cx).unwrap().contains("Keep this window open"));
+    fs::remove_file(&recovery).unwrap();
+    desk.show("b.md", cx);
+    assert_eq!(desk.text(cx), "bee");
+    assert_eq!(kept(&desk, cx), [desk.path("a.md")]);
+}
+
+#[gpui::test]
+async fn our_own_save_lists_nothing_and_moves_the_note_up(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "")], cx);
+    let first = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| (this.notes[0].path.clone(), this.scans))
+    };
+    let last = desk
+        .workspace
+        .read_with(cx, |this, _| this.notes[1].path.clone());
+    let name = last.file_name().unwrap().to_str().unwrap();
+    desk.show(name, cx);
+    let before = first(cx).1;
+    cx.simulate_input("words");
+    desk.wait(cx);
+    let changed = |path: &Path, cx: &mut VisualTestContext| {
+        let paths = Some(vec![path.canonicalize().unwrap()]);
+        desk.workspace
+            .update(cx, |this, cx| this.noticed(paths, cx));
+        cx.run_until_parked();
+    };
+    changed(&last, cx);
+    assert_eq!(first(cx), (last.clone(), before));
+    // Another program's change to the same note is news, and so is another note.
+    fs::write(&last, "theirs").unwrap();
+    changed(&last, cx);
+    assert_eq!(first(cx).1, before + 1);
+    assert_eq!(desk.text(cx), "theirs");
+    changed(&desk.path("a.md"), cx);
+    assert_eq!(first(cx).1, before + 2);
 }

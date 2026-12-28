@@ -23,3 +23,7 @@ tempfile = "3.27.0"
 [target."cfg(unix)".dependencies]
 rustix = { version = "1.1.7", features = ["fs"] }
 xattr = "1.7.0"
+
+[features]
+# Lets the app pretend the disk is slow. See docs/PERFORMANCE.md.
+slow-disk = []

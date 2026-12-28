@@ -41,6 +41,18 @@ Most of that is waiting for the display's next refresh. Drawing itself takes abo
 
 Over 10,000 notes of about 2 KB in 50 folders: listing them takes 16 ms (22 at worst), and reading and searching them all on one thread takes 151 ms (160 at worst). A first read from disk, and other disks, will be slower and haven't been measured.
 
+## A slow disk
+
+2026-12-28, the real app writing in, opening, making and renaming notes, with every file operation on a note made to take one second. The longest the window was held up was 9.4 ms, and 9.2 ms on the disk as it is. This pretends: no real network folder or sleeping disk has been tried.
+
+```sh
+NOTANIB_HOME=$(mktemp -d) NOTANIB_SLOW_DISK=1000 NOTANIB_BENCH_WALK=1 target/release/notanib some-folder/note.md
+```
+
+It needs the `profiler` build and a folder of throwaway notes, and prints "main thread waits" if anything does.
+
+Measured again after this change: warm start 176 ms, typing to frame 5.0 ms typical and 9.7 at worst (10 KB), 55 MB, no CPU at rest. The first run of a fresh copy took 278 to 509 ms just after 100 windows had been killed, so that one is not comparable.
+
 ## How
 
 ```sh

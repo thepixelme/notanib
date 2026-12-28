@@ -5,19 +5,19 @@ use crate::config::{Paths, Settings, State, Typography};
 use crate::editor::{Editor, EditorEvent, Scroll};
 use crate::theme::Theme;
 use futures::StreamExt;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
-    PathPromptOptions, Render, Role, ScrollStrategy, SharedString, Subscription, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list,
+    AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    FontWeight, PathPromptOptions, Render, Role, ScrollStrategy, SharedString, Subscription, Task,
+    UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::note::{Disk, NoteFile};
-use notanib_core::store::{self, NoteEntry, SaveError};
+use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError};
 use notanib_core::{Rope, Selection, recovery, watch};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant, SystemTime};
 
 actions!(
     notanib,
@@ -53,6 +53,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(2);
 const RETRY_WITHIN: Duration = Duration::from_secs(30);
 /// File events come in bursts.
 const SETTLE: Duration = Duration::from_millis(250);
+/// How long a window may wait to open with its note already in it.
+const FIRST_NOTE_WITHIN: Duration = Duration::from_millis(100);
 const SIDEBAR_WIDTH: f32 = 240.;
 /// The narrowest window that has room for the list, 320 px of text and margins.
 const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 24.;
@@ -89,6 +91,22 @@ struct Outcome {
     trouble: Option<Trouble>,
     /// Why it isn't in the recovery folder either: it is only in memory.
     unkept: Option<String>,
+    /// The date the file has now.
+    written: Option<SystemTime>,
+}
+
+/// A note read from disk, with any unsaved text kept from earlier.
+struct Loaded {
+    file: Result<NoteFile, LoadError>,
+    recovered: Option<Rope>,
+}
+
+/// A note on its way to the screen. The one before it stays until then.
+struct Opening {
+    path: PathBuf,
+    /// The keyboard goes to the page with it.
+    to_page: bool,
+    _task: Task<()>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -104,6 +122,8 @@ struct OpenNote {
     editor: Entity<Editor>,
     /// The buffer version the file holds.
     saved: u64,
+    /// The newest version that is in the file or in the recovery folder.
+    safe: u64,
     dirty_since: Option<Instant>,
     trouble: Option<Trouble>,
     /// What else went wrong while in trouble, as a sentence.
@@ -115,15 +135,20 @@ struct OpenNote {
 }
 
 impl OpenNote {
-    fn file(&self) -> MutexGuard<'_, NoteFile> {
-        lock(&self.file)
-    }
-
     fn dirty(&self, cx: &App) -> bool {
         self.editor.read(cx).version() != self.saved
     }
+
+    /// Whether it can go off screen without losing a word.
+    fn can_go(&self, cx: &App) -> bool {
+        let version = self.editor.read(cx).version();
+        version == self.saved || version == self.safe
+    }
 }
 
+/// Held while the disk is being used, so never wait for it on the main thread.
+/// Quitting is the exception: it has to know the words are safe.
+///
 /// A panic in another thread leaves the file record as it was before the write,
 /// which is still a safe thing to compare against.
 fn lock(file: &Mutex<NoteFile>) -> MutexGuard<'_, NoteFile> {
@@ -143,6 +168,7 @@ pub struct Workspace {
     folder: Option<PathBuf>,
     notes: Vec<NoteEntry>,
     note: Option<OpenNote>,
+    opening: Option<Opening>,
     renaming: Option<Renaming>,
     /// The window has no room for the list beside a note, so it hides by itself.
     narrow: bool,
@@ -162,9 +188,10 @@ pub struct Workspace {
     notice_focus: FocusHandle,
     /// The message whose buttons have the keyboard.
     in_notice: Option<SharedString>,
-    watch: Option<watch::Watch>,
     watching: Option<Task<()>>,
     scanning: Option<Task<()>>,
+    #[cfg(test)]
+    scans: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -212,6 +239,7 @@ impl Workspace {
             folder: None,
             notes: Vec::new(),
             note: None,
+            opening: None,
             renaming: None,
             narrow: false,
             list_over: false,
@@ -224,9 +252,10 @@ impl Workspace {
             list_focus: cx.focus_handle().tab_stop(true),
             notice_focus: cx.focus_handle(),
             in_notice: None,
-            watch: None,
             watching: None,
             scanning: None,
+            #[cfg(test)]
+            scans: 0,
             state,
             _subscriptions: subscriptions,
         };
@@ -241,7 +270,7 @@ impl Workspace {
             // Show the note first. The list can follow a moment later.
             let kept = |note: &Path| recovery::read(&this.paths.recovery, note).is_some();
             if let Some(note) = note.filter(|note| note.is_file() || kept(note)) {
-                this.open_note(&note, window, cx);
+                this.open_first(note, window, cx);
             }
             this.show_folder(folder, window, cx);
         }
@@ -267,21 +296,32 @@ impl Workspace {
 
     fn show_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let (sender, mut receiver) = mpsc::unbounded();
-        self.watch = match watch::watch(&folder, move || {
-            let _ = sender.unbounded_send(());
-        }) {
-            Ok(watch) => Some(watch),
-            Err(error) => {
-                // Coming back to the window still checks for changes.
-                log::warn!("can't watch the folder: {error}");
-                None
+        let watch = cx.background_spawn({
+            let folder = folder.clone();
+            async move {
+                watch::watch(&folder, move |paths| {
+                    let _ = sender.unbounded_send(paths);
+                })
             }
-        };
+        });
         self.watching = Some(cx.spawn_in(window, async move |this, cx| {
-            while receiver.next().await.is_some() {
+            let _watch = match watch.await {
+                Ok(watch) => watch,
+                Err(error) => {
+                    // Coming back to the window still checks for changes.
+                    log::warn!("can't watch the folder: {error}");
+                    return;
+                }
+            };
+            while let Some(mut changed) = receiver.next().await {
                 cx.background_executor().timer(SETTLE).await;
-                while receiver.try_recv().is_ok() {}
-                let alive = this.update(cx, |this, cx| this.look_at_disk(cx));
+                while let Ok(more) = receiver.try_recv() {
+                    changed = changed.zip(more).map(|(mut changed, more)| {
+                        changed.extend(more);
+                        changed
+                    });
+                }
+                let alive = this.update(cx, |this, cx| this.noticed(changed, cx));
                 if alive.is_err() {
                     return;
                 }
@@ -297,6 +337,11 @@ impl Workspace {
         let Some(folder) = self.folder.clone() else {
             return;
         };
+        log::debug!("listing the folder");
+        #[cfg(test)]
+        {
+            self.scans += 1;
+        }
         let scan = cx.background_spawn(async move { store::scan(&folder) });
         self.scanning = Some(cx.spawn(async move |this, cx| {
             let notes = scan.await;
@@ -337,15 +382,15 @@ impl Workspace {
                 _ => None,
             };
             let Some(folder) = folder else { return };
-            this.update_in(cx, |this, window, cx| {
-                if this.close_note(cx) {
-                    this.notes.clear();
-                    this.show_folder(folder, window, cx);
-                    window.focus(&this.focus, cx);
-                    cx.notify();
-                }
+            Self::when_put_away(&this, cx, |this, window, cx| {
+                this.opening = None;
+                this.let_go(cx);
+                this.notes.clear();
+                this.show_folder(folder, window, cx);
+                window.focus(&this.focus, cx);
+                cx.notify();
             })
-            .ok();
+            .await;
         })
         .detach();
     }
@@ -389,31 +434,137 @@ impl Workspace {
     /// somebody's.
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
-        if !note.path.parent().is_some_and(Path::is_dir) {
-            self.save_as(&SaveAs, window, cx);
-        } else if note.path.symlink_metadata().is_ok() {
-            self.keep_both(window, cx);
-        } else {
-            self.keep_mine(cx);
-            self.scan(cx);
-        }
+        let path = note.path.clone();
+        let look = cx.background_spawn(async move {
+            let folder = path.parent().is_some_and(Path::is_dir);
+            (folder, path.symlink_metadata().is_ok())
+        });
+        let file = note.file.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (folder, taken) = look.await;
+            this.update_in(cx, |this, window, cx| {
+                if this.open_file(&file).is_none() {
+                    return;
+                }
+                if !folder {
+                    this.save_as(&SaveAs, window, cx);
+                } else if taken {
+                    this.keep_both(window, cx);
+                } else {
+                    this.keep_mine(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     // Opening and closing a note.
 
     pub fn open_note(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to(path, true, window, cx);
+    }
+
+    /// Reads a note and puts it on screen. Until it is there, and until the words
+    /// of the one before it are safe, that one stays and can still be written in.
+    fn go_to(&mut self, path: &Path, to_page: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(note) = &self.note
             && note.path == path
         {
-            window.focus(&note.editor.focus_handle(cx), cx);
+            self.opening = None;
+            if to_page {
+                window.focus(&note.editor.focus_handle(cx), cx);
+            }
+            cx.notify();
             return;
         }
-        if !self.close_note(cx) {
+        if let Some(opening) = &mut self.opening
+            && opening.path == path
+        {
+            opening.to_page |= to_page;
             return;
         }
-        let recovered = recovery::read(&self.paths.recovery, path);
+        let task = cx.spawn_in(window, {
+            let path = path.to_owned();
+            async move |this, cx| {
+                loop {
+                    if !Self::put_away(&this, cx).await {
+                        let stay = |this: &mut Self, cx: &mut Context<Self>| {
+                            this.opening = None;
+                            cx.notify();
+                        };
+                        this.update(cx, stay).ok();
+                        return;
+                    }
+                    let Ok(load) = this.update(cx, |this, cx| this.load(path.clone(), cx)) else {
+                        return;
+                    };
+                    let loaded = load.await;
+                    let shown = this.update_in(cx, |this, window, cx| {
+                        // More may have been written in the meantime.
+                        let ready = this.note.as_ref().is_none_or(|note| note.can_go(cx));
+                        if ready {
+                            this.show(&path, loaded, window, cx);
+                        }
+                        ready
+                    });
+                    if shown.unwrap_or(true) {
+                        return;
+                    }
+                }
+            }
+        });
+        self.opening = Some(Opening {
+            path: path.to_owned(),
+            to_page,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    fn load(&self, path: PathBuf, cx: &mut Context<Self>) -> Task<Loaded> {
+        let recovery = self.paths.recovery.clone();
+        cx.background_spawn(async move {
+            Loaded {
+                recovered: recovery::read(&recovery, &path),
+                file: NoteFile::open(&path),
+            }
+        })
+    }
+
+    /// The note the window opens with, there from the first frame unless the disk
+    /// is slow.
+    fn open_first(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let load = self.load(path.clone(), cx);
+        let executor = cx.foreground_executor().clone();
+        match executor.block_with_timeout(FIRST_NOTE_WITHIN, load) {
+            Ok(loaded) => self.show(&path, loaded, window, cx),
+            Err(load) => {
+                let task = cx.spawn_in(window, {
+                    let path = path.clone();
+                    async move |this, cx| {
+                        let loaded = load.await;
+                        let show =
+                            |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                                this.show(&path, loaded, window, cx);
+                            };
+                        this.update_in(cx, show).ok();
+                    }
+                });
+                self.opening = Some(Opening {
+                    path,
+                    to_page: true,
+                    _task: task,
+                });
+            }
+        }
+    }
+
+    fn show(&mut self, path: &Path, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
+        let to_page = self.opening.take().is_none_or(|opening| opening.to_page);
+        let Loaded { file, recovered } = loaded;
         let mut trouble = None;
-        let file = match NoteFile::open(path) {
+        let file = match file {
             Ok(file) => file,
             Err(_) if recovered.is_some() => {
                 trouble = Some(Trouble::Orphaned);
@@ -426,6 +577,12 @@ impl Workspace {
                 return;
             }
         };
+        let to_page = to_page
+            || self
+                .note
+                .as_ref()
+                .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
+        self.let_go(cx);
         self.over(About::Other);
         let editor = cx.new(|cx| {
             let mut editor = Editor::note(file.text().clone(), window, cx);
@@ -447,12 +604,15 @@ impl Workspace {
         let edits = cx.subscribe(&editor, |this, _, event, cx| match event {
             EditorEvent::Edited => this.schedule_save(cx),
         });
-        window.focus(&editor.focus_handle(cx), cx);
+        if to_page {
+            window.focus(&editor.focus_handle(cx), cx);
+        }
         self.note = Some(OpenNote {
             path: path.to_owned(),
             file: Arc::new(Mutex::new(file)),
             editor,
             saved: 0,
+            safe: 0,
             dirty_since: None,
             trouble,
             aside: None,
@@ -476,20 +636,71 @@ impl Workspace {
         self.remember();
     }
 
-    /// Saves and lets go of the note. Text that can't be saved goes to the
-    /// recovery folder; if even that fails, the note stays open.
-    fn close_note(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.flush(cx) {
-            return false;
-        }
+    /// Takes the note off the screen, once its words are safe.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
         if let Some(note) = self.note.take() {
             let place = note.editor.read(cx).place();
-            if recovery::read(&self.paths.recovery, &note.path).is_some() {
+            if note.dirty(cx) {
+                // In the recovery folder, and not in the file.
                 self.kept.push(note.path.clone());
             }
             self.places.insert(note.path, place);
         }
-        true
+    }
+
+    /// Saves the note until nothing in it is unsaved. Text that can't be saved
+    /// goes to the recovery folder. If even that fails the answer is no, and the
+    /// note has to stay.
+    async fn put_away(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
+        let mut tried = false;
+        loop {
+            let saving = this.update(cx, |this, cx| {
+                let note = this.note.as_ref()?;
+                // Text the disk refused before gets one more chance.
+                let refused = matches!(note.trouble, Some(Trouble::Failed(_)));
+                let done = note.can_go(cx) && (tried || !refused);
+                if done { None } else { this.write_out(cx) }
+            });
+            match saving {
+                Ok(Some(saved)) => {
+                    if !saved.await.unwrap_or(false) {
+                        return false;
+                    }
+                }
+                Ok(None) => return true,
+                Err(_) => return false,
+            }
+            tried = true;
+        }
+    }
+
+    /// Puts the note away, then does something else with the window.
+    async fn when_put_away(
+        this: &WeakEntity<Self>,
+        cx: &mut AsyncWindowContext,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) {
+        let mut then = Some(then);
+        while then.is_some() && Self::put_away(this, cx).await {
+            let went = this.update_in(cx, |this, window, cx| {
+                if this.note.as_ref().is_none_or(|note| note.can_go(cx))
+                    && let Some(then) = then.take()
+                {
+                    then(this, window, cx);
+                }
+            });
+            if went.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// The open note, if it is still the one with this file. A path can change
+    /// while the disk works.
+    fn open_file(&mut self, file: &Arc<Mutex<NoteFile>>) -> Option<&mut OpenNote> {
+        self.note
+            .as_mut()
+            .filter(|note| Arc::ptr_eq(&note.file, file))
     }
 
     // Saving.
@@ -506,37 +717,57 @@ impl Workspace {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(note) = &mut self.note else { return };
+        // It finishes whether or not anyone waits.
+        drop(self.write_out(cx));
+    }
+
+    /// Starts writing the note, unless the file has it all. The answer is whether
+    /// what was on screen is safe, in the file or in the recovery folder.
+    fn write_out(&mut self, cx: &mut Context<Self>) -> Option<oneshot::Receiver<bool>> {
+        let note = self.note.as_mut()?;
         let version = note.editor.read(cx).version();
         if version == note.saved {
-            return;
+            return None;
         }
         note.dirty_since = None;
         let text = note.editor.read(cx).text().clone();
-        let path = note.path.clone();
         let file = note.file.clone();
         let recovery = self.paths.recovery.clone();
         let blocked = note.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
-        let work = cx.background_spawn(async move {
-            if blocked {
-                return keep_copy(&recovery, &path, &text, None);
-            }
-            write(&mut lock(&file), &recovery, &path, &text, version)
+        let work = cx.background_spawn({
+            let file = file.clone();
+            async move { write(&mut lock(&file), &recovery, &text, version, blocked) }
         });
-        let path = note.path.clone();
+        let (sender, receiver) = oneshot::channel();
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
+            let safe = outcome.unkept.is_none();
             this.update(cx, |this, cx| {
-                let Some(note) = this.note.as_mut().filter(|note| note.path == path) else {
-                    return;
-                };
-                note.settle(outcome, version, blocked);
-                this.try_again_later(cx);
-                cx.notify();
+                this.redate(&file, outcome.written);
+                if let Some(note) = this.open_file(&file) {
+                    note.settle(outcome, version, blocked);
+                    this.try_again_later(cx);
+                    cx.notify();
+                }
             })
             .ok();
+            let _ = sender.send(safe);
         })
         .detach();
+        Some(receiver)
+    }
+
+    /// Moves the note in the list after a save, which needs no look at the disk.
+    fn redate(&mut self, file: &Arc<Mutex<NoteFile>>, written: Option<SystemTime>) {
+        let Some(path) = self.open_file(file).map(|note| note.path.clone()) else {
+            return;
+        };
+        if let Some(written) = written
+            && let Some(entry) = self.notes.iter_mut().find(|entry| entry.path == path)
+        {
+            entry.modified = written;
+            store::sort(&mut self.notes);
+        }
     }
 
     /// Saves before returning, for when the note or the app is going away.
@@ -553,11 +784,7 @@ impl Workspace {
         let text = note.editor.read(cx).text().clone();
         let blocked = note.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
         let recovery = &self.paths.recovery;
-        let outcome = if blocked {
-            keep_copy(recovery, &note.path, &text, None)
-        } else {
-            write(&mut lock(&note.file), recovery, &note.path, &text, version)
-        };
+        let outcome = write(&mut lock(&note.file), recovery, &text, version, blocked);
         let safe = outcome.unkept.is_none();
         note.settle(outcome, version, blocked);
         self.try_again_later(cx);
@@ -624,26 +851,75 @@ impl Workspace {
         let Some(note) = &mut self.note else { return };
         let version = note.editor.read(cx).version();
         let text = note.editor.read(cx).text().clone();
-        let old = note.path.clone();
-        let result = note.file().save_as(path, &text, version);
-        match result {
-            Ok(()) => {
-                note.path = path.to_owned();
-                note.saved = version;
-                note.calm();
-                note.autosave = None;
-                recovery::clear(&self.paths.recovery, &old);
-                self.path_changed(window);
-                self.scan(cx);
+        let file = note.file.clone();
+        let recovery = self.paths.recovery.clone();
+        let work = cx.background_spawn({
+            let (file, path) = (file.clone(), path.to_owned());
+            async move {
+                let mut file = lock(&file);
+                let old = file.path().to_owned();
+                file.save_as(&path, &text, version)?;
+                recovery::clear(&recovery, &old);
+                Ok::<_, SaveError>(path)
             }
-            Err(error) => {
-                self.say(format!("Couldn't save there: {error}"));
-            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(path) => {
+                        if let Some(note) = this.open_file(&file) {
+                            note.path = path;
+                            this.now_saved(version, cx);
+                            this.path_changed(window);
+                        }
+                        this.scan(cx);
+                    }
+                    Err(error) => this.say(format!("Couldn't save there: {error}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The file holds this version, and whatever was wrong is over.
+    fn now_saved(&mut self, version: u64, cx: &mut Context<Self>) {
+        let Some(note) = &mut self.note else { return };
+        note.saved = note.saved.max(version);
+        note.calm();
+        note.autosave = None;
+        if note.dirty(cx) {
+            self.schedule_save(cx);
         }
-        cx.notify();
     }
 
     // What other programs do.
+
+    /// Something changed in the folder. Our own saves are nothing new.
+    fn noticed(&mut self, changed: Option<Vec<PathBuf>>, cx: &mut Context<Self>) {
+        let file = match (&changed, &self.note) {
+            (Some(_), Some(note)) => note.file.clone(),
+            _ => return self.look_at_disk(cx),
+        };
+        let ours = cx.background_spawn(async move {
+            let file = lock(&file);
+            // Events have links resolved.
+            let path = file.path().canonicalize().ok();
+            let only_it = changed
+                .iter()
+                .flatten()
+                .all(|changed| Some(changed) == path.as_ref());
+            only_it && file.is_as_written()
+        });
+        cx.spawn(async move |this, cx| {
+            if !ours.await {
+                this.update(cx, |this, cx| this.look_at_disk(cx)).ok();
+            }
+        })
+        .detach();
+    }
 
     /// Checks the folder and the open note against the disk.
     fn look_at_disk(&mut self, cx: &mut Context<Self>) {
@@ -653,28 +929,52 @@ impl Workspace {
 
     fn look_at_note(&mut self, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
-        let (path, file) = (note.path.clone(), note.file.clone());
+        let file = note.file.clone();
         let executor = cx.background_executor().clone();
-        let look = cx.background_spawn(async move {
-            let found = lock(&file).look();
-            if !matches!(found, Disk::Missing) {
-                return found;
+        let look = cx.background_spawn({
+            let file = file.clone();
+            async move {
+                let found = lock(&file).look();
+                if !matches!(found, Disk::Missing) {
+                    return found;
+                }
+                // Many programs save by removing the file and putting a new one
+                // in its place. Give them time to finish.
+                executor.timer(SETTLE).await;
+                lock(&file).look()
             }
-            // Many programs save by removing the file and putting a new one
-            // in its place. Give them time to finish.
-            executor.timer(SETTLE).await;
-            lock(&file).look()
         });
         cx.spawn(async move |this, cx| {
             let found = look.await;
-            this.update(cx, |this, cx| this.found(&path, found, cx))
+            this.update(cx, |this, cx| this.found(&file, found, cx))
                 .ok();
         })
         .detach();
     }
 
-    fn found(&mut self, path: &Path, disk: Disk, cx: &mut Context<Self>) {
-        let Some(note) = self.note.as_mut().filter(|note| note.path == path) else {
+    /// Shows the file's own text. False if the file is busy, and nothing changed.
+    fn take(&mut self, contents: Contents, cx: &mut Context<Self>) -> bool {
+        let Some(note) = &mut self.note else {
+            return true;
+        };
+        let mut file = match note.file.try_lock() {
+            Ok(file) => file,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        note.editor
+            .update(cx, |editor, cx| editor.reload(&contents.text, cx));
+        let version = note.editor.read(cx).version();
+        recovery::clear(&self.paths.recovery, file.path());
+        file.accept(contents, version);
+        drop(file);
+        note.saved = version;
+        note.calm();
+        true
+    }
+
+    fn found(&mut self, file: &Arc<Mutex<NoteFile>>, disk: Disk, cx: &mut Context<Self>) {
+        let Some(note) = self.open_file(file) else {
             return;
         };
         let dirty = note.dirty(cx);
@@ -692,13 +992,9 @@ impl Workspace {
                 }
             }
             Disk::Changed(contents) if !dirty || contents.text == *note.editor.read(cx).text() => {
-                let editor = note.editor.clone();
-                editor.update(cx, |editor, cx| editor.reload(&contents.text, cx));
-                let version = editor.read(cx).version();
-                note.file().accept(contents, version);
-                note.saved = version;
-                note.calm();
-                recovery::clear(&self.paths.recovery, path);
+                if !self.take(contents, cx) {
+                    self.look_at_note(cx);
+                }
             }
             Disk::Changed(_) => {
                 if !matches!(note.trouble, Some(Trouble::Recovered)) {
@@ -727,58 +1023,106 @@ impl Workspace {
         let Some(note) = &mut self.note else { return };
         let version = note.editor.read(cx).version();
         let text = note.editor.read(cx).text().clone();
-        let result = note.file().overwrite(&text, version);
-        match result {
-            Ok(()) => {
-                note.saved = version;
-                note.calm();
-                recovery::clear(&self.paths.recovery, &note.path);
+        let file = note.file.clone();
+        let recovery = self.paths.recovery.clone();
+        let work = cx.background_spawn({
+            let file = file.clone();
+            async move {
+                let mut file = lock(&file);
+                file.overwrite(&text, version)?;
+                recovery::clear(&recovery, file.path());
+                Ok::<_, SaveError>(())
             }
-            Err(error) => note.aside = Some(format!("Couldn't save: {error}.")),
-        }
-        cx.notify();
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |this, cx| {
+                let Some(note) = this.open_file(&file) else {
+                    return;
+                };
+                match result {
+                    Ok(()) => {
+                        this.now_saved(version, cx);
+                        // It may be back in the folder, or new in it.
+                        this.scan(cx);
+                    }
+                    Err(error) => note.aside = Some(format!("Couldn't save: {error}.")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The writer's own version stays one undo away.
     fn use_disk(&mut self, cx: &mut Context<Self>) {
-        let Some(note) = &mut self.note else { return };
-        match store::load(&note.path) {
-            Ok(contents) => {
-                let editor = note.editor.clone();
-                editor.update(cx, |editor, cx| editor.reload(&contents.text, cx));
-                let version = editor.read(cx).version();
-                note.file().accept(contents, version);
-                note.saved = version;
-                note.calm();
-                recovery::clear(&self.paths.recovery, &note.path);
+        let Some(note) = &self.note else { return };
+        let file = note.file.clone();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let load = cx.background_spawn({
+                    let file = file.clone();
+                    async move { store::load(lock(&file).path()) }
+                });
+                let loaded = load.await;
+                let done = this.update(cx, |this, cx| {
+                    if this.open_file(&file).is_none() {
+                        return true;
+                    }
+                    cx.notify();
+                    match loaded {
+                        Ok(contents) => this.take(contents, cx),
+                        Err(error) => {
+                            this.say(format!("Can't read the file: {error}"));
+                            true
+                        }
+                    }
+                });
+                if done.unwrap_or(true) {
+                    return;
+                }
             }
-            Err(error) => {
-                self.say(format!("Can't read the file: {error}"));
-            }
-        }
-        cx.notify();
+        })
+        .detach();
     }
 
     /// Mine goes to a new note beside the original, and stays on screen.
     fn keep_both(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
+        let version = note.editor.read(cx).version();
         let text = note.editor.read(cx).text().clone();
-        let place = note.editor.read(cx).place();
-        let original = note.path.clone();
-        let copy = note.file().save_beside(&text);
-        match copy {
-            Ok(copy) => {
-                recovery::clear(&self.paths.recovery, &original);
-                self.note = None;
-                self.places.insert(copy.clone(), place);
-                self.open_note(&copy, window, cx);
-                self.scan(cx);
+        let file = note.file.clone();
+        let recovery = self.paths.recovery.clone();
+        let work = cx.background_spawn({
+            let file = file.clone();
+            async move {
+                let file = lock(&file);
+                let copy = file.save_beside(&text, version)?;
+                recovery::clear(&recovery, file.path());
+                Ok::<_, std::io::Error>(copy)
             }
-            Err(error) => {
-                self.say(format!("Couldn't save a copy: {error}"));
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(copy) => {
+                        if let Some(note) = this.open_file(&file) {
+                            note.path = copy.path().to_owned();
+                            note.file = Arc::new(Mutex::new(copy));
+                            this.now_saved(version, cx);
+                            this.path_changed(window);
+                        }
+                        this.scan(cx);
+                    }
+                    Err(error) => this.say(format!("Couldn't save a copy: {error}")),
+                }
                 cx.notify();
-            }
-        }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -797,16 +1141,22 @@ impl Workspace {
             self.open_folder(&OpenFolder, window, cx);
             return;
         };
-        match store::create(&folder) {
-            Ok(path) => {
-                self.open_note(&path, window, cx);
-                self.scan(cx);
-            }
-            Err(error) => {
-                self.say(format!("Can't make a note here: {error}"));
+        let make = cx.background_spawn(async move { store::create(&folder) });
+        cx.spawn_in(window, async move |this, cx| {
+            let made = make.await;
+            this.update_in(cx, |this, window, cx| {
+                match made {
+                    Ok(path) => {
+                        this.open_note(&path, window, cx);
+                        this.scan(cx);
+                    }
+                    Err(error) => this.say(format!("Can't make a note here: {error}")),
+                }
                 cx.notify();
-            }
-        }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn rename_open_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
@@ -846,34 +1196,53 @@ impl Workspace {
         if title.trim() == store::title(&path) {
             return;
         }
-        let result = match self.note.as_mut().filter(|note| note.path == path) {
-            Some(note) => {
-                let mut file = lock(&note.file);
-                file.rename(&title).map(|()| file.path().to_owned())
-            }
-            None => store::rename(&path, &title),
-        };
-        match result {
-            Ok(renamed) => {
-                if let Some(text) = recovery::read(&self.paths.recovery, &path)
-                    && recovery::write(&self.paths.recovery, &renamed, &text).is_ok()
+        let file = self
+            .note
+            .as_ref()
+            .filter(|note| note.path == path)
+            .map(|note| note.file.clone());
+        let recovery = self.paths.recovery.clone();
+        let work = cx.background_spawn({
+            let (file, path) = (file.clone(), path.clone());
+            async move {
+                // Held to the end, so a save can't come between.
+                let mut file = file.as_deref().map(lock);
+                let renamed = match &mut file {
+                    Some(file) => file.rename(&title).map(|()| file.path().to_owned())?,
+                    None => store::rename(&path, &title)?,
+                };
+                if let Some(text) = recovery::read(&recovery, &path)
+                    && recovery::write(&recovery, &renamed, &text).is_ok()
                 {
-                    recovery::clear(&self.paths.recovery, &path);
+                    recovery::clear(&recovery, &path);
                 }
-                if let Some(entry) = self.notes.iter_mut().find(|entry| entry.path == path) {
-                    entry.path = renamed.clone();
-                    entry.title = store::title(&renamed);
-                }
-                if let Some(note) = self.note.as_mut().filter(|note| note.path == path) {
-                    note.path = renamed;
-                    self.path_changed(window);
-                }
-                self.scan(cx);
+                Ok::<_, std::io::Error>(renamed)
             }
-            Err(error) => {
-                self.say(format!("Couldn't rename: {error}"));
-            }
-        }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(renamed) => {
+                        if let Some(entry) = this.notes.iter_mut().find(|e| e.path == path) {
+                            entry.path = renamed.clone();
+                            entry.title = store::title(&renamed);
+                        }
+                        if let Some(file) = &file
+                            && let Some(note) = this.open_file(file)
+                        {
+                            note.path = renamed;
+                            this.path_changed(window);
+                        }
+                        this.scan(cx);
+                    }
+                    Err(error) => this.say(format!("Couldn't rename: {error}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn confirm_name(&mut self, _: &ConfirmName, window: &mut Window, cx: &mut Context<Self>) {
@@ -894,14 +1263,21 @@ impl Workspace {
         window.focus(&focus, cx);
     }
 
+    /// The note on screen, or the one about to be.
+    fn current(&self) -> Option<&Path> {
+        let opening = self.opening.as_ref().map(|opening| &opening.path);
+        opening
+            .or(self.note.as_ref().map(|note| &note.path))
+            .map(PathBuf::as_path)
+    }
+
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.notes.is_empty() {
             return;
         }
         let current = self
-            .note
-            .as_ref()
-            .and_then(|note| self.notes.iter().position(|entry| entry.path == note.path));
+            .current()
+            .and_then(|path| self.notes.iter().position(|entry| entry.path == path));
         let next = match current {
             Some(ix) => ix
                 .saturating_add_signed(by)
@@ -911,10 +1287,7 @@ impl Workspace {
         self.list.scroll_to_item(next, ScrollStrategy::Nearest);
         let path = self.notes[next].path.clone();
         let from_list = self.list_focus.is_focused(window);
-        self.open_note(&path, window, cx);
-        if from_list {
-            window.focus(&self.list_focus.clone(), cx);
-        }
+        self.go_to(&path, !from_list, window, cx);
     }
 
     fn go_to_list(&mut self, _: &GoToList, window: &mut Window, cx: &mut Context<Self>) {
@@ -934,6 +1307,9 @@ impl Workspace {
         if self.note.is_none() && self.list_focus.is_focused(window) {
             // Return on a list with nothing chosen yet.
             self.step(0, window, cx);
+        }
+        if let Some(opening) = &mut self.opening {
+            opening.to_page = true;
         }
         self.focus_note(window, cx);
     }
@@ -1049,31 +1425,48 @@ impl OpenNote {
             Some(Trouble::Failed(_)) if choosing => {}
             trouble => self.trouble = trouble,
         }
+        if outcome.unkept.is_none() {
+            self.safe = self.safe.max(version);
+        }
         self.aside = outcome.unkept.map(|error| {
             format!("Keep this window open: your writing couldn't be kept anywhere else ({error}).")
         });
     }
 }
 
-/// Saves, or keeps a recovery copy when it can't.
-fn write(file: &mut NoteFile, recovery: &Path, path: &Path, text: &Rope, version: u64) -> Outcome {
-    let trouble = match file.save(text, version) {
-        Ok(()) => {
-            recovery::clear(recovery, path);
-            return Outcome::default();
+/// Saves, or keeps a recovery copy when it can't. While the writer has a choice
+/// to make, the file is left alone.
+fn write(
+    file: &mut NoteFile,
+    recovery: &Path,
+    text: &Rope,
+    version: u64,
+    blocked: bool,
+) -> Outcome {
+    let trouble = if blocked {
+        None
+    } else {
+        match file.save(text, version) {
+            Ok(()) => {
+                recovery::clear(recovery, file.path());
+                return Outcome {
+                    written: file.written(),
+                    ..Outcome::default()
+                };
+            }
+            Err(SaveError::Changed) => Some(Trouble::Changed),
+            Err(SaveError::Missing) => Some(Trouble::Missing),
+            Err(SaveError::Io(error)) => Some(Trouble::Failed(error.to_string())),
         }
-        Err(SaveError::Changed) => Trouble::Changed,
-        Err(SaveError::Missing) => Trouble::Missing,
-        Err(SaveError::Io(error)) => Trouble::Failed(error.to_string()),
     };
-    keep_copy(recovery, path, text, Some(trouble))
-}
-
-fn keep_copy(recovery: &Path, path: &Path, text: &Rope, trouble: Option<Trouble>) -> Outcome {
-    let unkept = recovery::write(recovery, path, text)
+    let unkept = recovery::write(recovery, file.path(), text)
         .err()
         .map(|error| error.to_string());
-    Outcome { trouble, unkept }
+    Outcome {
+        trouble,
+        unkept,
+        written: None,
+    }
 }
 
 fn settings_error(error: &str) -> SharedString {
@@ -1151,6 +1544,7 @@ impl Render for Workspace {
                     .children(notice.map(|(_, notice)| notice))
                     .child(div().flex_1().min_h_0().child(match &self.note {
                         Some(note) => note.editor.clone().into_any_element(),
+                        None if self.opening.is_some() => div().into_any_element(),
                         None => self.empty(theme, cx),
                     })),
             )
@@ -1180,9 +1574,8 @@ impl Workspace {
             8.
         };
         let chosen = self
-            .note
-            .as_ref()
-            .is_some_and(|note| self.notes.iter().any(|entry| entry.path == note.path));
+            .current()
+            .is_some_and(|path| self.notes.iter().any(|entry| entry.path == path));
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -1254,10 +1647,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let entry = self.notes.get(ix)?;
-        let open = self
-            .note
-            .as_ref()
-            .is_some_and(|note| note.path == entry.path);
+        let open = self.current() == Some(entry.path.as_path());
         let row = div()
             .id(("note", ix))
             .flex()

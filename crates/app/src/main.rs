@@ -67,7 +67,9 @@ fn main() {
                     // tell a screen reader, which then never hears of it.
                     let _ = window.update(cx, |_, window, _| window.activate_window());
                     #[cfg(feature = "profiler")]
-                    if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {
+                    if std::env::var_os("NOTANIB_BENCH_WALK").is_some() {
+                        bench::walk(window.into(), cx).await;
+                    } else if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {
                         bench::type_into(window.into(), keys.parse().unwrap_or(0), cx).await;
                     }
                 }

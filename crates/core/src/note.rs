@@ -1,10 +1,11 @@
 //! An open note's file: what the app last saw on disk, and whether it is safe
 //! to write over it.
 
-use crate::store::{self, Contents, LoadError, SaveError};
+use crate::store::{self, Contents, LoadError, SaveError, Stamp};
 use crop::Rope;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Debug)]
 pub struct NoteFile {
@@ -15,6 +16,8 @@ pub struct NoteFile {
     /// The buffer version last written, so saves that finish out of order
     /// can't put older text back.
     version: u64,
+    /// The file as this app last left it.
+    written: Option<Stamp>,
 }
 
 /// What a fresh look at the file found.
@@ -32,6 +35,7 @@ impl NoteFile {
             path: path.to_owned(),
             known: store::load(path)?,
             version: 0,
+            written: None,
         })
     }
 
@@ -41,6 +45,7 @@ impl NoteFile {
             path: path.to_owned(),
             known: Contents::default(),
             version: 0,
+            written: None,
         }
     }
 
@@ -73,11 +78,23 @@ impl NoteFile {
             bom: self.known.bom,
         };
         if !check || new != self.known {
-            store::save(&self.path, &new, check.then_some(&self.known))?;
+            let stamp = store::save(&self.path, &new, check.then_some(&self.known))?;
+            self.written = Some(stamp);
             self.known = new;
         }
         self.version = self.version.max(version);
         Ok(())
+    }
+
+    /// When this app last wrote the file, if it did.
+    pub fn written(&self) -> Option<SystemTime> {
+        self.written.map(|stamp| stamp.modified)
+    }
+
+    /// Whether the file is still the one this app wrote, going by its date, size
+    /// and identity. Cheap, unlike looking.
+    pub fn is_as_written(&self) -> bool {
+        self.written.is_some() && self.written == Stamp::read(&self.path).ok()
     }
 
     pub fn look(&self) -> Disk {
@@ -93,14 +110,21 @@ impl NoteFile {
     pub fn accept(&mut self, contents: Contents, version: u64) {
         self.known = contents;
         self.version = version;
+        self.written = None;
     }
 
-    pub fn save_beside(&self, text: &Rope) -> io::Result<PathBuf> {
+    /// Writes `text` to a new file beside this one, and returns that.
+    pub fn save_beside(&self, text: &Rope, version: u64) -> io::Result<Self> {
         let contents = Contents {
             text: text.clone(),
             bom: self.known.bom,
         };
-        store::save_beside(&self.path, &contents)
+        Ok(Self {
+            path: store::save_beside(&self.path, &contents)?,
+            known: contents,
+            version,
+            written: None,
+        })
     }
 
     pub fn save_as(&mut self, path: &Path, text: &Rope, version: u64) -> Result<(), SaveError> {
@@ -108,11 +132,12 @@ impl NoteFile {
             text: text.clone(),
             bom: self.known.bom,
         };
-        store::save(path, &contents, None)?;
+        let stamp = store::save(path, &contents, None)?;
         *self = Self {
             path: path.to_owned(),
             known: contents,
             version,
+            written: Some(stamp),
         };
         Ok(())
     }
@@ -169,6 +194,18 @@ mod tests {
         assert!(matches!(file.look(), Disk::Missing));
         file.overwrite(&Rope::from("x"), 1).unwrap();
         assert!(file.path().exists());
+    }
+
+    #[test]
+    fn knows_its_own_writing_from_another_program_s() {
+        let (_dir, mut file) = note("start");
+        assert!(!file.is_as_written());
+        file.save(&Rope::from("mine"), 1).unwrap();
+        assert!(file.is_as_written());
+        fs::write(file.path(), "them").unwrap();
+        assert!(!file.is_as_written());
+        fs::remove_file(file.path()).unwrap();
+        assert!(!file.is_as_written());
     }
 
     #[test]

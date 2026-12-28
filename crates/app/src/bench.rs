@@ -2,7 +2,58 @@
 //! feature, and run by `scripts/measure.py`.
 
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+/// Writes, opens, makes and renames notes while watching for anything that holds
+/// up the window, then prints the longest hold, and quits. With
+/// `NOTANIB_SLOW_DISK` set, that shows what waits for the disk.
+pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
+    const BEAT: Duration = Duration::from_millis(2);
+    let longest = Rc::new(Cell::new(Duration::ZERO));
+    cx.background_executor().timer(Duration::from_secs(3)).await;
+    cx.spawn({
+        let longest = longest.clone();
+        async move |cx| {
+            loop {
+                let started = Instant::now();
+                cx.background_executor().timer(BEAT).await;
+                longest.set(longest.get().max(started.elapsed()));
+            }
+        }
+    })
+    .detach();
+    let mut handled = Duration::ZERO;
+    for key in [
+        "a",
+        "cmd-alt-down",
+        "b",
+        "cmd-alt-up",
+        "c",
+        "cmd-n",
+        "d",
+        "f2",
+        "e",
+        "enter",
+        "f",
+        "cmd-s",
+        "g",
+    ] {
+        let started = Instant::now();
+        let key = Keystroke::parse(key).expect("a key");
+        let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+        handled = handled.max(started.elapsed());
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+    }
+    println!(
+        "walk longest key={:.1} longest hold={:.1} ms",
+        handled.as_secs_f64() * 1e3,
+        longest.get().as_secs_f64() * 1e3,
+    );
+    // Quitting does wait: it has to know the words are safe.
+    cx.update(crate::quit);
+}
 
 /// Types a keystroke every 25 ms into the open note, then prints how long
 /// each took to reach the screen, and quits.

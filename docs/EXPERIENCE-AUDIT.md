@@ -59,12 +59,16 @@ Each finding says how we know:
 
 ### 4. Some file work holds up the window. Medium
 
+**Fixed 2026-12-28.** With every file operation made to take a second, the longest hold was 9.4 ms ([PERFORMANCE](PERFORMANCE.md#a-slow-disk)). On such a disk, words typed before the next note appears go into the note still on screen.
+
 - **Now (read):** opening a note, saving when leaving one, renaming, making a note and settling a conflict run on the main thread. On this disk that is short: loading 1 MB takes 0.6 ms, and a safe save about 10 ms, 23 at worst (measured, [PERFORMANCE](PERFORMANCE.md#files)).
 - **Why it matters:** on a network folder, a sleeping disk or a file still in the cloud, the window could freeze for seconds (guess).
 - **Do:** measure on a slow folder first. Then move what is slow, keeping the order that prevents losing words.
 - **Check:** a test with a deliberately slow file layer. No frame waits over 16 ms.
 
 ### 5. Every save makes the app read everything again. Low
+
+**Fixed 2026-12-28.** Our own save lists and reads nothing.
 
 - **Now (read):** our own save wakes the folder watcher, which rereads the open note and lists the whole folder. Listing 10,000 notes takes about 16 ms in the background (measured).
 - **Why it matters:** small here, but it is waste on every pause, and more on slow disks and batteries.
