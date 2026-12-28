@@ -101,6 +101,13 @@ struct Drag {
     position: Point<Pixels>,
 }
 
+/// Why the caret has to be in view.
+#[derive(Clone, Copy, PartialEq)]
+enum Reveal {
+    Moved,
+    Typed,
+}
+
 #[derive(Clone, Copy)]
 enum Motion {
     Left,
@@ -129,7 +136,9 @@ pub struct Editor {
     placeholder: SharedString,
     label: SharedString,
     scroll: Scroll,
-    reveal_caret: bool,
+    reveal: Option<Reveal>,
+    /// The caret's lower edge in the last frame, from the top of the view.
+    caret_bottom: Option<Pixels>,
     scrollbar_shown: bool,
     scrollbar_timer: Option<Task<()>>,
     caret_shown: bool,
@@ -189,7 +198,8 @@ impl Editor {
             placeholder: SharedString::default(),
             label: SharedString::default(),
             scroll: Scroll::default(),
-            reveal_caret: false,
+            reveal: None,
+            caret_bottom: None,
             scrollbar_shown: false,
             scrollbar_timer: None,
             caret_shown: true,
@@ -264,6 +274,7 @@ impl Editor {
         self.selection = after;
         self.edited(&edit, cx);
         self.reveal(cx);
+        self.reveal = Some(Reveal::Typed);
     }
 
     fn edited(&mut self, edit: &Edit, cx: &mut Context<Self>) {
@@ -591,13 +602,13 @@ impl Editor {
     // Scrolling.
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
-        self.reveal_caret = true;
+        self.reveal = Some(Reveal::Moved);
         self.show_caret(cx);
     }
 
     fn scroll_by(&mut self, distance: Pixels, cx: &mut Context<Self>) {
         self.scroll.offset += distance;
-        self.reveal_caret = false;
+        self.reveal = None;
         self.scrollbar_shown = true;
         self.scrollbar_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -624,14 +635,22 @@ impl Editor {
         self.scroll.offset = self.scroll.offset.max(px(-1e6));
         self.scroll = self.settle(self.scroll, shaper.top_margin, &height);
 
-        if self.reveal_caret {
-            self.reveal_caret = false;
+        if let Some(reveal) = self.reveal.take() {
             let number = self.buffer.line_of(self.selection.head);
             let line = shaper.line(self, number, window);
             let row = line.row_of(self.selection.head, self.upstream);
-            let top = shaper.line_height * row as f32;
-            let bottom = top + shaper.line_height;
+            let row_height = line.row_height(shaper.line_height);
+            let top = row_height * row as f32;
+            let bottom = top + row_height;
             let room = shaper.line_height.min(view / 4.);
+            // Typing keeps out of the bottom quarter, so there is paper below
+            // the words. If the caret is already there, it stays where it is
+            // and the text moves up, a row at a time. Nothing jumps.
+            let below = match (reveal, self.caret_bottom) {
+                (Reveal::Typed, Some(was)) => (view - was.max(view * 0.75)).max(room),
+                (Reveal::Typed, None) => view / 4.,
+                (Reveal::Moved, _) => room,
+            };
             // The highest and lowest starts that keep the caret in view.
             let latest = Scroll {
                 line: number,
@@ -639,7 +658,7 @@ impl Editor {
             };
             let earliest = Scroll {
                 line: number,
-                offset: bottom + room - view,
+                offset: bottom + below - view,
             };
             let latest = self.settle(latest, shaper.top_margin, &height);
             let earliest = self.settle(earliest, shaper.top_margin, &height);

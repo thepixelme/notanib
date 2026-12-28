@@ -376,3 +376,88 @@ fn a_click_that_ends_before_the_next_frame_is_only_a_click(cx: &mut TestAppConte
     });
     assert!(editor.read_with(cx, |editor, _| editor.drag.is_none()));
 }
+
+fn drawn<R>(
+    editor: &Entity<Editor>,
+    cx: &mut VisualTestContext,
+    look: impl FnOnce(&Frame) -> R,
+) -> R {
+    editor.read_with(cx, |e, _| look(e.frame.borrow().as_ref().unwrap()))
+}
+
+#[gpui::test]
+fn a_wrapped_list_item_lines_up_under_its_words(cx: &mut TestAppContext) {
+    let words = "word ".repeat(60);
+    for marker in ["- ", "12. ", "  - [ ] ", "> ", "    "] {
+        let text = format!("para\n\n{marker}{words}");
+        let mut cx = cx.clone();
+        let (editor, cx) = note(&text, &mut cx);
+        let start = 6 + marker.len();
+        if marker == "    " {
+            // Four spaces make a block of code, which keeps its margin.
+            assert!(drawn(&editor, cx, |f| f.lines[2].1.setting.block));
+            continue;
+        }
+        drawn(&editor, cx, |frame| {
+            let line = &frame.lines[2].1;
+            assert!(line.rows.len() > 2, "{marker:?}");
+            let left = |offset| frame.caret_bounds(offset, false).unwrap().left();
+            assert!(left(start) > left(6));
+            let mut edges = vec![left(start)];
+            for row in &line.rows[1..] {
+                edges.push(left(line.start + row.range.start));
+            }
+            assert!(edges.iter().all(|x| *x == edges[0]), "{marker:?} {edges:?}");
+            // Each place in the text is found again by pointing at it.
+            for offset in line.start..=line.end() {
+                let caret = frame.caret_bounds(offset, false).unwrap();
+                let at = point(caret.left(), caret.center().y);
+                assert_eq!(frame.offset_at(at).unwrap().0, offset, "{marker:?}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_marker_is_only_what_markdown_says() {
+    for (text, marker) in [
+        ("- a", "- "),
+        ("  * a", "  * "),
+        ("3) a", "3) "),
+        ("- [x] a", "- [x] "),
+        (">> - a", ">> - "),
+        ("  a", "  "),
+        ("-5 degrees", ""),
+        ("1984 was", ""),
+        ("3.5 kg", ""),
+        ("**a** b", ""),
+        ("- ", ""),
+        ("   ", ""),
+        ("", ""),
+        ("- \u{301}a", ""),
+    ] {
+        assert_eq!(&text[..element::marker_len(text)], marker, "{text:?}");
+    }
+}
+
+#[gpui::test]
+fn typing_keeps_paper_below_the_caret_without_jumping(cx: &mut TestAppContext) {
+    let (editor, cx) = note("", cx);
+    let view = drawn(&editor, cx, |frame| frame.bounds.size.height);
+    let bottom = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| e.caret_bottom.unwrap())
+    };
+    let mut before = bottom(cx);
+    for _ in 0..60 {
+        cx.simulate_keystrokes("enter");
+        let after = bottom(cx);
+        // Down by a row or not at all: never up, never further.
+        assert!(
+            after >= before && after - before <= px(30.),
+            "{before} {after}"
+        );
+        before = after;
+    }
+    assert!(before < view - px(29.), "{before} of {view}");
+}

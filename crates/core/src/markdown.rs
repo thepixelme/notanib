@@ -6,7 +6,7 @@
 //! bytes to hide.
 
 use crate::buffer::Edit;
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
 use std::ops::Range;
 
 /// A set of styles that apply to the same bytes.
@@ -23,6 +23,12 @@ impl Style {
     pub const CODE: Self = Self(1 << 5);
     pub const LINK: Self = Self(1 << 6);
     pub const QUOTE: Self = Self(1 << 7);
+    /// With `CODE`: whole lines of it, not a few words inside a sentence.
+    pub const BLOCK: Self = Self(1 << 8);
+    /// With `HEADING`. Levels 4 to 6 have no mark of their own.
+    pub const LEVEL_1: Self = Self(1 << 9);
+    pub const LEVEL_2: Self = Self(1 << 10);
+    pub const LEVEL_3: Self = Self(1 << 11);
 
     pub fn has(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -66,10 +72,15 @@ pub fn highlight(text: &str) -> Highlights {
             Event::Start(tag) => {
                 painter.syntax_until(range.start, style);
                 styles.push(match tag {
-                    Tag::Heading { .. } => style.with(Style::HEADING),
+                    Tag::Heading { level, .. } => style.with(Style::HEADING).with(match level {
+                        HeadingLevel::H1 => Style::LEVEL_1,
+                        HeadingLevel::H2 => Style::LEVEL_2,
+                        HeadingLevel::H3 => Style::LEVEL_3,
+                        _ => Style::PLAIN,
+                    }),
                     Tag::BlockQuote(_) => style.with(Style::QUOTE),
                     Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_) => {
-                        style.with(Style::CODE)
+                        style.with(Style::CODE).with(Style::BLOCK)
                     }
                     Tag::Emphasis => style.with(Style::EMPHASIS),
                     Tag::Strong => style.with(Style::STRONG),
@@ -206,6 +217,7 @@ mod tests {
     #[test]
     fn separates_text_from_syntax() {
         let strong = Style::STRONG;
+        let heading = Style::HEADING.with(Style::LEVEL_2);
         assert_eq!(
             styled("a **b** c"),
             [
@@ -216,10 +228,7 @@ mod tests {
         );
         assert_eq!(
             styled("## Bút máy"),
-            [
-                ("## ", Style::HEADING.with(Style::SYNTAX)),
-                ("Bút máy", Style::HEADING),
-            ]
+            [("## ", heading.with(Style::SYNTAX)), ("Bút máy", heading),]
         );
         assert_eq!(
             styled("[a](http://b)"),
@@ -244,7 +253,7 @@ mod tests {
         assert_eq!(styled("- one\n- two").len(), 2);
         assert_eq!(styled("> q")[1], ("q", Style::QUOTE));
         let code = styled("```rust\nlet a;\n```\n");
-        assert_eq!(code[1], ("let a;\n", Style::CODE));
+        assert_eq!(code[1], ("let a;\n", Style::CODE.with(Style::BLOCK)));
         assert!(code[0].1.has(Style::SYNTAX) && code[2].1.has(Style::SYNTAX));
         assert!(styled("---\ntitle: x\n---\n\nhi")[0].1.has(Style::CODE));
         assert_eq!(styled("plain words"), []);

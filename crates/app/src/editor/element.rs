@@ -1,6 +1,6 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
-use super::layout::Line;
+use super::layout::{Line, Setting};
 use super::{Editor, Mode};
 use crate::config::Typography;
 use crate::theme::Theme;
@@ -41,7 +41,7 @@ impl Frame {
             .rev()
             .find(|(top, _)| *top <= y)
             .or(self.lines.first())?;
-        let row = ((y - *top).max(px(0.)) / self.line_height) as usize;
+        let row = ((y - *top).max(px(0.)) / line.row_height(self.line_height)) as usize;
         Some((line, row.min(line.rows.len() - 1)))
     }
 
@@ -61,12 +61,13 @@ impl Frame {
             .iter()
             .find(|(_, line)| (line.start..=line.end()).contains(&offset))?;
         let row = line.row_of(offset, upstream);
+        let height = line.row_height(self.line_height);
         Some(Bounds::new(
             point(
                 self.left + line.x_of(offset, row),
-                *top + self.line_height * row as f32,
+                *top + height * row as f32,
             ),
-            size(CARET_WIDTH, self.line_height),
+            size(CARET_WIDTH, height),
         ))
     }
 }
@@ -159,6 +160,9 @@ impl Element for EditorElement {
                 .then(|| frame.caret_bounds(editor.selection.head, editor.upstream))
                 .flatten()
                 .map(|caret| trim_caret(caret, &shaper));
+            editor.caret_bottom = frame
+                .caret_bounds(editor.selection.head, editor.upstream)
+                .map(|caret| caret.bottom() - bounds.top());
             let scrollbar = scrollbar(editor, &frame, margin, view);
             let placeholder = (editor.buffer.is_empty() && !editor.placeholder.is_empty())
                 .then(|| shaper.placeholder(&editor.placeholder, cx, window))
@@ -202,10 +206,10 @@ impl Element for EditorElement {
             } else {
                 theme.selection_idle
             };
+            let frame = &prepaint.frame;
             for bounds in &prepaint.selection {
                 window.paint_quad(fill(*bounds, color));
             }
-            let frame = &prepaint.frame;
             if let Some(line) = &prepaint.placeholder {
                 let origin = point(frame.left, frame.lines.first().map_or(px(0.), |l| l.0));
                 paint_line(line, origin, frame.line_height, window, cx);
@@ -232,11 +236,13 @@ fn paint_line(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let Err(error) = line
-        .shaped
-        .paint(origin, height, TextAlign::Left, None, window, cx)
-    {
-        log::error!("couldn't draw a line: {error}");
+    let height = line.row_height(height);
+    let words = (point(origin.x + line.indent, origin.y), &line.words);
+    let marker = line.marker.as_ref().map(|marker| (origin, marker));
+    for (origin, part) in marker.into_iter().chain([words]) {
+        if let Err(error) = part.paint(origin, height, TextAlign::Left, None, window, cx) {
+            log::error!("couldn't draw a line: {error}");
+        }
     }
 }
 
@@ -341,30 +347,56 @@ impl Shaper {
         let range = editor.buffer.line_range(number);
         let text = SharedString::from(editor.buffer.slice(range.clone()).into_owned());
         let runs = self.runs(editor, range.clone());
-        Rc::new(self.shape(number, range.start, text, &runs, window))
+        // With its line break, or a blank line in a block of code has no style.
+        let spans = editor.highlights.in_range(range.start..range.end + 1);
+        let setting = setting(spans.iter().map(|span| span.style));
+        let marker = if self.mode == Mode::Note && !setting.block {
+            marker_len(&text)
+        } else {
+            0
+        };
+        Rc::new(self.shape(number, range.start, text, &runs, setting, marker, window))
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn shape(
         &self,
         number: usize,
         start: usize,
         text: SharedString,
         runs: &[TextRun],
+        setting: Setting,
+        marker: usize,
         window: &Window,
     ) -> Line {
+        let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
+            window
+                .text_system()
+                .shape_text(text, self.typography.size * setting.scale, runs, wrap, None)
+                .ok()
+                .and_then(|mut lines| lines.drain(..).next())
+                .unwrap_or_default()
+        };
         let wrap = (self.mode == Mode::Note).then_some(self.width);
-        let shaped = window
-            .text_system()
-            .shape_text(text, self.typography.size, runs, wrap, None)
-            .ok()
-            .and_then(|mut lines| lines.drain(..).next())
-            .unwrap_or_default();
-        Line::new(number, start, shaped)
+        if marker > 0 {
+            let (before, after) = split(runs, marker);
+            let shaped = part(text[..marker].to_owned().into(), &before, None);
+            let indent = shaped.unwrapped_layout.width;
+            // Deep in a narrow window, words need the room more.
+            if indent <= self.width / 2. {
+                let words = text[marker..].to_owned().into();
+                let words = part(words, &after, Some(self.width - indent));
+                return Line::new(number, start, text, setting, Some(shaped), words);
+            }
+        }
+        let words = part(text.clone(), runs, wrap);
+        Line::new(number, start, text, setting, None, words)
     }
 
     fn placeholder(&self, text: &SharedString, _: &App, window: &Window) -> Option<Line> {
         let run = self.run(text.len(), markdown::Style::PLAIN, self.theme.ink_faint);
-        Some(self.shape(0, 0, text.clone(), &[run], window))
+        let plain = setting([].into_iter());
+        Some(self.shape(0, 0, text.clone(), &[run], plain, 0, window))
     }
 
     fn run(&self, len: usize, style: markdown::Style, color: Hsla) -> TextRun {
@@ -431,6 +463,77 @@ impl Shaper {
     }
 }
 
+fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
+    use markdown::Style as S;
+    let setting = Setting {
+        scale: 1.,
+        block: false,
+    };
+    for style in styles {
+        if style.has(S::BLOCK) {
+            return Setting {
+                scale: 1.,
+                block: true,
+            };
+        }
+    }
+    setting
+}
+
+/// The length of what comes before a line's words: spaces, quote marks, a list
+/// marker, a task box. From the text alone, so it holds still while a large note
+/// is parsed again.
+pub fn marker_len(text: &str) -> usize {
+    let blank = |text: &str| text.len() - text.trim_start_matches([' ', '\t']).len();
+    let mut at = blank(text);
+    while text[at..].starts_with('>') {
+        at += 1;
+        at += blank(&text[at..]);
+    }
+    let rest = &text[at..];
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match rest.as_bytes().get(digits) {
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        Some(b'.' | b')') if (1..=9).contains(&digits) => digits + 1,
+        _ => 0,
+    };
+    if marker > 0 && blank(&rest[marker..]) > 0 {
+        at += marker + blank(&rest[marker..]);
+        for task in ["[ ] ", "[x] ", "[X] "] {
+            if text[at..].starts_with(task) {
+                at += task.len();
+            }
+        }
+    }
+    // A mark drawn over the last space belongs to it.
+    let whole = text
+        .grapheme_indices(true)
+        .map(|(ix, _)| ix)
+        .take_while(|ix| *ix <= at)
+        .last()
+        .unwrap_or(0);
+    if whole == at && at < text.len() {
+        at
+    } else {
+        0
+    }
+}
+
+fn split(runs: &[TextRun], at: usize) -> (Vec<TextRun>, Vec<TextRun>) {
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    for run in runs {
+        let first = at.saturating_sub(start).min(run.len);
+        for (len, side) in [(first, &mut before), (run.len - first, &mut after)] {
+            if len > 0 {
+                side.push(TextRun { len, ..run.clone() });
+            }
+        }
+        start += run.len;
+    }
+    (before, after)
+}
+
 /// Underlines text an input method is still composing.
 fn underline(
     runs: Vec<TextRun>,
@@ -464,7 +567,7 @@ fn underline(
 
 /// A caret as tall as the letters, not as tall as the line spacing.
 fn trim_caret(caret: Bounds<Pixels>, shaper: &Shaper) -> Bounds<Pixels> {
-    let height = (shaper.typography.size * 1.25).min(caret.size.height);
+    let height = caret.size.height * (shaper.typography.size * 1.25 / shaper.line_height).min(1.);
     let mut caret = caret;
     caret.origin.y += (caret.size.height - height) / 2.;
     caret.origin.x -= px(1.);
@@ -482,6 +585,7 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
         if range.start > line.end() || range.end < line.start {
             continue;
         }
+        let height = line.row_height(frame.line_height);
         for row in 0..line.rows.len() {
             let Some(span) = line.span_in_row(&range, row) else {
                 continue;
@@ -495,14 +599,8 @@ fn selection_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
             };
             if end > span.start {
                 out.push(Bounds::from_corners(
-                    point(
-                        frame.left + span.start,
-                        *top + frame.line_height * row as f32,
-                    ),
-                    point(
-                        frame.left + end,
-                        *top + frame.line_height * (row + 1) as f32,
-                    ),
+                    point(frame.left + span.start, *top + height * row as f32),
+                    point(frame.left + end, *top + height * (row + 1) as f32),
                 ));
             }
         }
@@ -550,11 +648,12 @@ pub fn describe(
     let mut anchor = None;
     let mut focus = None;
     for (top, line) in &frame.lines {
+        let height = line.row_height(frame.line_height);
         for (ix, row) in line.rows.iter().enumerate() {
             let last = ix + 1 == line.rows.len();
             let id = builder.synthetic_node_id((line.number, ix));
             let mut node = accesskit::Node::new(Role::TextRun);
-            let mut value = line.shaped.text[row.range.clone()].to_owned();
+            let mut value = line.text[row.range.clone()].to_owned();
             if last {
                 value.push('\n');
             }
@@ -585,13 +684,13 @@ pub fn describe(
             node.set_value(value);
             node.set_character_lengths(lengths);
             node.set_word_starts(words);
-            let y = f64::from(f32::from(*top + frame.line_height * ix as f32));
+            let y = f64::from(f32::from(*top + height * ix as f32));
             let x = f64::from(f32::from(frame.left));
             node.set_bounds(accesskit::Rect {
                 x0: x,
                 y0: y,
                 x1: x + f64::from(f32::from(frame.width)),
-                y1: y + f64::from(f32::from(frame.line_height)),
+                y1: y + f64::from(f32::from(height)),
             });
             builder.push_child(id, node);
         }
