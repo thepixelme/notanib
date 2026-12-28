@@ -16,7 +16,7 @@ Each finding says how we know:
 - **Read**: follows from the code, not reproduced.
 - **Guess**: a hypothesis to test.
 
-**Not looked at:** Windows, Linux, a real input method, VoiceOver, other displays, increased contrast, cloud-synced or network folders, and a long real writing session. The conflict strip wasn't seen this time because the window was covered. The files showed that the conflict was handled safely.
+**Not looked at:** Windows, Linux, a real input method, VoiceOver, other displays, increased contrast, cloud-synced or network folders (iCloud Drive and Dropbox were tried later, see [PLAN 6](PLAN.md)), and a long real writing session. The conflict strip wasn't seen this time because the window was covered. The files showed that the conflict was handled safely.
 
 ## What works
 
