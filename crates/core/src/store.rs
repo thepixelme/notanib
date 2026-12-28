@@ -1,0 +1,547 @@
+//! Notes on disk. Every function here blocks, so call them off the UI thread.
+
+use crop::Rope;
+use std::ffi::OsStr;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
+
+const EXTENSIONS: [&str; 3] = ["md", "markdown", "mdown"];
+const BOM: &str = "\u{feff}";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteEntry {
+    pub path: PathBuf,
+    pub title: String,
+    /// The folder it is in, relative to the opened one. Empty at the top.
+    pub folder: String,
+    pub modified: SystemTime,
+}
+
+pub fn is_note(path: &Path) -> bool {
+    path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
+        EXTENSIONS
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
+}
+
+pub fn title(path: &Path) -> String {
+    path.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Finds every note under `root`, most recently changed first. Hidden entries
+/// and linked folders are skipped, and so are subfolders that can't be read.
+pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
+    let mut notes = Vec::new();
+    let mut folders = vec![(root.to_owned(), fs::read_dir(root)?)];
+    while let Some((folder, entries)) = folders.pop() {
+        let relative = folder.strip_prefix(root).unwrap_or(Path::new(""));
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if let Ok(entries) = fs::read_dir(&path) {
+                    folders.push((path, entries));
+                }
+            } else if is_note(&path)
+                && let Ok(metadata) = fs::metadata(&path)
+                && metadata.is_file()
+            {
+                notes.push(NoteEntry {
+                    title: title(&path),
+                    folder: relative.to_string_lossy().into_owned(),
+                    modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    path,
+                });
+            }
+        }
+    }
+    notes.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    Ok(notes)
+}
+
+/// A note's text as last seen on disk. Cloning is cheap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub text: Rope,
+    /// The file started with a byte order mark, which saving puts back.
+    pub bom: bool,
+}
+
+#[derive(Debug)]
+pub enum LoadError {
+    Io(io::Error),
+    NotText,
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::NotText => write!(f, "it isn't UTF-8 text"),
+        }
+    }
+}
+
+pub fn load(path: &Path) -> Result<Contents, LoadError> {
+    let bytes = fs::read(path).map_err(LoadError::Io)?;
+    let text = String::from_utf8(bytes).map_err(|_| LoadError::NotText)?;
+    Ok(match text.strip_prefix(BOM) {
+        Some(rest) => Contents {
+            text: Rope::from(rest),
+            bom: true,
+        },
+        None => Contents {
+            text: Rope::from(text),
+            bom: false,
+        },
+    })
+}
+
+#[derive(Debug)]
+pub enum SaveError {
+    Io(io::Error),
+    /// The file no longer holds what the caller last saw. Nothing was written.
+    Changed,
+    /// The file is gone. Nothing was written.
+    Missing,
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::Changed => write!(f, "it changed on disk"),
+            Self::Missing => write!(f, "it was moved or deleted"),
+        }
+    }
+}
+
+/// Replaces the file in one step, so a crash leaves the old text or the new
+/// text and never a mixture.
+///
+/// With `expected`, the file must still hold exactly that. Without it, the file
+/// is replaced or created whatever it holds.
+pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<(), SaveError> {
+    // Write through a link instead of replacing the link with a file.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let old = match fs::metadata(&target) {
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(SaveError::Io(error)),
+    };
+    if old.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(SaveError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the file is read-only",
+        )));
+    }
+
+    let temporary = Temporary::create(&target).map_err(SaveError::Io)?;
+    temporary
+        .fill(new, old.is_some().then_some(target.as_path()))
+        .map_err(SaveError::Io)?;
+
+    // Check as late as possible. Another program would have to write between
+    // here and the rename for its change to be lost.
+    if let Some(expected) = expected {
+        check(&target, expected)?;
+    }
+    fs::rename(&temporary.path, &target).map_err(SaveError::Io)?;
+    std::mem::forget(temporary);
+    sync_folder(&target);
+    Ok(())
+}
+
+fn check(path: &Path, expected: &Contents) -> Result<(), SaveError> {
+    match load(path) {
+        Ok(contents) if contents == *expected => Ok(()),
+        Ok(_) | Err(LoadError::NotText) => Err(SaveError::Changed),
+        Err(LoadError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+            Err(SaveError::Missing)
+        }
+        Err(LoadError::Io(error)) => Err(SaveError::Io(error)),
+    }
+}
+
+/// A file beside the target, removed unless it becomes the target.
+struct Temporary {
+    path: PathBuf,
+    file: File,
+}
+
+impl Temporary {
+    fn create(target: &Path) -> io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let folder = target.parent().unwrap_or(Path::new("."));
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = folder.join(format!(".notanib-{}-{id}.tmp", std::process::id()));
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => return Ok(Self { path, file }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn fill(&self, new: &Contents, original: Option<&Path>) -> io::Result<()> {
+        let mut writer = BufWriter::new(&self.file);
+        if new.bom {
+            writer.write_all(BOM.as_bytes())?;
+        }
+        for chunk in new.text.chunks() {
+            writer.write_all(chunk.as_bytes())?;
+        }
+        writer.flush()?;
+        drop(writer);
+        if let Some(original) = original {
+            self.keep_metadata(original)?;
+        }
+        self.file.sync_all()
+    }
+
+    /// A rename swaps in a new file, so carry over what belongs to the note:
+    /// its permissions, extended attributes (Finder tags) and creation date.
+    fn keep_metadata(&self, original: &Path) -> io::Result<()> {
+        let metadata = fs::metadata(original)?;
+        #[cfg(unix)]
+        {
+            use xattr::FileExt;
+            for name in xattr::list(original).into_iter().flatten() {
+                if let Ok(Some(value)) = xattr::get(original, &name) {
+                    // Some system attributes refuse to be set. The note's text
+                    // matters more than they do.
+                    let _ = self.file.set_xattr(&name, &value);
+                }
+            }
+            self.file.set_permissions(metadata.permissions())?;
+        }
+        #[cfg(target_os = "macos")]
+        if let Ok(created) = metadata.created() {
+            use std::os::darwin::fs::FileTimesExt;
+            let _ = self
+                .file
+                .set_times(fs::FileTimes::new().set_created(created));
+        }
+        #[cfg(not(unix))]
+        let _ = metadata;
+        Ok(())
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Makes the rename itself survive a power cut, where the platform allows it.
+fn sync_folder(path: &Path) {
+    #[cfg(unix)]
+    if let Some(folder) = path.parent()
+        && let Ok(folder) = File::open(folder)
+    {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Creates an empty note with a name nothing else in the folder has.
+pub fn create(folder: &Path) -> io::Result<PathBuf> {
+    unused_name(folder, "Untitled", "md", |path| {
+        OpenOptions::new().write(true).create_new(true).open(path)?;
+        Ok(())
+    })
+}
+
+/// Saves `contents` beside `path` under a new name, for keeping both versions.
+pub fn save_beside(path: &Path, contents: &Contents) -> io::Result<PathBuf> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let ext = path.extension().and_then(OsStr::to_str).unwrap_or("md");
+    let name = format!("{} (my version)", title(path));
+    unused_name(folder, &name, ext, |path| {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        if contents.bom {
+            file.write_all(BOM.as_bytes())?;
+        }
+        for chunk in contents.text.chunks() {
+            file.write_all(chunk.as_bytes())?;
+        }
+        file.sync_all()
+    })
+}
+
+fn unused_name(
+    folder: &Path,
+    name: &str,
+    ext: &str,
+    create: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    let mut number = 1;
+    loop {
+        let path = folder.join(if number == 1 {
+            format!("{name}.{ext}")
+        } else {
+            format!("{name} {number}.{ext}")
+        });
+        match create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Gives a note a new title, keeping its folder and extension. Never replaces
+/// another file.
+pub fn rename(path: &Path, title: &str) -> io::Result<PathBuf> {
+    let title = title.trim();
+    check_title(title).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+    let mut name = title.to_owned();
+    if let Some(ext) = path.extension() {
+        name.push('.');
+        name.push_str(&ext.to_string_lossy());
+    }
+    let target = path.with_file_name(name);
+    if target == path {
+        return Ok(target);
+    }
+    // On a disk that ignores case, "note" and "Note" are the same file, and
+    // changing only the case is still a rename.
+    let same_file = match (fs::canonicalize(path), fs::canonicalize(&target)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if same_file {
+        fs::rename(path, &target)?;
+    } else {
+        rename_without_replacing(path, &target)?;
+    }
+    Ok(target)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        // Some file systems don't support the flag.
+        Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOTSUP | rustix::io::Errno::NOSYS) => {
+            rename_after_checking(from, to)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    rename_after_checking(from, to)
+}
+
+fn rename_after_checking(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(from, to)
+}
+
+fn check_title(title: &str) -> Result<(), &'static str> {
+    if title.is_empty() {
+        return Err("a note needs a name");
+    }
+    if title.starts_with('.') {
+        return Err("a name can't start with a dot, which would hide the note");
+    }
+    let forbidden: &[char] = if cfg!(windows) {
+        &['/', '\\', ':', '*', '?', '"', '<', '>', '|']
+    } else {
+        &['/', ':']
+    };
+    if title.contains(forbidden) || title.contains(char::is_control) {
+        return Err("the name has a character that file names can't use");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contents(text: &str) -> Contents {
+        Contents {
+            text: Rope::from(text),
+            bom: false,
+        }
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn round_trips_every_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        for text in [
+            "",
+            "a\r\nb\nc\r",
+            "\u{feff}tiếng Việt\n",
+            "no break at end",
+            "\0",
+        ] {
+            fs::write(&path, text).unwrap();
+            let loaded = load(&path).unwrap();
+            save(&path, &loaded, Some(&loaded)).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+        }
+        assert_eq!(names(dir.path()), ["a.md"]);
+    }
+
+    #[test]
+    fn refuses_to_open_other_encodings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, [0xff, 0xfe, 0x41]).unwrap();
+        assert!(matches!(load(&path), Err(LoadError::NotText)));
+    }
+
+    #[test]
+    fn never_overwrites_a_change_it_has_not_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, "theirs").unwrap();
+        let result = save(&path, &contents("mine"), Some(&contents("base")));
+        assert!(matches!(result, Err(SaveError::Changed)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+
+        fs::remove_file(&path).unwrap();
+        let result = save(&path, &contents("mine"), Some(&contents("theirs")));
+        assert!(matches!(result, Err(SaveError::Missing)));
+        assert!(names(dir.path()).is_empty());
+
+        save(&path, &contents("mine"), None).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_permissions_links_and_attributes() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.md");
+        let link = dir.path().join("link.md");
+        fs::write(&real, "old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink(&real, &link).unwrap();
+        let tagged = xattr::set(&real, "user.notanib", b"tag").is_ok();
+        let created = fs::metadata(&real).unwrap().created();
+
+        save(&link, &contents("new"), None).unwrap();
+
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "new");
+        let metadata = fs::metadata(&real).unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
+        if tagged {
+            assert_eq!(xattr::get(&real, "user.notanib").unwrap().unwrap(), b"tag");
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(metadata.created().unwrap(), created.unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn respects_a_read_only_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(matches!(
+            save(&path, &contents("new"), None),
+            Err(SaveError::Io(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+        assert_eq!(names(dir.path()), ["a.md"]);
+    }
+
+    #[test]
+    fn creates_and_renames_without_replacing() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = create(dir.path()).unwrap();
+        let second = create(dir.path()).unwrap();
+        assert_eq!(names(dir.path()), ["Untitled 2.md", "Untitled.md"]);
+
+        let error = rename(&second, "Untitled").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        let renamed = rename(&first, " Bút máy ").unwrap();
+        assert_eq!(renamed, dir.path().join("Bút máy.md"));
+        let recased = rename(&second, "untitled 2").unwrap();
+        assert!(recased.exists());
+        for bad in ["", "  ", ".hidden", "a/b", "a\nb"] {
+            assert!(rename(&renamed, bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(names(dir.path()), ["Bút máy.md", "untitled 2.md"]);
+    }
+
+    #[test]
+    fn keeps_both_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, "theirs").unwrap();
+        save_beside(&path, &contents("mine")).unwrap();
+        save_beside(&path, &contents("mine again")).unwrap();
+        assert_eq!(
+            names(dir.path()),
+            ["a (my version) 2.md", "a (my version).md", "a.md"]
+        );
+    }
+
+    #[test]
+    fn scans_notes_only() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("journal/deep")).unwrap();
+        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        for name in [
+            "a.md",
+            "b.MARKDOWN",
+            "c.txt",
+            ".d.md",
+            ".git/e.md",
+            "journal/deep/f.md",
+        ] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
+        let mut found: Vec<_> = scan(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|n| n.title)
+            .collect();
+        found.sort();
+        assert_eq!(found, ["a", "b", "f"]);
+        assert!(scan(&dir.path().join("missing")).is_err());
+    }
+}
