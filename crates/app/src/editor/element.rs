@@ -23,9 +23,8 @@ use unicode_segmentation::UnicodeSegmentation;
 // How the page is set. The writer's own choices, the fonts, the size, the line
 // height and the line length, are in config.rs.
 
-/// Beside the text, when the window is too narrow for the longest line. At its
-/// most, the ribbon hangs in it with 30 on either side.
-const SIDE_MARGIN: Range<Pixels> = px(32.)..px(84.);
+/// Beside the text, when the window is too narrow for the longest line.
+const SIDE_MARGIN: Range<Pixels> = px(32.)..px(72.);
 /// Above the first line, and the same with nothing but the page on screen.
 const TOP_MARGIN: Pixels = px(32.);
 const QUIET_TOP_MARGIN: Pixels = px(62.);
@@ -633,7 +632,7 @@ pub struct Page {
 
 /// What a page this wide leaves free beside its words, at least.
 pub fn side_margin(width: Pixels) -> Pixels {
-    (width / 10.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end)
+    (width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end)
 }
 
 impl Page {

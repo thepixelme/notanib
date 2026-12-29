@@ -204,8 +204,8 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | --- | --- |
 | Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
 | List | 324 wide, under one row of its own: the view, search and a new note |
-| Page | The text starts 84 from the list in a window of 1200, and nearer in a narrow one |
-| Ribbon | Hangs from the top row, 24 wide and 72 long, halfway between the list and the text: 30 on either side in a window of 1200 |
+| Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
+| Ribbon | Hangs from the top row, 24 wide and 72 long, 12 from the list |
 | A narrow window | The list lies over the page when the text would have less than 320 |
 
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
@@ -214,7 +214,7 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 
 ### Focus
 
-⇧⌘E, or its sign at the right. The list, the ribbon and the formatting bar go, and the column stands in the middle. Esc puts back what was there. If finding in the note is open, Esc closes that first.
+⇧⌘E, or its sign at the right. The list, the ribbon, the formatting bar and the wordmark go, and the column stands in the middle. The way out is a sign, two arrows that meet, and says *Exit Focus* and its key to a pointer that rests on it. Esc puts back what was there. If finding in the note is open, Esc closes that first.
 
 ### The ribbon
 
@@ -222,7 +222,7 @@ A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is
 
 Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press drops the ribbon, another sends it back up, in 120 ms. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
 
-It is always as far from the text as from the list, or from the window's edge when the list is hidden. Where the margin is under 60 it gets smaller, to two fifths of it, so that it never crowds the title.
+It keeps close to the list, 12 away, however wide the window is, or as close to the window's edge when the list is hidden. Halfway between the list and the text was tried the same day, and turned down. Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
 
 ## The list
 
@@ -252,7 +252,8 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 ### Where the app differs from the pictures
 
 - There is a gear in the top row. The pictures had Settings in the menu only.
-- The ribbon is 24 wide, not 16, and the text starts 84 from the list, not 72 (the owner, 2026-12-29). So a full line is 24 shorter in a window of 1200.
+- The ribbon is 24 wide, not 16, and hangs 12 from the list, not 24 (the owner, 2026-12-29).
+- Focus has no wordmark, and a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
 

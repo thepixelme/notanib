@@ -13,6 +13,8 @@ pub(super) const HEIGHT: f32 = 50.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;
+/// From the edge of the list to the ribbon.
+const RIBBON_LEFT: f32 = 12.;
 /// How much of the ribbon shows on a note without a bookmark.
 const TAIL: f32 = 16.;
 /// The most of the margin it takes, so that it never crowds the title.
@@ -58,7 +60,9 @@ impl Workspace {
                     window.start_window_move();
                 }
             })
-            .child(wordmark(text, theme.heading))
+            .when(!self.quiet || settings, |el| {
+                el.child(wordmark(text, theme.heading))
+            })
             .child(div().when(open && !self.quiet, |el| {
                 let says = if self.list_shown() {
                     "Hide the notes"
@@ -112,18 +116,21 @@ impl Workspace {
                         )
                     })
                     .when(open, |el| {
-                        let says = if self.quiet { "Exit Focus" } else { "Focus" };
-                        el.child(press("focus-button", says, theme).child(says).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.toggle_focus(&ToggleFocus, window, cx);
-                            }),
-                        ))
+                        let button = if self.quiet {
+                            press("focus-button", "Exit Focus", theme)
+                                .tooltip(tip("Exit Focus", "Esc".into(), theme))
+                                .child(icon(&icons::LEAVE, theme.ink))
+                        } else {
+                            press("focus-button", "Focus", theme).child("Focus")
+                        };
+                        el.child(button.on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_focus(&ToggleFocus, window, cx);
+                        })))
                     }),
             )
     }
 
-    /// Hangs beside the page while a note is on it.
-    /// Hangs in the margin, as far from the text as from the list. Without a
+    /// Hangs beside the page while a note is on it, close to the list. Without a
     /// bookmark only its tail shows, so there is always something to press.
     pub(super) fn ribbon(
         &self,
@@ -143,7 +150,7 @@ impl Workspace {
         let margin = (width - page.width) / 2.;
         let scale = (margin / px(RIBBON_WIDTH) * MOST_OF_MARGIN).min(1.);
         let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
-        let left = (margin - px(wide)) / 2.;
+        let left = px(RIBBON_LEFT * scale);
         let (from, to) = if marked {
             (TAIL * scale, high)
         } else {

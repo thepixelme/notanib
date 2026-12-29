@@ -256,10 +256,10 @@ fn a_press_drops_the_ribbon_and_another_puts_it_back(cx: &mut TestAppContext) {
         cx.run_until_parked();
         desk.state(cx, |state| state.bookmarks.len())
     };
-    // The list, and as much to the ribbon as from it to the text.
+    // Beside the list.
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     cx.run_until_parked();
-    let ribbon = |down: f32| gpui::point(px(SIDEBAR_WIDTH + 42.), px(title_bar::HEIGHT + down));
+    let ribbon = |down: f32| gpui::point(px(SIDEBAR_WIDTH + 24.), px(title_bar::HEIGHT + down));
     // Without a bookmark only the tail is there.
     cx.simulate_click(ribbon(50.), gpui::Modifiers::none());
     assert_eq!(marked(cx), 0);
@@ -269,4 +269,21 @@ fn a_press_drops_the_ribbon_and_another_puts_it_back(cx: &mut TestAppContext) {
         .advance_clock(std::time::Duration::from_secs(1));
     cx.simulate_click(ribbon(60.), gpui::Modifiers::none());
     assert_eq!(marked(cx), 0);
+}
+
+#[gpui::test]
+fn the_sign_in_focus_leads_out_of_it(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let quiet = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace.read_with(cx, |workspace, _| workspace.quiet)
+    };
+    act(ToggleFocus, cx);
+    assert!(quiet(cx));
+    cx.simulate_click(gpui::point(px(1173.), px(25.)), gpui::Modifiers::none());
+    assert!(!quiet(cx));
+    act(ToggleFocus, cx);
+    keys("escape", cx);
+    assert!(!quiet(cx));
 }
