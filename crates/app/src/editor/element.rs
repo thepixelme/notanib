@@ -148,6 +148,18 @@ impl Frame {
         Some(line.character_at(row, position.x - self.left))
     }
 
+    /// Whether a point is over the words of a row, not beside or below them.
+    pub fn is_on_words(&self, position: gpui::Point<Pixels>) -> bool {
+        let Some((top, line)) = self.lines.iter().rev().find(|(top, _)| *top <= position.y) else {
+            return false;
+        };
+        let x = position.x - self.left;
+        let places = line.places(line.row_at(x, position.y - *top));
+        position.y < *top + line.height()
+            && places.first().is_some_and(|first| *first <= x)
+            && places.last().is_some_and(|last| x < *last)
+    }
+
     /// The line whose marks are at a point, before its words.
     pub fn marks_at(&self, position: gpui::Point<Pixels>) -> Option<usize> {
         let (line, _) = self.row_at(position)?;
@@ -370,7 +382,7 @@ impl Element for EditorElement {
             } else {
                 bounds_of(&editor.selection.range(), &frame)
             };
-            let focused = editor.focus.is_focused(window) && window.is_window_active();
+            let focused = editor.has_keyboard(window);
             let caret = (focused && editor.caret_shown && editor.selection.is_empty())
                 .then(|| frame.caret(editor.selection.head, editor.upstream))
                 .flatten();
@@ -432,7 +444,7 @@ impl Element for EditorElement {
         }
 
         let note = self.editor.read(cx).mode == Mode::Note;
-        let active = focus.is_focused(window) && window.is_window_active();
+        let active = self.editor.read(cx).has_keyboard(window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let color = if active {
                 theme.selection
@@ -787,11 +799,19 @@ impl EditorElement {
         let editor = self.editor.clone();
         let over = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble
-                && event.button == MouseButton::Left
-                && over.is_hovered(window)
-            {
-                editor.update(cx, |editor, cx| editor.mouse_down(event, window, cx));
+            if phase != DispatchPhase::Bubble || !over.is_hovered(window) {
+                return;
+            }
+            match event.button {
+                MouseButton::Left => {
+                    editor.update(cx, |editor, cx| editor.mouse_down(event, window, cx));
+                }
+                MouseButton::Right => {
+                    editor.update(cx, |editor, cx| {
+                        editor.press_right(event.position, window, cx);
+                    });
+                }
+                _ => {}
             }
         });
         let editor = self.editor.clone();

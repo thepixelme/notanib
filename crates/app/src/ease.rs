@@ -64,6 +64,14 @@ impl<T> Default for There<T> {
 }
 
 impl<T: Clone> There<T> {
+    /// There already, so that it doesn't have to come.
+    pub fn from_the_start(it: T) -> Self {
+        Self {
+            it: Some(it),
+            part: Moving::at(1.),
+        }
+    }
+
     pub fn follow(&mut self, now: Option<T>, feel: Feel, window: &Window, cx: &App) -> Seen<T> {
         let live = now.is_some();
         if live {
@@ -90,11 +98,11 @@ pub fn solid(part: f32, live: bool) -> f32 {
 }
 
 /// Of two texts in one place the first is nearly gone before the other comes.
-fn goes(part: f32) -> f32 {
+pub fn goes(part: f32) -> f32 {
     (1. - part * 2.).clamp(0., 1.)
 }
 
-fn comes(part: f32) -> f32 {
+pub fn comes(part: f32) -> f32 {
     ((part - 0.35) / 0.65).clamp(0., 1.)
 }
 

@@ -189,7 +189,7 @@ impl Workspace {
             self.scroll_to(&path, ScrollStrategy::Nearest);
         }
         self.remember();
-        cx.set_menus(keys::menus(&self.themes, &self.state));
+        self.set_menus(cx);
         cx.notify();
     }
 
@@ -329,9 +329,10 @@ impl Workspace {
         }
     }
 
-    // The menu of formatting.
+    // The menus. Only one is ever open.
 
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_context_menu(window, cx);
         if self.tools.take().is_some() {
             self.focus_note(window, cx);
             cx.notify();
@@ -344,9 +345,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.choose_context(window, cx);
         if let Some(at) = self.tools {
             self.choose_tool(at, window, cx);
         }
+    }
+
+    pub(super) fn step_menu(&mut self, by: isize, window: &Window, cx: &mut Context<Self>) {
+        self.step_context_menu(by, cx);
+        self.step_tools(by, window, cx);
     }
 
     // Searching.

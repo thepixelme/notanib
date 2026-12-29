@@ -1,7 +1,7 @@
 //! The window: a list of notes, the note being written, and the rules for
 //! keeping what is on screen and what is on disk the same.
 
-use crate::config::{Appearance, Paths, Place, Settings, Shown, State, Typography, View};
+use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
 use crate::ease::{There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::glow::glow;
@@ -30,6 +30,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
+mod context_menu;
 mod format_bar;
 mod moves;
 mod organise;
@@ -105,6 +106,8 @@ actions!(
         PreviousItem,
         ChooseItem,
         CloseMenu,
+        EnterItem,
+        LeaveItem,
         SearchNotes,
         OpenFound,
         CloseSearch,
@@ -115,6 +118,14 @@ actions!(
 #[action(namespace = notanib, no_json)]
 pub struct UseTheme {
     pub id: String,
+}
+
+/// A right-click where there is something to write in.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = notanib, no_json)]
+pub struct ShowContextMenu {
+    pub editor: WeakEntity<Editor>,
+    pub position: gpui::Point<gpui::Pixels>,
 }
 
 /// How long after the last keystroke a note is saved.
@@ -276,6 +287,7 @@ pub struct Workspace {
     /// The menu of what the formatting bar has no room for, and where the
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
+    context: context_menu::ContextMenus,
     tools_scroll: ScrollHandle,
     tool_widths: OnceCell<Rc<format_bar::Widths>>,
     menu_focus: FocusHandle,
@@ -373,6 +385,7 @@ impl Workspace {
                     this.reload_themes(window, cx);
                     this.look_at_disk(cx);
                 } else {
+                    this.close_context_menu(window, cx);
                     this.save(cx);
                     this.keep_place(cx);
                     this.remember();
@@ -402,6 +415,7 @@ impl Workspace {
             menu_focus: cx.focus_handle(),
             menu_shut: None,
             tools: None,
+            context: context_menu::ContextMenus::default(),
             tools_scroll: ScrollHandle::new(),
             tool_widths: OnceCell::new(),
             width: SIDEBAR_WIDTH,
@@ -1445,7 +1459,10 @@ impl Workspace {
         let focus = editor.focus_handle(cx);
         window.focus(&focus, cx);
         let blur = cx.on_blur(&focus, window, |this, window, cx| {
-            this.finish_renaming(window, cx);
+            // The keyboard comes back when its menu closes.
+            if this.context.now.is_none() {
+                this.finish_renaming(window, cx);
+            }
         });
         if self.place_in_list(&path).is_none() {
             if self.state.view == View::Folders {
@@ -1678,9 +1695,23 @@ impl Workspace {
         }
     }
 
+    /// The menu bar, as things are now.
+    fn set_menus(&self, cx: &mut App) {
+        cx.set_menus(keys::menus(&self.themes, &self.state, self.settings.paste));
+    }
+
+    /// What Paste does, for every page there is.
+    fn set_pasting(&self, cx: &mut Context<Self>) {
+        if Pasting::get(cx) != self.settings.paste {
+            cx.set_global(self.settings.paste);
+            self.set_menus(cx);
+        }
+    }
+
     fn set_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let to = Typography::new(&self.settings, self.state.zoom, cx.text_system());
         self.set_to(to, window, cx);
+        self.set_pasting(cx);
         cx.notify();
     }
 
@@ -1731,7 +1762,7 @@ impl Workspace {
     /// one, if anything.
     fn retheme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.recolor(window, cx);
-        cx.set_menus(keys::menus(&self.themes, &self.state));
+        self.set_menus(cx);
         self.over(About::Theme);
         let remark = self.themes.chosen().and_then(|entry| entry.remark());
         if let Some(remark) = self.themes.problem().or(remark) {
@@ -1981,6 +2012,7 @@ impl Render for Workspace {
         self.list_over &= self.narrow;
         let notice = self.notice();
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
+        self.keep_context_menu(window, cx);
         self.now = self.set_moving(window, cx);
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
         let mut notice = notice.map(|seen| self.draw_notice(seen, theme, cx));
@@ -2013,6 +2045,7 @@ impl Render for Workspace {
         };
         let finder = self.finder.as_ref().map(|open| open.finder.clone());
         let finder = self.finders.follow(finder, motion::PANEL, window, cx);
+        let context = self.context_menu(theme, window, cx);
         el.child(self.title_bar(theme, cx))
             .child(
                 div()
@@ -2033,6 +2066,7 @@ impl Render for Workspace {
                     .child(finder);
                 unless(live, el)
             }))
+            .children(context)
     }
 }
 
@@ -2235,10 +2269,13 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ShowBookmarks, _, cx| {
                 this.show_view(View::Bookmarks, cx);
             }))
-            .on_action(cx.listener(|this, _: &NextItem, window, cx| this.step_tools(1, window, cx)))
+            .on_action(cx.listener(|this, _: &NextItem, window, cx| this.step_menu(1, window, cx)))
             .on_action(
-                cx.listener(|this, _: &PreviousItem, window, cx| this.step_tools(-1, window, cx)),
+                cx.listener(|this, _: &PreviousItem, window, cx| this.step_menu(-1, window, cx)),
             )
+            .on_action(cx.listener(|this, _: &EnterItem, _, cx| this.enter_context_menu(cx)))
+            .on_action(cx.listener(|this, _: &LeaveItem, _, cx| this.leave_context_menu(cx)))
+            .on_action(cx.listener(Self::show_context_menu))
             .on_action(cx.listener(Self::choose_item))
             .on_action(cx.listener(|this, _: &CloseMenu, window, cx| {
                 this.close_menu(window, cx);
@@ -2561,6 +2598,10 @@ fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace/context_menu_tests.rs"]
+mod context_menu_tests;
 
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]

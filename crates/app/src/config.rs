@@ -20,6 +20,9 @@ const TEMPLATE: &str = "\
 
 # The longest line, in characters of ordinary text.
 # line-length = 93
+
+# What Paste does with formatted words: \"plain\" or \"match-style\".
+# paste = \"plain\"
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -30,6 +33,47 @@ pub struct Settings {
     pub line_height: f32,
     pub code_font_family: String,
     pub line_length: f32,
+    pub paste: Pasting,
+}
+
+/// What Paste does with words that are formatted.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Pasting {
+    /// Only the words come in.
+    #[default]
+    Plain,
+    /// The formatting comes with them, and looks as the note does.
+    MatchStyle,
+}
+
+impl Global for Pasting {}
+
+impl Pasting {
+    pub fn get(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Plain => Self::MatchStyle,
+            Self::MatchStyle => Self::Plain,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "Paste as Plain Text",
+            Self::MatchStyle => "Paste and Match Style",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::MatchStyle => "match-style",
+        }
+    }
 }
 
 impl Default for Settings {
@@ -40,6 +84,7 @@ impl Default for Settings {
             line_height: 1.57,
             code_font_family: fonts::CODE.into(),
             line_length: 93.0,
+            paste: Pasting::default(),
         }
     }
 }
@@ -98,7 +143,7 @@ impl Settings {
         (Self::parse(&text).ok()? == *self).then_some(text)
     }
 
-    fn lines(&self) -> [(&'static str, String); 5] {
+    fn lines(&self) -> [(&'static str, String); 6] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -106,6 +151,7 @@ impl Settings {
             ("line-height", self.line_height.to_string()),
             ("code-font-family", quoted(&self.code_font_family)),
             ("line-length", self.line_length.to_string()),
+            ("paste", quoted(&self.paste.key().to_owned())),
         ]
     }
 }
@@ -391,7 +437,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 5);
+        assert_eq!(uncommented.lines().count(), 6);
         Settings::parse(&uncommented).unwrap();
     }
 

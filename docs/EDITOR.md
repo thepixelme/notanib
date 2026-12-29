@@ -31,6 +31,7 @@ The editor edits Markdown source. There is no second document model: what you se
 - Every row stands on a baseline worked out from the writing font, so other fonts in it can't move the words.
 - Caret places come from the glyphs. Within a ligature such as "fi" they are spaced evenly.
 - The mouse is read against the last frame drawn. The text may have changed since, so those offsets are always snapped to it.
+- A right-click selects the word under it, unless it is inside the selection, and asks the window for its menu. While that is open it has the keyboard, and the editor keeps its selection as it was.
 
 ## Finding
 
@@ -76,7 +77,14 @@ With the Markdown showing, the keyboard edits nothing by itself: Return is a new
 - With nothing selected, a style applies to the word around the caret, or to what is typed next.
 - In the formatted view, a tab or a fourth space before words does nothing. Markdown would turn the words into code.
 
-Copying in the formatted view gives other programs plain words, with list marks kept. The Markdown goes along for pasting in notanib. A web address pasted over words makes them a link. Only `http`, `https` and `mailto` addresses are ever opened.
+Copying in the formatted view gives other programs plain words, with list marks kept. The Markdown goes along for pasting in notanib.
+
+There are two ways to paste, and `Pasting` in `config.rs` says which one ⌘V is:
+
+- **Plain text**, the default, puts in the words as they are, also when they were copied here. Marks among them count as Markdown, as if typed.
+- **Match style** puts in Markdown: what was copied here, or what other programs leave as HTML (`html.rs` in the core), or as RTF, which macOS turns into HTML first. Fonts, sizes and colours are dropped. It never goes to the network. Where nothing has a style, or it came from a code editor, the words go in plain.
+
+Pictures come in both ways. A web address pasted over words makes them a link. Only `http`, `https` and `mailto` addresses are ever opened.
 
 Finding looks through what is shown, line by line, in notes up to 512 KB. In larger ones it looks in the file and leaves out what is hidden, so a phrase that runs across a mark in the middle of a word is missed.
 
@@ -102,7 +110,7 @@ The note is a text area with its visible lines, caret and selection, and a scree
 
 Checked on 2026-12-28 by asking macOS what it tells a screen reader, in the running app. **VoiceOver itself has not been tried.** Two things GPUI 0.3 gets wrong, both worked around in `main.rs`:
 
-- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`. That, asking macOS for its contrast setting (`contrast.rs`) and its trash (`trash.rs` in the core) are the only places we use unsafe code.
+- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`. That, asking macOS for its contrast setting (`contrast.rs`) its clipboard for HTML and RTF (`clipboard.rs`), and its trash (`trash.rs` in the core) are the only places we use unsafe code.
 - A window focused as it opens is never reported as focused. We open it first and focus it after.
 
 Every character also has its place on screen, in physical pixels, so a reader or a magnifier can point at it. Checked by clicking through accessibility in the running app: the caret landed on the letter.

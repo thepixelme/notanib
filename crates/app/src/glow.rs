@@ -17,9 +17,20 @@ pub struct Glow {
     past: Pixels,
     /// It is there without the pointer, for the keyboard or for a state.
     held: bool,
+    /// The pointer makes no difference.
+    steady: bool,
 }
 
 impl Glow {
+    /// It is there or not, wherever the pointer is.
+    pub fn only(self, held: bool) -> Self {
+        Self {
+            held,
+            steady: true,
+            ..self
+        }
+    }
+
     pub fn held(mut self, held: bool) -> Self {
         self.held = held;
         self
@@ -32,6 +43,7 @@ pub fn glow(color: Hsla, corner: f32, past: f32) -> Glow {
         corner: px(corner),
         past: px(past),
         held: false,
+        steady: false,
     }
 }
 
@@ -102,7 +114,11 @@ impl Element for Glow {
                 hovered: Rc::default(),
             });
             state.hovered.set(on);
-            let to = if on || self.held { 1. } else { 0. };
+            let to = if on && !self.steady || self.held {
+                1.
+            } else {
+                0.
+            };
             state.moving.go(to, HOVER, cx);
             let warm = state.moving.now(window, cx);
             ((warm, state.hovered.clone()), state)

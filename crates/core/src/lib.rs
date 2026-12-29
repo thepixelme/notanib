@@ -4,9 +4,11 @@
 //! command-line tool or a mobile app reuse it later.
 
 pub mod buffer;
+pub mod case;
 pub mod fold;
 pub mod format;
 pub mod formatted;
+pub mod html;
 mod insert;
 pub mod library;
 pub mod markdown;

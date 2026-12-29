@@ -163,7 +163,7 @@ impl Workspace {
         self.state.view = View::Timeline;
         self.state.shown = shown;
         self.relist();
-        cx.set_menus(keys::menus(&self.themes, &self.state));
+        self.set_menus(cx);
         let open = self.current().and_then(|path| self.row_of(path));
         self.list
             .scroll_to_item(open.unwrap_or(0), ScrollStrategy::Nearest);
@@ -324,6 +324,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A press in the menu over it is not one beside it.
+        if matches!(event, FinderEvent::Closed) && self.context.now.is_some() {
+            return;
+        }
         self.close_finder(window, cx);
         match event {
             FinderEvent::Note(path, found) => {

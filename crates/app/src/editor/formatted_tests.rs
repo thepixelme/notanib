@@ -306,6 +306,17 @@ fn copies_words_and_keeps_their_style_here(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().unwrap();
     assert_eq!(copied.text().unwrap(), "a bold word");
     cx.simulate_keystrokes("right enter");
+    // Only the words, unless the writer wants it otherwise or asks for more.
+    cx.simulate_keystrokes(&key("v"));
+    assert_eq!(editor.shown(cx), "a **bold** word\na bold word|");
+    cx.simulate_keystrokes(&key("z"));
+    cx.simulate_keystrokes(&key("alt-shift-v"));
+    assert_eq!(editor.shown(cx), "a **bold** word\na **bold** word|");
+    cx.simulate_keystrokes(&key("z"));
+    cx.update(|_, cx| cx.set_global(crate::config::Pasting::MatchStyle));
+    cx.simulate_keystrokes(&key("alt-shift-v"));
+    assert_eq!(editor.shown(cx), "a **bold** word\na bold word|");
+    cx.simulate_keystrokes(&key("z"));
     cx.simulate_keystrokes(&key("v"));
     assert_eq!(editor.shown(cx), "a **bold** word\na **bold** word|");
     editor.update(cx, |editor, cx| editor.set_formatted(false, cx));

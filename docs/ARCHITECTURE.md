@@ -18,6 +18,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `markdown` | Styled spans over the source, and which marks belong together |
 | `formatted` | What the formatted view shows of a line, and the way between places in the file and on the page |
 | `format` | Changing styles, lists, links and code, as edits to the Markdown |
+| `case` | Changing capitals, and leaving marks and addresses alone |
+| `html` | Turning HTML from other programs into Markdown |
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
@@ -38,11 +40,13 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/moves` | How far each thing in the window has come on its way |
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
+| `workspace/context_menu` | The right-click menu. `commands` is the whole list: a new command is one line there |
 | `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
-| `workspace/settings` | The settings screen: themes, type, the menu of fonts, back to the original |
+| `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, back to the original |
 | `config` | Settings and state: reading and writing both files |
+| `clipboard` | What other programs copied, with its style |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
 | `fonts` | The fonts that come with the app |
@@ -87,7 +91,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, whether it is light, dark or as the system is, the list's view, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type.
+The chosen theme, whether it is light, dark or as the system is, the list's view, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type and pasting.
 
 The settings screen writes `settings.toml` one line at a time, so comments and lines kept by hand stay as they are. The file can hold more than the screen offers: any number for the sizes, and `code-font-family`. Changes by hand apply when the window comes to the front. A file that can't be understood is left alone until something is changed on the screen. Then it is set aside as `settings before 1.toml` and a new one is written. The app itself never opens or names these files. What is wrong with one is in the log, which `notanib` prints when it is started from a terminal.
 

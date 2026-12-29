@@ -219,6 +219,17 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
 
+### The right-click menu
+
+Asked for and approved by the owner on 2026-12-29. It holds what is used most, and must stay short.
+
+- **On words:** Cut, Copy, Paste, the other way to paste; Format, Paragraph, Link; Change Case, Find Selected Words. A right-click on a word that isn't selected selects it.
+- **On an empty place:** Paste, the other way to paste, Select All, Insert.
+- **Where the Markdown shows** there is one Paste. In a table there is no Paragraph. The small fields have Cut, Copy, Paste and Select All.
+- Format, Paragraph, Change Case and Insert open a second menu beside their row, on the side with room. A tick says what the words already have.
+- The arrows, Return, Esc and first letters work in it. A press beside it only closes it.
+- What is typed is never sent out, so there is no *Search with Google*.
+
 Order of attention: the text, the caret, the note's place in the list, then everything else.
 
 ### Focus
@@ -260,12 +271,15 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
+Its settings are parted by what they are about, under two words (the owner, 2026-12-29): **Appearance**, with all that follows, and **Editing**, which has what Paste does and is where new controls go.
+
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **System, Light, Dark**, beside the word *Theme*. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
 - **Writing.** Font, text size, space between lines (Close 1.4, Normal 1.57, Open 1.8) and line length (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
 - **Fonts.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
 - **Use the original settings** appears once something differs. It then offers Undo.
+- **Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
 ### Where the app differs from the pictures
@@ -338,10 +352,12 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Timeline, Folders, Bookmarks | The accent line slides to the word and takes its width on the way. The old list fades with a short step aside, and the new one comes in | 260 ms |
 | Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
+| Appearance, Editing | The accent line slides to the word. The old settings fade with a short step aside, and the new ones come in | 200 and 120 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
 | Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
+| The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |

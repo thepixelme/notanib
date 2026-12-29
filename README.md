@@ -76,11 +76,16 @@ It has no telemetry and never uses the network.
 | `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
 | `⌘\` | Show or hide the list |
 | `⌘+`, `⌘-`, `⌘0` | Text size |
+| `⇧⌥⌘V` | Paste the other way: with its style, or as plain text |
 | `⌘,` | Settings |
 
 In the text, keys do what they do in any Mac text view: `⌥` moves by word and paragraph, `⌘` to the ends of the row and the note, `⇧` selects, and `Home`, `End`, `Page Up` and `Page Down` look around without moving the caret. `⌃L` brings the caret to the middle.
 
-The gear at the top of the window opens Settings: the theme, light or dark or as your computer is, the font, the size of the text, the space between lines and how long a line gets. Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
+A right-click in the text opens a menu for what is under the pointer: cut, copy and paste, formatting, links, changing capitals, or putting something in.
+
+Pasting brings in only the words. *Paste and Match Style*, in that menu and in Edit, keeps headings, bold, lists and links too, in your note's own fonts. Settings can make that the usual way.
+
+The gear at the top of the window opens Settings. *Appearance* has the theme, light or dark or as your computer is, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does. Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

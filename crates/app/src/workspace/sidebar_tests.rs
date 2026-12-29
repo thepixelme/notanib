@@ -462,6 +462,14 @@ fn everything(
     step("the fonts close", cx);
     update(cx, &|this, window, cx| this.turn_back(window, cx));
     step("the original settings", cx);
+    update(cx, &|this, window, cx| {
+        this.show_kind(settings::Kind::Editing, window, cx);
+    });
+    step("the settings for editing", cx);
+    update(cx, &|this, window, cx| {
+        this.change_settings(window, cx, |it| it.paste = it.paste.other());
+    });
+    step("the way to paste", cx);
     keys("escape", cx);
     step("the settings close", cx);
 }

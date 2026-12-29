@@ -15,9 +15,10 @@ mod picture;
 #[cfg(test)]
 mod tests;
 
-use crate::config::Typography;
+use crate::config::{Pasting, Typography};
 use crate::motion::{self, Moving};
 use crate::theme::Theme;
+use crate::workspace::ShowContextMenu;
 use element::{EditorElement, Frame, Shaper};
 pub use element::{Page, side_margin};
 pub use format::Styles;
@@ -93,6 +94,10 @@ actions!(
         Cut,
         Copy,
         Paste,
+        PasteOther,
+        Uppercase,
+        Lowercase,
+        Capitalize,
         Bold,
         Italic,
         Strikethrough,
@@ -279,6 +284,8 @@ pub struct Editor {
     /// The column that up and down try to keep.
     goal: Option<Pixels>,
     marked: Option<Range<usize>>,
+    /// Its menu is open.
+    held: bool,
     highlights: Highlights,
     parsing: Option<Task<()>>,
     mode: Mode,
@@ -388,6 +395,7 @@ impl Editor {
             upstream: false,
             goal: None,
             marked: None,
+            held: false,
             highlights: Highlights::default(),
             parsing: None,
             mode,
@@ -695,8 +703,17 @@ impl Editor {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        self.paste_as(Pasting::get(cx), cx);
+    }
+
+    /// The way that isn't the writer's usual one.
+    fn paste_other(&mut self, _: &PasteOther, _: &mut Window, cx: &mut Context<Self>) {
+        self.paste_as(Pasting::get(cx).other(), cx);
+    }
+
+    fn paste_as(&mut self, how: Pasting, cx: &mut Context<Self>) {
         if let Some(item) = cx.read_from_clipboard() {
-            self.paste_item(&item, cx);
+            self.paste_item(&item, how, cx);
         }
     }
 
@@ -1008,6 +1025,67 @@ impl Editor {
         let drag = drag(origin, clicks);
         self.dragged = Some((drag.clone(), selection));
         self.drag = Some(drag);
+    }
+
+    pub fn is_over(&self, position: Point<Pixels>) -> bool {
+        let frame = self.frame.borrow();
+        frame
+            .as_ref()
+            .is_some_and(|it| it.bounds.contains(&position))
+    }
+
+    /// Asks for the menu for what is under the pointer: the selection, or the
+    /// word there, or else the place itself.
+    pub fn press_right(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_coasting();
+        self.drag = None;
+        self.grab = None;
+        window.focus(&self.focus, cx);
+        let Some(frame) = self.frame.borrow().clone() else {
+            return;
+        };
+        if let Some((offset, upstream)) = frame.offset_at(position) {
+            // The text may have changed since that frame was drawn.
+            let offset = self.settled(self.buffer.snap(offset));
+            let range = self.selection.range();
+            if range.is_empty() || offset < range.start || offset > range.end {
+                let word = frame.is_on_words(position);
+                let word = word.then(|| self.unit(2, offset, position, &frame));
+                let word = word.filter(|word| {
+                    let text = self.buffer.slice(word.clone());
+                    text.contains(char::is_alphanumeric)
+                });
+                let upstream = upstream && word.is_none();
+                let word = word.unwrap_or(offset..offset);
+                let selection = Selection {
+                    anchor: word.start,
+                    head: word.end,
+                };
+                self.select(selection, upstream, window, cx);
+            }
+        }
+        let editor = cx.weak_entity();
+        window.dispatch_action(Box::new(ShowContextMenu { editor, position }), cx);
+    }
+
+    /// Its menu has the keyboard for a while, and the selection stays as it is.
+    pub fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
+        self.held = held;
+        self.caret_shown = true;
+        cx.notify();
+    }
+
+    fn has_keyboard(&self, window: &Window) -> bool {
+        (self.held || self.focus.is_focused(window)) && window.is_window_active()
+    }
+
+    pub fn is_note(&self) -> bool {
+        self.mode == Mode::Note
     }
 
     /// The mouse holds some text or the scroll bar.
@@ -1504,6 +1582,7 @@ impl Render for Editor {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::paste_other))
             .on_action(cx.listener(Self::kill))
             .on_action(cx.listener(Self::yank))
             .on_action(cx.listener(Self::transpose))

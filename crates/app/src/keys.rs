@@ -1,6 +1,6 @@
 //! Shortcuts and menus, following each platform's own habits.
 
-use crate::config::{State, View};
+use crate::config::{Pasting, State, View};
 use crate::editor::*;
 use crate::finder::*;
 use crate::themes::Themes;
@@ -62,6 +62,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(main_key!("c"), Copy, E),
         KeyBinding::new(main_key!("x"), Cut, E),
         KeyBinding::new(main_key!("v"), Paste, E),
+        KeyBinding::new(main_key!("alt-shift-v"), PasteOther, E),
         KeyBinding::new(main_key!("z"), Undo, E),
         KeyBinding::new(main_key!("shift-z"), Redo, E),
         KeyBinding::new("shift-tab", Outdent, E),
@@ -150,6 +151,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousItem, MENU),
         KeyBinding::new("enter", ChooseItem, MENU),
         KeyBinding::new("space", ChooseItem, MENU),
+        KeyBinding::new("right", EnterItem, MENU),
+        KeyBinding::new("left", LeaveItem, MENU),
         KeyBinding::new("escape", CloseMenu, MENU),
         KeyBinding::new("escape", CloseSettings, S),
         KeyBinding::new(main_key!(","), OpenSettings, S),
@@ -274,7 +277,7 @@ pub fn bind(cx: &mut App) {
     }
 }
 
-pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
+pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
     let mut app = vec![
         MenuItem::action("Settings\u{2026}", OpenSettings),
         MenuItem::separator(),
@@ -319,6 +322,7 @@ pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
             MenuItem::os_action("Cut", Cut, OsAction::Cut),
             MenuItem::os_action("Copy", Copy, OsAction::Copy),
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
+            MenuItem::action(pasting.other().name(), PasteOther),
             MenuItem::separator(),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
             MenuItem::separator(),

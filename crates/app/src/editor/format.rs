@@ -5,16 +5,19 @@ use super::Drawn;
 use super::element::Frame;
 use super::picture::PictureSource;
 use super::{
-    AlignCenter, AlignLeft, AlignRight, Bold, BulletedList, CautionBox, CodeBlock, ColumnAfter,
-    ColumnBefore, DeleteColumn, DeleteRow, DeleteTable, Editor, EditorEvent, Heading1, Heading2,
-    Heading3, Highlight, ImportantBox, Indent, InlineCode, InsertFootnote, InsertLine, InsertTable,
-    Italic, Mode, NewLine, NoteBox, NumberedList, Outdent, PlainText, Quote, RowAbove, RowBelow,
-    Strikethrough, Subscript, Superscript, TaskList, TickTask, Ticked, TipBox, Underline,
-    WarningBox,
+    AlignCenter, AlignLeft, AlignRight, Bold, BulletedList, Capitalize, CautionBox, CodeBlock,
+    ColumnAfter, ColumnBefore, DeleteColumn, DeleteRow, DeleteTable, Editor, EditorEvent, Heading1,
+    Heading2, Heading3, Highlight, ImportantBox, Indent, InlineCode, InsertFootnote, InsertLine,
+    InsertTable, Italic, Lowercase, Mode, NewLine, NoteBox, NumberedList, Outdent, PlainText,
+    Quote, RowAbove, RowBelow, Strikethrough, Subscript, Superscript, TaskList, TickTask, Ticked,
+    TipBox, Underline, Uppercase, WarningBox,
 };
+use crate::clipboard;
+use crate::config::Pasting;
 use crate::motion::{self, Moving};
 use crate::workspace::is_picture;
 use gpui::{ClipboardEntry, ClipboardItem, Context, Div, Pixels, Point, Stateful, prelude::*};
+use notanib_core::case::Case;
 use notanib_core::format::{self, Block, Change};
 use notanib_core::formatted::{LineKind, Mark, Page};
 use notanib_core::markdown::{Align, BoxKind, Kind, Picture};
@@ -231,6 +234,12 @@ impl Editor {
     pub fn set_block(&mut self, block: Block, cx: &mut Context<Self>) {
         let change = self.marks().set_block(self.selection, block);
         self.make(change, Merge::Never, cx);
+    }
+
+    pub(super) fn change_case(&mut self, case: Case, cx: &mut Context<Self>) {
+        if let Some(change) = self.marks().change_case(self.selection, case) {
+            self.make(change, Merge::Never, cx);
+        }
     }
 
     // Things that are put in rather than typed.
@@ -506,14 +515,24 @@ impl Editor {
         ))
     }
 
-    pub(super) fn paste_item(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) {
+    pub(super) fn paste_item(
+        &mut self,
+        item: &ClipboardItem,
+        how: Pasting,
+        cx: &mut Context<Self>,
+    ) {
         if self.mode == Mode::Note
             && let Some(pictures) = pictures_in(item)
         {
             return cx.emit(EditorEvent::Pictures(pictures));
         }
-        let markdown = item.metadata().and_then(|text| text.strip_prefix(COPIED));
-        let Some(text) = markdown.map(str::to_owned).or_else(|| item.text()) else {
+        let formatted = || {
+            let ours = item.metadata().and_then(|text| text.strip_prefix(COPIED));
+            ours.map(str::to_owned).or_else(clipboard::formatted)
+        };
+        let matched = self.mode == Mode::Note && how == Pasting::MatchStyle;
+        let markdown = matched.then(formatted).flatten();
+        let Some(text) = markdown.or_else(|| item.text()) else {
             return;
         };
         // An address over some words makes them a link.
@@ -546,6 +565,9 @@ impl Editor {
             InlineCode format Kind::Code;
             Underline format Kind::Underline;
             Highlight format Kind::Highlight;
+            Uppercase change_case Case::Upper;
+            Lowercase change_case Case::Lower;
+            Capitalize change_case Case::Capitalized;
             Superscript format Kind::Raised;
             Subscript format Kind::Lowered;
             PlainText set_block Block::Text;

@@ -2,6 +2,7 @@
 
 #[cfg(feature = "profiler")]
 mod bench;
+mod clipboard;
 mod config;
 mod contrast;
 mod dates;
@@ -60,7 +61,9 @@ fn main() {
             cx.on_action(|_: &keys::Hide, cx| cx.hide());
             cx.on_action(|_: &keys::HideOthers, cx| cx.hide_other_apps());
             cx.on_action(|_: &keys::ShowAll, cx| cx.unhide_other_apps());
-            cx.set_menus(keys::menus(&themes, &state));
+            let paste = settings.as_ref().unwrap_or(&fallback).paste;
+            cx.set_global(paste);
+            cx.set_menus(keys::menus(&themes, &state, paste));
 
             let options = window_options(&state, cx);
             let opened = cx.open_window(options, move |window, cx| {

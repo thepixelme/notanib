@@ -141,3 +141,19 @@ async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("z enter");
     assert_eq!(now(&desk, cx).0.font_family, "Zapfino");
 }
+
+#[gpui::test]
+async fn the_way_to_paste_is_kept(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+    cx.dispatch_action(OpenSettings);
+    assert_eq!(now(&desk, cx).0.paste, Pasting::Plain);
+    change(&desk, cx, |settings| settings.paste = Pasting::MatchStyle);
+    assert_eq!(cx.update(|_, cx| Pasting::get(cx)), Pasting::MatchStyle);
+    let text = fs::read_to_string(&paths.settings).unwrap();
+    assert!(text.contains("\npaste = \"match-style\"") || text.starts_with("paste = "));
+    assert_eq!(Settings::load(&paths).unwrap().paste, Pasting::MatchStyle);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.turn_back(window, cx));
+    assert_eq!(cx.update(|_, cx| Pasting::get(cx)), Pasting::Plain);
+}

@@ -213,7 +213,7 @@ impl Workspace {
                 .update(cx, |editor, cx| editor.set_formatted(!source, cx));
         }
         self.remember();
-        cx.set_menus(keys::menus(&self.themes, &self.state));
+        self.set_menus(cx);
         cx.notify();
     }
 
@@ -225,7 +225,7 @@ impl Workspace {
     ) {
         self.state.format_bar = !self.state.format_bar;
         self.remember();
-        cx.set_menus(keys::menus(&self.themes, &self.state));
+        self.set_menus(cx);
         cx.notify();
     }
 

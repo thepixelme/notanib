@@ -4,7 +4,8 @@
 
 use super::title_bar::press;
 use super::*;
-use crate::ease::{Mark, marks, solid, underline};
+use crate::config::Pasting;
+use crate::ease::{Mark, comes, goes, marks, solid, underline};
 use crate::icons::{self, icon};
 use crate::themes::{DEFAULT, Entry};
 use gpui::{
@@ -43,7 +44,32 @@ const APPEARANCES: [(&str, Appearance); 3] = [
 ];
 const LENGTHS: [(&str, f32); 3] = [("Short", 60.), ("Medium", 75.), ("Long", 93.)];
 
+/// The settings are parted by what they are about. A new kind of setting gets a
+/// line in `KINDS`, and its place in `Workspace::settings_of`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    Appearance,
+    Editing,
+}
+
+const KINDS: [(&str, Kind); 2] = [("Appearance", Kind::Appearance), ("Editing", Kind::Editing)];
+
+/// Each way to paste, and what it does.
+const PASTINGS: [(Pasting, &str); 2] = [
+    (
+        Pasting::Plain,
+        "Only the words come in, without their formatting.",
+    ),
+    (
+        Pasting::MatchStyle,
+        "Headings, bold, lists and links come in too, in your note\u{2019}s own fonts and colors.",
+    ),
+];
+
 pub(super) struct Screen {
+    kind: Kind,
+    /// Each kind as it comes and goes.
+    kinds: [There<()>; KINDS.len()],
     scroll: ScrollHandle,
     fonts: Option<FontMenu>,
     font_menus: There<FontMenu>,
@@ -101,6 +127,8 @@ impl Workspace {
         self.finder = None;
         self.tools = None;
         self.screen = Some(Screen {
+            kind: Kind::Appearance,
+            kinds: [There::from_the_start(()), There::default()],
             scroll: ScrollHandle::new(),
             fonts: None,
             font_menus: There::default(),
@@ -370,6 +398,27 @@ impl Workspace {
         let fonts = screen.font_menus.follow(fonts, motion::MENU, window, cx);
         let view = window.viewport_size().width;
         let width = (view - crate::editor::side_margin(view) * 2.).min(px(WIDTH));
+        let kind = screen.kind;
+        let mut shown = Vec::new();
+        for ((_, one), there) in KINDS.into_iter().zip(&mut screen.kinds) {
+            let now = (one == kind).then_some(());
+            let seen = there.follow(now, motion::SWITCH, window, cx);
+            shown.extend(seen.map(|(_, part, live)| (one, part, live)));
+        }
+        let mut fonts = fonts;
+        let shown = shown.into_iter().map(|(one, part, live)| {
+            let el = self.settings_of(one, width, fonts.take_if(|_| live), theme, window, cx);
+            // They stand beside each other, as their names do.
+            let away = if one == Kind::Appearance { -1. } else { 1. };
+            let strength = if live { comes(part) } else { goes(1. - part) };
+            let el = el
+                .relative()
+                .left(px(away * 10. * (1. - part)))
+                .when(part < 1., |el| el.opacity(strength))
+                .when(!live, |el| el.absolute().top_0().w_full());
+            unless(live, el)
+        });
+        let shown = shown.collect::<Vec<_>>();
         // The screen's own words keep the face the app came with, so that a
         // font of only signs can't hide the way back.
         let own = gpui::Font {
@@ -406,9 +455,8 @@ impl Workspace {
                             .pt(px(30.))
                             .pb(px(48.))
                             .child(self.settings_head(turns, theme, cx))
-                            .child(self.theme_cards(theme, cx))
-                            .child(self.type_rows(width, fonts, theme, cx))
-                            .child(self.sample_page(width, theme, window, cx)),
+                            .child(self.settings_kinds(kind, theme, cx))
+                            .child(div().relative().children(shown)),
                     ),
             );
         Some(unless(live, el))
@@ -448,6 +496,118 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, window, cx| this.turn_back(window, cx)));
                 unless(live, el)
             }))
+    }
+
+    /// What there are settings for.
+    fn settings_kinds(
+        &self,
+        kind: Kind,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let kinds = self.words(
+            "kinds",
+            "Settings for",
+            KINDS,
+            kind,
+            theme,
+            cx,
+            |this, kind, window, cx| this.show_kind(kind, window, cx),
+        );
+        div().flex().mt(px(12.)).ml(px(-10.)).child(kinds)
+    }
+
+    pub(super) fn show_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_fonts(window, cx);
+        if let Some(screen) = &mut self.screen {
+            screen.kind = kind;
+            screen.scroll.set_offset(gpui::Point::default());
+            cx.notify();
+        }
+    }
+
+    fn settings_of(
+        &self,
+        kind: Kind,
+        width: gpui::Pixels,
+        fonts: Option<(FontMenu, f32, bool)>,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let el = div().flex().flex_col();
+        match kind {
+            Kind::Appearance => el
+                .child(self.theme_cards(theme, cx))
+                .child(self.type_rows(width, fonts, theme, cx))
+                .child(self.sample_page(width, theme, window, cx)),
+            Kind::Editing => el.child(self.pasting_rows(theme, cx)),
+        }
+    }
+
+    fn pasting_rows(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let now = self.settings.paste;
+        let rows = PASTINGS.into_iter().enumerate().map(|(ix, (way, says))| {
+            let chosen = way == now;
+            let tick = icon(&icons::CHECK, theme.accent);
+            let tick = turned(
+                "tick",
+                chosen,
+                motion::MARK,
+                div().child(tick),
+                |el, part| el.opacity(part),
+            );
+            let el = div()
+                .id(("pasting", ix))
+                .role(Role::RadioButton)
+                .aria_label(format!("{}. {says}", way.name()))
+                .aria_toggled(chosen.into())
+                .tab_index(0)
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .mx(px(-12.))
+                .px(px(10.))
+                .py(px(10.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .child(glow(theme.hover, 6., RING))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(way.name())
+                        .child(div().text_size(px(15.)).text_color(theme.soft).child(says)),
+                )
+                .child(div().flex_none().child(tick))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.change_settings(window, cx, |settings| settings.paste = way);
+                }));
+            focus_ring(el, theme)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .mt(px(22.))
+            .child(section("Pasting", theme))
+            .child(
+                div()
+                    .id("pasting")
+                    .role(Role::RadioGroup)
+                    .aria_label("What Paste does")
+                    .flex()
+                    .flex_col()
+                    .mt(px(4.))
+                    .children(rows),
+            )
+            .child(
+                div()
+                    .mt(px(10.))
+                    .text_size(px(15.))
+                    .text_color(theme.soft)
+                    .child("Right-click where you write for the other one."),
+            )
     }
 
     fn theme_cards(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -596,16 +756,16 @@ impl Workspace {
     /// A few words to choose one from. The line under the chosen one slides to
     /// the next.
     #[expect(clippy::too_many_arguments)]
-    fn words<T: Copy + PartialEq + 'static>(
+    fn words<T: Copy + PartialEq + 'static, const N: usize>(
         &self,
         id: &'static str,
         label: &'static str,
-        choices: [(&'static str, T); 3],
+        choices: [(&'static str, T); N],
         now: T,
         theme: Theme,
         cx: &mut Context<Self>,
         set: fn(&mut Self, T, &mut Window, &mut Context<Self>),
-    ) -> impl IntoElement + use<T> {
+    ) -> impl IntoElement + use<T, N> {
         let mark = Mark::default();
         let current = choices.iter().find(|(_, value)| *value == now);
         let current = current.map_or("", |(name, _)| *name);
