@@ -6,9 +6,12 @@ pub fn is_increased() -> bool {
     asked(c"accessibilityDisplayShouldIncreaseContrast")
 }
 
+const REDUCE_MOTION: &std::ffi::CStr = c"accessibilityDisplayShouldReduceMotion";
+
 /// System Settings, Accessibility, Motion, Reduce motion.
 pub fn is_motion_reduced() -> bool {
-    asked(c"accessibilityDisplayShouldReduceMotion")
+    // Tests say for themselves, whatever the Mac they run on has been told.
+    cfg!(not(test)) && asked(REDUCE_MOTION)
 }
 
 /// What NSWorkspace answers to one of the questions above.
@@ -56,6 +59,7 @@ mod tests {
     fn the_system_can_be_asked() {
         // Whatever the answer is on this Mac, asking twice gives the same one.
         assert_eq!(super::is_increased(), super::is_increased());
-        assert_eq!(super::is_motion_reduced(), super::is_motion_reduced());
+        let motion = || super::asked(super::REDUCE_MOTION);
+        assert_eq!(motion(), motion());
     }
 }

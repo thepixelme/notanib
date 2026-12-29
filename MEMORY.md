@@ -81,3 +81,4 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - GPUI has no letter spacing. `tighten` in `editor/part.rs` moves the glyphs of a shaped line instead. One element for each letter cost 2 ms a key.
 - What was shaped for the last frame is kept for the next (`Parts` in `editor/part.rs`), because a key shapes the whole view twice.
 - Random notes found what examples didn't: a caret inside "ế" written as two characters, and code made only of spaces that ran over two lines. Run `PROPTEST_CASES=40000 cargo test --release -p notanib-core format` after any change to `format.rs` or `formatted.rs`. It takes seconds.
+- **The Mac on GitHub has *Reduce motion* on** (2026-12-29), so nothing moved there and three tests failed. In tests the app no longer asks the system: a test that wants less motion says so.
