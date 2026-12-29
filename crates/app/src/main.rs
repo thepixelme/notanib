@@ -5,6 +5,7 @@ mod bench;
 mod config;
 mod contrast;
 mod dates;
+mod ease;
 mod editor;
 mod finder;
 mod glow;
@@ -42,7 +43,10 @@ fn main() {
             let mut themes = Themes::load(&paths.themes, state.theme.as_deref());
             themes.clearer = contrast::is_increased();
             cx.set_reduce_motion(contrast::is_motion_reduced());
-            cx.set_global(themes.at(cx.window_appearance()));
+            // The system's own dialogs and window buttons go by this too.
+            cx.set_window_appearance(state.appearance.chosen());
+            let appearance = state.appearance.on(cx.window_appearance());
+            cx.set_global(themes.at(appearance));
             let fallback = Settings::default();
             cx.set_global(Typography::new(
                 settings.as_ref().unwrap_or(&fallback),

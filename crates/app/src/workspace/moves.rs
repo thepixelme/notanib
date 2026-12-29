@@ -23,6 +23,16 @@ pub(super) struct Moves {
     search: Moving,
     /// The formatting bar.
     bar: Moving,
+    /// The page shows its marks.
+    marks: Moving,
+    /// The settings over the page.
+    screen: Moving,
+    /// From the light colours of every theme to the dark ones.
+    dark: Moving,
+    /// From the theme before to this one.
+    colors: Option<(Theme, Theme, Moving)>,
+    /// The same for how the writing is set.
+    setting: Option<(Typography, Typography, Moving)>,
     /// What the last frame was of.
     before: Option<Before>,
 }
@@ -33,6 +43,8 @@ struct Before {
     quiet: bool,
     note: Option<PathBuf>,
     marked: bool,
+    /// What an empty page says.
+    empty: Option<Empty>,
 }
 
 /// Where everything is in the frame being drawn.
@@ -45,6 +57,9 @@ pub(super) struct Now {
     pub warm: f32,
     pub search: f32,
     pub bar: f32,
+    pub marks: f32,
+    pub screen: f32,
+    pub dark: f32,
 }
 
 impl Default for Moves {
@@ -57,6 +72,11 @@ impl Default for Moves {
             warm: Moving::at(0.),
             search: Moving::at(0.),
             bar: Moving::at(0.),
+            marks: Moving::at(0.),
+            screen: Moving::at(0.),
+            dark: Moving::at(0.),
+            colors: None,
+            setting: None,
             before: None,
         }
     }
@@ -77,7 +97,10 @@ impl Workspace {
             quiet: self.quiet,
             marked: note.is_some_and(|note| self.state.bookmarks.contains(note)),
             note: note.cloned(),
+            empty: self.empty_for(),
         };
+        let dark = part(crate::themes::is_dark(self.appearance(window)));
+        let marks = part(self.state.source);
         let moves = &mut self.moves;
         let (quiet, ribbon) = (part(now.quiet), part(now.marked));
         match moves.before.take() {
@@ -87,9 +110,15 @@ impl Workspace {
                 moves.quiet.jump(quiet);
                 moves.ribbon.jump(ribbon);
                 moves.bar.jump(bar);
+                moves.marks.jump(marks);
                 moves.page.jump(1.);
+                moves.dark.jump(dark);
             }
             Some(before) => {
+                if before.empty != now.empty && now.empty.is_some() {
+                    moves.page.jump(FAINT);
+                    moves.page.go(1., motion::SWITCH, cx);
+                }
                 if before.narrow != now.narrow {
                     // Dragging the window's edge did this, and that is movement
                     // enough.
@@ -104,6 +133,7 @@ impl Workspace {
                 moves.list.go(list, feel, cx);
                 moves.quiet.go(quiet, motion::FOCUS, cx);
                 moves.bar.go(bar, motion::PANEL, cx);
+                moves.marks.go(marks, motion::SWITCH, cx);
                 let feel = if before.note != now.note {
                     // Another note's ribbon, not one that was just let go.
                     motion::SWITCH
@@ -118,6 +148,9 @@ impl Workspace {
         moves
             .search
             .go(part(self.search.is_some()), motion::SEARCH, cx);
+        moves.dark.go(dark, motion::COLORS, cx);
+        let screen = part(self.screen.is_some());
+        moves.screen.go(screen, motion::SCREEN, cx);
         moves.before = Some(now);
         Now {
             list: moves.list.now(window, cx),
@@ -127,6 +160,9 @@ impl Workspace {
             warm: moves.warm.now(window, cx),
             search: moves.search.now(window, cx),
             bar: moves.bar.now(window, cx),
+            marks: moves.marks.now(window, cx),
+            screen: moves.screen.now(window, cx),
+            dark: moves.dark.now(window, cx),
         }
     }
 
@@ -142,6 +178,62 @@ impl Workspace {
     /// What is typed is never faint.
     pub(super) fn show_all(&mut self) {
         self.moves.page.jump(1.);
+    }
+
+    /// The window goes over to other colours.
+    pub(super) fn color_to(&mut self, to: Theme, window: &mut Window, cx: &mut App) {
+        let from = Theme::get(cx);
+        self.moves.colors = None;
+        if cx.reduce_motion() || self.moves.before.is_none() {
+            cx.set_global(to);
+        } else if from != to {
+            let mut part = Moving::at(0.);
+            part.go(1., motion::COLORS, cx);
+            self.moves.colors = Some((from, to, part));
+        }
+        window.refresh();
+    }
+
+    /// The colours it is in, or on its way to.
+    pub(super) fn theme(&self, cx: &App) -> Theme {
+        let colors = self.moves.colors.as_ref();
+        colors.map_or_else(|| Theme::get(cx), |(_, to, _)| *to)
+    }
+
+    /// The writing goes over to another setting. A typeface has nothing between
+    /// it and the next.
+    pub(super) fn set_to(&mut self, to: Typography, window: &mut Window, cx: &mut App) {
+        let from = Typography::get(cx);
+        self.moves.setting = None;
+        if cx.reduce_motion() || self.moves.before.is_none() {
+            cx.set_global(to);
+        } else if from != to {
+            let mut part = Moving::at(0.);
+            part.go(1., motion::TYPE, cx);
+            self.moves.setting = Some((from, to, part));
+        }
+        window.refresh();
+    }
+
+    /// The colours and the setting of the frame about to be drawn, for
+    /// everything that is in it.
+    pub(super) fn set_look(&mut self, window: &Window, cx: &mut App) {
+        if let Some((from, to, part)) = &mut self.moves.colors {
+            let now = part.now(window, cx);
+            cx.set_global(from.toward(*to, now));
+            if !part.is_moving() {
+                cx.set_global(*to);
+                self.moves.colors = None;
+            }
+        }
+        if let Some((from, to, part)) = &mut self.moves.setting {
+            let now = part.now(window, cx);
+            cx.set_global(from.toward(to, now));
+            if !part.is_moving() {
+                cx.set_global(to.clone());
+                self.moves.setting = None;
+            }
+        }
     }
 
     pub(super) fn warm_ribbon(&mut self, on: bool, cx: &mut Context<Self>) {

@@ -257,6 +257,17 @@ The 1 MB, 10 MB and dense rows were taken before the wordmark was made cheaper, 
 
 A key costs up to 0.1 ms more in a short note, about 1% of a frame at 120 Hz, and the same in the others. The processor's own speed changes the figures more than that: the same build gave 0.5 to 1.9 for the 10 KB note on different runs.
 
+Later that day everything else that jumped was given its movement. Again in turns, 8 runs each, against the build before any animation:
+
+| | Before | After |
+| --- | --- | --- |
+| Typing, 10 KB | 1.80 / 2.31 | 1.98 / 2.72 |
+| Typing, 1 MB | 0.80 / 1.08 | 0.81 / 1.17 |
+| Typing, 10 MB | 2.52 / 3.12 | 2.54 / 3.29 |
+| Typing, dense | 1.79 / 2.34 | 1.84 / 2.46 |
+
+In a short note that is 0.2 ms more for a key, and 0.4 for the slowest in a hundred. It can be measured, but it is a fiftieth to a twentieth of a frame at 120 Hz.
+
 **At rest** no frame is asked for. A test sets off every movement, counts frames until nothing asks for another, and fails if it goes on.
 
 **Not measured:** movement on a real display, at 60 or 120 Hz, and the processor at rest in a real window since this change.

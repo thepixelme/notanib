@@ -1,7 +1,7 @@
 //! How things move. Only drawing ever waits for a movement: what was asked for
 //! has already happened, and the keyboard is already where it goes.
 
-use gpui::{App, Window};
+use gpui::{App, SpringConfig, Window};
 use std::time::Instant;
 
 /// How a movement feels: how fast it goes, and whether it gives a little.
@@ -11,6 +11,13 @@ pub struct Feel {
     rate: f32,
     /// 1 comes to rest without going past. Less goes past a little first.
     damping: f32,
+}
+
+impl Feel {
+    /// The same for the springs that GPUI keeps with an element.
+    pub const fn spring(self) -> SpringConfig {
+        SpringConfig::new(self.rate * self.rate, 2. * self.damping * self.rate, 1.)
+    }
 }
 
 /// Starts softly, and has 1% of the way left after this many milliseconds.
@@ -37,6 +44,20 @@ pub const MOVE: Feel = glide(200.);
 pub const DELETE: Feel = glide(180.);
 pub const PANEL: Feel = glide(140.);
 pub const HOVER: Feel = glide(100.);
+/// The settings, over the page.
+pub const SCREEN: Feel = glide(250.);
+/// From one theme to another, and between light and dark.
+pub const COLORS: Feel = glide(240.);
+/// The size of the writing, the space between its lines, and their length.
+pub const TYPE: Feel = glide(200.);
+/// The stroke beside the open note, and other marks of what is chosen.
+pub const MARK: Feel = glide(200.);
+/// From one view of the list to another.
+pub const VIEW: Feel = glide(260.);
+/// Menus, and one word in the place of another.
+pub const MENU: Feel = glide(130.);
+/// A line of news above the page, and the bars that open there.
+pub const NOTICE: Feel = glide(180.);
 
 /// Near enough to stop: a third of a pixel over the width of the list.
 const NEAR: f32 = 0.001;
@@ -86,6 +107,22 @@ impl Moving {
 
     pub fn jump(&mut self, to: f32) {
         *self = Self::at(to);
+    }
+
+    /// Sets it that much further off, as fast as it was, and on its way back.
+    pub fn push(&mut self, by: f32, feel: Feel, cx: &App) {
+        if by == 0. || cx.reduce_motion() {
+            return;
+        }
+        let now = cx.background_executor().now();
+        let (from, speed) = self.state(now);
+        *self = Self {
+            from: from + by,
+            speed,
+            to: self.to,
+            feel,
+            since: Some(now),
+        };
     }
 
     pub fn is_moving(&self) -> bool {

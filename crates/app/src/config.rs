@@ -2,7 +2,7 @@
 //! writes the settings, a line at a time: whoever keeps the file by hand finds
 //! their own lines and comments as they left them.
 
-use gpui::{App, Font, FontFallbacks, Global, Pixels, font, px};
+use gpui::{App, Font, FontFallbacks, Global, Pixels, WindowAppearance, font, px};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -184,8 +184,46 @@ impl Typography {
         }
     }
 
+    /// On the way to another setting. The typefaces are the new ones.
+    pub fn toward(&self, to: &Self, part: f32) -> Self {
+        let length = self.line_length + (to.line_length - self.line_length) * part;
+        Self {
+            size: self.size + (to.size - self.size) * part,
+            line_height: self.line_height + (to.line_height - self.line_height) * part,
+            line_length: length,
+            ..to.clone()
+        }
+    }
+
     pub fn get(cx: &App) -> Self {
         cx.global::<Self>().clone()
+    }
+}
+
+/// Whether the window is light or dark.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Appearance {
+    /// As the computer is, now and whenever it changes.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    /// What it comes to on a computer that is set to this.
+    pub fn on(self, system: WindowAppearance) -> WindowAppearance {
+        self.chosen().unwrap_or(system)
+    }
+
+    /// None is for the system to say.
+    pub fn chosen(self) -> Option<WindowAppearance> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(WindowAppearance::Light),
+            Self::Dark => Some(WindowAppearance::Dark),
+        }
     }
 }
 
@@ -258,6 +296,7 @@ pub struct State {
     pub zoom: i32,
     /// The theme's id. None is ours to choose.
     pub theme: Option<String>,
+    pub appearance: Appearance,
     /// x, y, width, height.
     pub window: Option<[f32; 4]>,
     pub view: View,

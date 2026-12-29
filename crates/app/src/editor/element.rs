@@ -4,7 +4,8 @@ use super::layout::{Formatted, Line, Setting, Sign};
 use super::part::{Parts, Sizes};
 use super::{Editor, Mode};
 use crate::config::Typography;
-use crate::theme::Theme;
+use crate::motion;
+use crate::theme::{Theme, blend};
 use gpui::{
     A11ySubtreeBuilder, App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
@@ -87,6 +88,10 @@ pub struct Frame {
     /// The caret in ordinary text. It is as tall as the letters beside it.
     caret_height: Pixels,
     pub scrollbar: Option<Bounds<Pixels>>,
+    /// How strong that is.
+    bar: f32,
+    /// The line whose box is changing, and how far it has.
+    ticked: Option<(usize, f32)>,
     /// How a screen reader knows each row: its line's place above, and its own.
     pub nodes: RefCell<HashMap<accesskit::NodeId, (usize, usize)>>,
 }
@@ -282,6 +287,10 @@ impl Element for EditorElement {
     ) -> Prepaint {
         self.editor.update(cx, |editor, cx| {
             editor.air_now = editor.air.now(window, cx);
+            editor.follow_tick(window, cx);
+            let bar = editor.scrollbar_shown || editor.grab.is_some();
+            editor.bar.go(if bar { 1. } else { 0. }, motion::HOVER, cx);
+            editor.bar_now = editor.bar.now(window, cx);
             let shaper = Shaper::new(editor, bounds.size, window, cx);
             let view = bounds.size.height;
             editor.place_scroll(&shaper, view, window);
@@ -317,6 +326,8 @@ impl Element for EditorElement {
                 em: shaper.typography.size,
                 lines,
                 nodes: RefCell::default(),
+                bar: editor.bar_now,
+                ticked: editor.ticked.as_ref().map(|it| (it.line, it.now)),
             });
 
             let found = found_bounds(editor, &frame);
@@ -451,7 +462,8 @@ impl Element for EditorElement {
                 window.paint_quad(fill(caret, color).corner_radii(px(1.)));
             }
             if let Some(bar) = prepaint.frame.scrollbar {
-                window.paint_quad(fill(bar, theme.scrollbar).corner_radii(SCROLLBAR_WIDTH / 2.));
+                let color = theme.scrollbar.opacity(frame.bar);
+                window.paint_quad(fill(bar, color).corner_radii(SCROLLBAR_WIDTH / 2.));
             }
         });
 
@@ -550,15 +562,23 @@ fn paint_sign(
         }
         Sign::Task(done) => {
             let corner = frame.em * 0.2;
-            if !done {
+            let part = frame
+                .ticked
+                .filter(|(number, _)| *number == line.number)
+                .map_or(1., |(_, part)| part);
+            let full = if done { part } else { 1. - part };
+            if full < 1. {
+                let edge = theme.edge.unwrap_or(theme.soft).opacity(1. - full);
                 let quad = fill(bounds, gpui::transparent_black())
                     .corner_radii(corner)
                     .border_widths(px(1.5))
-                    .border_color(theme.edge.unwrap_or(theme.soft));
+                    .border_color(edge);
                 window.paint_quad(quad);
+            }
+            if full <= 0. {
                 return;
             }
-            window.paint_quad(fill(bounds, theme.accent).corner_radii(corner));
+            window.paint_quad(fill(bounds, theme.accent.opacity(full)).corner_radii(corner));
             let at = |x: f32, y: f32| {
                 bounds.origin + point(bounds.size.width * x, bounds.size.height * y)
             };
@@ -567,7 +587,7 @@ fn paint_sign(
             tick.line_to(at(0.43, 0.7));
             tick.line_to(at(0.75, 0.32));
             if let Ok(tick) = tick.build() {
-                window.paint_path(tick, theme.paper);
+                window.paint_path(tick, theme.paper.opacity(full));
             }
         }
     }
@@ -861,10 +881,11 @@ impl Shaper {
                 sign = Some(Sign::Task(done));
                 spoken = Some(if done { "Done: " } else { "To do: " }.into());
                 // What is done steps back.
+                let part = editor.ticked_now(number).unwrap_or(1.);
+                let back = if done { part } else { 1. - part };
+                let color = blend(self.theme.ink, self.theme.soft, back);
                 for run in runs.iter_mut().filter(|run| run.color == self.theme.ink) {
-                    if done {
-                        run.color = self.theme.soft;
-                    }
+                    run.color = color;
                 }
             }
         }
@@ -1310,7 +1331,8 @@ fn scrollbar(
     shaper: &Shaper,
     bounds: Bounds<Pixels>,
 ) -> Option<Bounds<Pixels>> {
-    if editor.mode == Mode::Field || !(editor.scrollbar_shown || editor.grab.is_some()) {
+    let shown = editor.scrollbar_shown || editor.grab.is_some() || editor.bar_now > 0.;
+    if editor.mode == Mode::Field || !shown {
         return None;
     }
     let count = editor.buffer.line_count();

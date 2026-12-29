@@ -222,7 +222,7 @@ A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is
 
 Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press lets the ribbon down out of the binding. It goes a twenty-fifth past its length, about 3 points, and settles. Another press draws it back, without a bounce. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
 
-It keeps close to the list, 18 away, however wide the window is, or as close to the window's edge when the list is hidden. 12 was too close, and halfway between the list and the text, 30, was too far (the owner, 2026-12-29). Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
+It hangs 23 from the line beside the list, the same as the dates on the other side of that line, however wide the window is (the owner, 2026-12-29). Measured in the drawn window: 23 and 23. When the list is hidden it is as close to the window's edge. 12 was too close and 30 too far. While the page shows its Markdown it hangs at 16, so that it doesn't touch the marks in the margin. Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
 
 ## The list
 
@@ -243,6 +243,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
+- **System, Light, Dark**, beside the word *Theme*. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
 - **Writing.** Font, text size, space between lines (Close 1.4, Normal 1.57, Open 1.8) and line length (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
 - **Fonts.** Seven first, drawn in themselves: they come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Georgia, so no font can hide the way back.
@@ -252,7 +253,7 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 ### Where the app differs from the pictures
 
 - There is a gear in the top row. The pictures had Settings in the menu only.
-- The ribbon is 24 wide, not 16, and hangs 18 from the list, not 24 (the owner, 2026-12-29).
+- The ribbon is 24 wide, not 16, and hangs 23 from the list, not 24 (the owner, 2026-12-29).
 - Focus has no wordmark, and a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
@@ -312,11 +313,22 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Search | Opens from its own sign over the row | 160 ms |
 | The formatting bar | Rises and fades in | 140 ms |
 | Hover | The background comes and goes | 100 ms |
+| The stroke beside the open note | Glides to the next note, and stretches a little on the way | 200 ms |
+| Timeline, Folders, Bookmarks | The old list fades with a short step aside, and the new one comes in | 260 ms |
+| Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
+| Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
+| Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
+| Font | The old words fade and the new ones come | 120 ms |
+| Menus, and the panel ⌘P opens | Come down a few points and cover what is under them early | 130 and 140 ms |
+| The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
+| Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
+| Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |
 
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.
 - **It can be turned round at any moment**, and goes on from where it is and as fast as it was.
 - **Nothing waits for it.** What was asked for has already happened, and the keyboard is already where it goes. A key makes a page that is fading in whole at once.
-- **Never moved:** letters as they are typed, the caret, the selection, undo and redo.
+- **Never moved:** letters as they are typed, the caret, the selection, undo and redo, ordinary editing, and the marks on what Find found, which must keep up with typing. The ring that shows where the keyboard is also moves at once: someone going by keyboard has to know where they are straight away. So does everything that follows the window's edge while it is dragged.
+- **Two texts are never read through each other.** The first is nearly gone before the second comes.
 - **At rest nothing is drawn**, and tests hold it to that. With *Reduce motion* on, everything takes its place at once.
 - Going through notes quickly doesn't start the fade again for each. Dragging the window narrow moves the list at once.
 

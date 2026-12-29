@@ -4,8 +4,9 @@
 use super::{
     Bold, BulletedList, CodeBlock, Editor, EditorEvent, Heading1, Heading2, Heading3, Indent,
     InlineCode, Italic, Mode, NewLine, NumberedList, Outdent, PlainText, Quote, Strikethrough,
-    TaskList, TickTask,
+    TaskList, TickTask, Ticked,
 };
+use crate::motion::{self, Moving};
 use gpui::{ClipboardItem, Context, Div, Stateful, prelude::*};
 use notanib_core::format::{self, Block, Change};
 use notanib_core::formatted::{LineKind, Page};
@@ -253,6 +254,32 @@ impl Editor {
                 cx,
             );
             self.reveal = None;
+            let before = self.ticked_now(line);
+            let mut part = Moving::at(before.map_or(0., |part| 1. - part));
+            part.go(1., motion::HOVER, cx);
+            self.ticked = Some(Ticked {
+                line,
+                version: self.version(),
+                part,
+                now: 0.,
+            });
+        }
+    }
+
+    /// How far the box on a line has changed, while it does.
+    pub(super) fn ticked_now(&self, line: usize) -> Option<f32> {
+        let ticked = self.ticked.as_ref()?;
+        (ticked.line == line).then_some(ticked.now)
+    }
+
+    /// The same for the frame about to be drawn.
+    pub(super) fn follow_tick(&mut self, window: &gpui::Window, cx: &gpui::App) {
+        let version = self.version();
+        if let Some(ticked) = &mut self.ticked {
+            ticked.now = ticked.part.now(window, cx);
+            if !ticked.part.is_moving() || ticked.version != version {
+                self.ticked = None;
+            }
         }
     }
 

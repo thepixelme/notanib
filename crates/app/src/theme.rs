@@ -229,9 +229,46 @@ impl Theme {
         }
     }
 
+    /// On the way from this theme to another.
+    pub fn toward(self, to: Self, part: f32) -> Self {
+        let on_its_way = |a: Hsla, b: Hsla| blend(a, b, part);
+        Self {
+            paper: on_its_way(self.paper, to.paper),
+            list: on_its_way(self.list, to.list),
+            row: on_its_way(self.row, to.row),
+            hover: on_its_way(self.hover, to.hover),
+            ink: on_its_way(self.ink, to.ink),
+            heading: on_its_way(self.heading, to.heading),
+            soft: on_its_way(self.soft, to.soft),
+            faint: on_its_way(self.faint, to.faint),
+            accent: on_its_way(self.accent, to.accent),
+            selection: on_its_way(self.selection, to.selection),
+            selection_idle: on_its_way(self.selection_idle, to.selection_idle),
+            ribbon: on_its_way(self.ribbon, to.ribbon),
+            line: on_its_way(self.line, to.line),
+            scrollbar: on_its_way(self.scrollbar, to.scrollbar),
+            notice: on_its_way(self.notice, to.notice),
+            alarm: on_its_way(self.alarm, to.alarm),
+            on_alarm: on_its_way(self.on_alarm, to.on_alarm),
+            edge: match (self.edge, to.edge) {
+                (Some(a), Some(b)) => Some(on_its_way(a, b)),
+                (_, edge) => edge,
+            },
+        }
+    }
+
     pub fn get(cx: &App) -> Self {
         *cx.global::<Self>()
     }
+}
+
+/// Between two colours, by what the screen mixes and not by their names: from
+/// red to blue there is no green.
+pub fn blend(a: Hsla, b: Hsla, part: f32) -> Hsla {
+    let (a, b) = (Rgba::from(a), Rgba::from(b));
+    let alpha = a.a + (b.a - a.a) * part;
+    let color = mix(a, b, part);
+    Rgba { a: alpha, ..color }.into()
 }
 
 /// Goes towards `end` only as far as it must. `end` itself is always good.

@@ -4,7 +4,7 @@
 use super::*;
 use crate::editor::{Page, tighten};
 use crate::icons::{self, RIBBON_HEIGHT, RIBBON_WIDTH, icon};
-use crate::motion::between;
+use crate::motion::{Moving, between};
 use gpui::{
     AnyView, Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas,
     point,
@@ -16,8 +16,11 @@ const PRESS: f32 = 30.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;
-/// From the edge of the list to the ribbon.
-const RIBBON_LEFT: f32 = 18.;
+/// From the edge of the list to the ribbon: as far as the dates in the list
+/// are from it on the other side.
+const RIBBON_LEFT: f32 = 23.;
+/// The same beside a page that shows its marks, which reach into the margin.
+const RIBBON_BESIDE_MARKS: f32 = 16.;
 /// How much of the ribbon shows on a note without a bookmark.
 const TAIL: f32 = 16.;
 /// The most of the margin it takes, so that it never crowds the title.
@@ -34,12 +37,18 @@ impl Workspace {
     ) -> impl IntoElement + use<> {
         let text = Typography::get(cx).text;
         let settings = self.screen.is_some();
-        let open = self.folder.is_some() && !settings;
+        let open = self.folder.is_some();
         let bar_shown = self.state.format_bar;
         // How much there is of what Focus takes away, and of the way out of it.
         // One is gone before the other comes, as they share a place.
-        let loud = (1. - self.now.quiet * 2.).clamp(0., 1.);
+        let not_quiet = (1. - self.now.quiet * 2.).clamp(0., 1.);
         let way_out = (self.now.quiet * 2. - 1.).clamp(0., 1.);
+        // The settings take the same place, and leave it the same way.
+        let under = (1. - self.now.screen * 2.).clamp(0., 1.);
+        let done = (self.now.screen * 2. - 1.).clamp(0., 1.);
+        let (loud, way_out) = (not_quiet.min(under), way_out.min(under));
+        let name = not_quiet.max(self.now.screen);
+        let quiet = self.quiet;
         div()
             .id("title-bar")
             .relative()
@@ -65,10 +74,11 @@ impl Workspace {
                     window.start_window_move();
                 }
             })
-            .when(settings || loud > 0., |el| {
-                let shown = if settings { 1. } else { loud };
-                let name = wordmark(text, theme.heading);
-                el.child(div().absolute().inset_0().opacity(shown).child(name))
+            .when(name > 0., |el| {
+                let sign = swap("wordmark", text, motion::SWITCH, move |text| {
+                    wordmark(text.clone(), theme.heading).into_any_element()
+                });
+                el.child(div().absolute().inset_0().opacity(name).child(sign))
             })
             .child(div().when(open && loud > 0., |el| {
                 let says = if self.list_shown() {
@@ -76,34 +86,25 @@ impl Workspace {
                 } else {
                     "Show the notes"
                 };
-                el.opacity(loud).child(
-                    press("sidebar-button", says, theme)
-                        .tooltip(tip(says, keys::shown("\\"), theme))
-                        .child(icon(&icons::SIDEBAR, theme.ink))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_sidebar(&ToggleSidebar, window, cx);
-                        })),
-                )
+                let el = el.opacity(loud);
+                let button = press("sidebar-button", says, theme)
+                    .tooltip(tip(says, keys::shown("\\"), theme))
+                    .child(icon(&icons::SIDEBAR, theme.ink))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_sidebar(&ToggleSidebar, window, cx);
+                    }));
+                el.child(unless(!settings, button))
             }))
-            .child(
+            .child(unless(
+                !settings,
                 div()
                     .id("tools")
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .when(settings, |el| {
+                    .opacity(loud)
+                    .when(loud > 0., |el| {
                         el.child(
-                            press("done", "Done", theme)
-                                // Readable whatever font the writer tries.
-                                .font_family(Settings::default().font_family)
-                                .child("Done")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_settings(&CloseSettings, window, cx);
-                                })),
-                        )
-                    })
-                    .when(!settings && loud > 0., |el| {
-                        el.opacity(loud).child(
                             press("settings-button", "Settings", theme)
                                 .tooltip(tip("Settings", keys::shown(","), theme))
                                 .child(icon(&icons::SETTINGS, theme.ink))
@@ -130,8 +131,26 @@ impl Workspace {
                                 })),
                         )
                     }),
-            )
-            .when(open && (way_out > 0. || self.quiet), |el| {
+            ))
+            .when(done > 0. || settings, |el| {
+                let button = press("done", "Done", theme)
+                    // Readable whatever font the writer tries.
+                    .font_family(Settings::default().font_family)
+                    .child("Done")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_settings(&CloseSettings, window, cx);
+                    }));
+                el.child(
+                    div()
+                        .id("way-back")
+                        .absolute()
+                        .top(px((HEIGHT - 1. - PRESS) / 2.))
+                        .right(px(RIGHT - 8.))
+                        .opacity(done)
+                        .child(unless(settings, button)),
+                )
+            })
+            .when(open && (way_out > 0. || quiet && !settings), |el| {
                 // Over the others while they go, so that nothing shifts.
                 el.child(
                     div()
@@ -140,14 +159,15 @@ impl Workspace {
                         .top(px((HEIGHT - 1. - PRESS) / 2.))
                         .right(px(RIGHT - 8.))
                         .opacity(way_out)
-                        .child(
+                        .child(unless(
+                            !settings,
                             press("focus-button", "Exit Focus", theme)
                                 .tooltip(tip("Exit Focus", "Esc".into(), theme))
                                 .child(icon(&icons::LEAVE, theme.ink))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.toggle_focus(&ToggleFocus, window, cx);
                                 })),
-                        ),
+                        )),
                 )
             })
     }
@@ -173,7 +193,7 @@ impl Workspace {
         let margin = (width - page.width) / 2.;
         let scale = (margin / px(RIBBON_WIDTH) * MOST_OF_MARGIN).min(1.);
         let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
-        let left = px(RIBBON_LEFT * scale);
+        let left = px(between(RIBBON_LEFT, RIBBON_BESIDE_MARKS, now.marks) * scale);
         // Focus draws all of it back into the binding.
         let shown = between(TAIL * scale, high, now.ribbon) * (1. - now.quiet);
         // Without a bookmark it is only half there, unless the pointer is on it.
@@ -326,8 +346,8 @@ fn wordmark(font: Font, color: Hsla) -> impl IntoElement {
             log::error!("couldn't draw the name: {error}");
         }
     })
-    .absolute()
-    .inset_0()
+    .w_full()
+    .h(px(HEIGHT - 1.))
 }
 
 /// What a sign means, for a pointer that rests on it.
@@ -335,10 +355,13 @@ struct Tip {
     says: &'static str,
     keys: SharedString,
     theme: Theme,
+    part: Moving,
 }
 
 impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.part.go(1., motion::MENU, cx);
+        let part = self.part.now(window, cx);
         let theme = self.theme;
         let says = div()
             .flex()
@@ -358,7 +381,10 @@ impl Render for Tip {
                 el.child(div().text_color(theme.soft).child(self.keys.clone()))
             });
         // Under the pointer, clear of the sign it is about and those beside it.
-        div().pt(px(18.)).child(says)
+        div()
+            .pt(px(18.))
+            .when(part < 1., |el| el.opacity(part))
+            .child(says)
     }
 }
 
@@ -370,7 +396,13 @@ pub(super) fn tip(
     let keys = SharedString::from(keys);
     move |_, cx| {
         let keys = keys.clone();
-        cx.new(|_| Tip { says, keys, theme }).into()
+        cx.new(|_| Tip {
+            says,
+            keys,
+            theme,
+            part: Moving::at(0.),
+        })
+        .into()
     }
 }
 

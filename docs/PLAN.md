@@ -146,6 +146,9 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] **The icon**, a nib cut out of the ribbon, [drawn separately](../assets/icon/README.md) and chosen by the owner. Checked as macOS draws it for the built app, at every size
 - [x] **The ribbon** thicker, and tucked under the top row on a note without a bookmark, chosen by the owner from mock-ups on 2026-12-29. [How it works](DESIGN.md#the-ribbon)
 - [x] **Movement**, from the owner's list, with the ribbon first. [What moves](DESIGN.md#what-moves), and [what it costs](PERFORMANCE.md#after-the-animations). Looked at frame by frame off screen
+- [x] **Everything else that jumped**, after the owner found gaps on 2026-12-29: the stroke in the list, its views, Settings and all that is in it, menus, bars, messages and more
+- [x] **System, Light and Dark** in Settings
+- [ ] **The rest of Markdown**, asked for by the owner on 2026-12-29: lines, underlined headings, tables, pictures, footnotes, plain addresses, HTML, character codes, note boxes
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.
 

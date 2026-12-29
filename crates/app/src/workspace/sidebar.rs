@@ -6,6 +6,7 @@ use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
+use crate::ease::{Seen, appearing, solid};
 use crate::icons::{self, icon};
 use crate::motion::between;
 use gpui::{BoxShadow, MouseButton, Pixels, Point, deferred, hsla, point};
@@ -24,7 +25,7 @@ const STEP: f32 = 16.;
 /// More notes than anyone reads through. Another word finds it sooner.
 const MOST: usize = 100;
 
-const VIEWS: [View; 3] = [View::Timeline, View::Folders, View::Bookmarks];
+pub(super) const VIEWS: [View; 3] = [View::Timeline, View::Folders, View::Bookmarks];
 
 /// The menu under the view's name.
 pub(super) struct ViewMenu {
@@ -32,6 +33,13 @@ pub(super) struct ViewMenu {
     at: Option<usize>,
     /// What had the keyboard before.
     back: Option<FocusHandle>,
+}
+
+/// What the menu shows: the view it is on, and where the arrow keys are.
+#[derive(Clone, Copy)]
+pub(super) struct MenuNow {
+    view: View,
+    at: Option<usize>,
 }
 
 /// Looking for notes, in the row where the view's name was.
@@ -558,6 +566,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.follow_rows(window, cx);
+        let menu = self.menu.as_ref().map(|menu| MenuNow {
+            view: self.state.view,
+            at: menu.at,
+        });
+        let menu = self.menus.follow(menu, motion::MENU, window, cx);
+        let (says, more) = self.list_says(cx);
+        let says = self.rows.says.follow(says, motion::SEARCH, window, cx);
+        let more = self.rows.more.follow(more, motion::SEARCH, window, cx);
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -587,8 +603,8 @@ impl Workspace {
                         ),
                 ),
             )
-            .child(self.list_of_notes(theme, cx))
-            .children(self.view_menu(theme, cx))
+            .child(self.list_of_notes(says, more, theme, cx))
+            .children(menu.map(|seen| self.view_menu(seen, theme, cx)))
             .into_any_element()
     }
 
@@ -634,16 +650,21 @@ impl Workspace {
                     .ml(px(-8.))
                     .min_w_0()
                     .flex_shrink(1.)
-                    .gap(px(10.))
-                    .child(
-                        div()
+                    .child(swap("name", name, motion::MENU, move |name| {
+                        let name = div()
                             .min_w_0()
                             .truncate()
                             .text_size(px(18.))
                             .line_height(px(26.))
-                            .child(name),
-                    )
-                    .child(icon(&icons::DOWN, theme.ink))
+                            .child(name.clone());
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(name)
+                            .child(icon(&icons::DOWN, theme.ink))
+                            .into_any_element()
+                    }))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                         let shut = this.menu_shut.take();
                         // The press that shut the menu doesn't open it again.
@@ -703,10 +724,14 @@ impl Workspace {
     }
 
     /// Hangs over the list, from the view's name.
-    fn view_menu(&self, theme: Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let menu = self.menu.as_ref()?;
+    fn view_menu(
+        &self,
+        (menu, part, live): (MenuNow, f32, bool),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let items = VIEWS.into_iter().enumerate().map(|(ix, view)| {
-            let now = self.state.view == view;
+            let now = menu.view == view;
             div()
                 .id(("view", ix))
                 .role(Role::MenuItemRadio)
@@ -714,16 +739,14 @@ impl Workspace {
                 .aria_toggled(now.into())
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(VIEWS.len())
-                .when(menu.at == Some(ix), |el| {
-                    el.aria_active_descendant().bg(theme.hover)
-                })
+                .when(menu.at == Some(ix), |el| el.aria_active_descendant())
                 .flex()
                 .items_center()
                 .h(px(36.))
                 .pl(px(13.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .child(glow(theme.hover, 6., 0.))
+                .child(glow(theme.hover, 6., 0.).held(menu.at == Some(ix)))
                 .child(
                     div()
                         .flex_none()
@@ -745,14 +768,17 @@ impl Workspace {
         };
         let menu = div()
             .id("views")
-            .key_context("ViewMenu")
-            .track_focus(&self.menu_focus)
+            .when(live, |el| {
+                el.key_context("ViewMenu").track_focus(&self.menu_focus)
+            })
             .role(Role::Menu)
             .aria_label("Views")
             .occlude()
             .absolute()
             .left(px(LEFT))
-            .top(px(126.67 - title_bar::HEIGHT))
+            // It opens downwards, a little way.
+            .top(px(126.67 - title_bar::HEIGHT - 6. * (1. - part)))
+            .when(part < 1., |el| el.opacity(solid(part, live)))
             .w(px(178.))
             .px(px(5.))
             .py(px(5.))
@@ -763,17 +789,25 @@ impl Workspace {
             .shadow(vec![shadow(4., 11., 0.09)])
             .text_size(px(15.))
             .line_height(px(24.))
-            .on_mouse_down_out(
-                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.close_menu(window, cx);
-                    this.menu_shut = Some(event.position);
-                }),
-            )
+            .when(live, |el| {
+                el.on_mouse_down_out(cx.listener(
+                    |this, event: &gpui::MouseDownEvent, window, cx| {
+                        this.close_menu(window, cx);
+                        this.menu_shut = Some(event.position);
+                    },
+                ))
+            })
             .children(items);
-        Some(deferred(menu))
+        deferred(unless(live, menu))
     }
 
-    fn list_of_notes(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn list_of_notes(
+        &self,
+        says: Seen<&'static str>,
+        more: Seen<String>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let tree = !self.tree.is_empty();
         let count = if tree {
             self.tree.len()
@@ -784,7 +818,47 @@ impl Workspace {
             .current()
             .is_some_and(|path| self.row_of(path).is_some())
             || self.folder_row().is_some();
-        let (says, more) = self.list_says(cx);
+        let list = uniform_list(
+            if tree { "folders" } else { "notes" },
+            count,
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                let this_year = dates::this_year();
+                let scrolled = this.scrolled();
+                let height = height(!this.tree.is_empty());
+                range
+                    .filter_map(|row| {
+                        let el = this.row(row, this_year, theme, window, cx)?;
+                        Some(match this.rows.spot(row, scrolled) {
+                            Some(spot) => moved(spot, row, height, el),
+                            None => el,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.list)
+        .with_decoration(Passing {
+            workspace: cx.weak_entity(),
+            theme,
+        })
+        .size_full();
+        // From one view to another, the rows there were go before these come.
+        let turn = self.rows.turn();
+        let rows = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(turn.left))
+                    .size_full()
+                    .when(turn.strength < 1., |el| el.opacity(turn.strength))
+                    .child(list),
+            )
+            .children(self.rows.leaving(theme));
         div()
             .id("list")
             .key_context("List")
@@ -792,6 +866,7 @@ impl Workspace {
             .role(if tree { Role::Tree } else { Role::ListBox })
             .aria_label("Notes")
             .aria_size_of_set(count)
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -800,55 +875,36 @@ impl Workspace {
             .when(!chosen, |el| {
                 focus_ring(el, theme).mx(px(-RING)).mt(px(-RING))
             })
-            .children(says.map(|says| {
-                div()
+            .children(says.map(|(says, part, live)| {
+                let el = div()
                     .id("list-says")
                     .role(Role::Status)
                     .aria_label(says)
-                    .flex_none()
                     .px(px(LEFT))
                     .pt(px(14.))
                     .text_size(px(15.))
                     .line_height(px(24.))
                     .text_color(theme.soft)
-                    .child(says)
+                    .opacity(part)
+                    .child(says);
+                // Over an empty list nothing has to make room for it.
+                if live && count > 0 {
+                    unfold("says", part, el).into_any_element()
+                } else {
+                    el.absolute().top_0().left_0().into_any_element()
+                }
             }))
-            .child(
-                uniform_list(
-                    if tree { "folders" } else { "notes" },
-                    count,
-                    cx.processor(move |this, range: Range<usize>, window, cx| {
-                        let this_year = dates::this_year();
-                        let scrolled = this.scrolled();
-                        let height = height(!this.tree.is_empty());
-                        range
-                            .filter_map(|row| {
-                                let el = this.row(row, this_year, theme, window, cx)?;
-                                Some(match this.rows.spot(row, scrolled) {
-                                    Some(spot) => moved(spot, row, height, el),
-                                    None => el,
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.list)
-                .with_decoration(Passing {
-                    workspace: cx.weak_entity(),
-                    theme,
-                })
-                .flex_1()
-                .min_h_0(),
-            )
-            .children(more.map(|more| {
-                div()
-                    .flex_none()
+            .child(rows)
+            .children(more.map(|(more, part, _)| {
+                let el = div()
                     .px(px(LEFT))
                     .py(px(10.))
                     .text_size(px(13.))
                     .line_height(px(20.))
                     .text_color(theme.soft)
-                    .child(more)
+                    .opacity(part)
+                    .child(more);
+                unfold("more", part, el)
             }))
     }
 
@@ -923,12 +979,15 @@ impl Workspace {
             .child(glow(theme.hover, 0., 0.))
             // What the list is on shows in the page, which has the keyboard.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
-        let ring = || {
-            div()
+        let ring = |on| {
+            let ring = div()
                 .absolute()
                 .inset_0()
                 .border_2()
-                .border_color(theme.accent)
+                .border_color(theme.accent);
+            turned("ring", on, motion::HOVER, ring, |el, part| {
+                el.opacity(part).when(part <= 0., |el| el.invisible())
+            })
         };
         let (ix, level) = match self.tree.get(row) {
             Some(Branch::Folder { path, level, open }) => {
@@ -939,12 +998,13 @@ impl Workspace {
                     .aria_label(face.title.clone())
                     .aria_level(level + 1)
                     .aria_expanded(open)
-                    .when(on, |el| el.aria_active_descendant().child(ring()))
+                    .when(on, |el| el.aria_active_descendant())
+                    .child(ring(on))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.on_folder = None;
                         this.turn_folder(&path, !open, cx);
                     }));
-                return Some(face.show(el, theme).into_any_element());
+                return Some(face.show(el, self.rows.stroked(), theme).into_any_element());
             }
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
             None => (*self.listed.get(row)?, None),
@@ -954,7 +1014,9 @@ impl Workspace {
         let on = open && keyboard && self.folder_row().is_none();
         if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
             let field = div().flex_1().h(px(24.)).child(renaming.editor.clone());
-            let el = face.frame(el, theme).bg(theme.paper);
+            let ground = div().absolute().inset_0().bg(theme.paper);
+            let el = el.child(appearing("ground", motion::HOVER, ground));
+            let el = face.frame(el, self.rows.stroked(), theme);
             return Some(el.child(field).into_any_element());
         }
         let says = match (&face.day, entry.folder.as_str()) {
@@ -977,7 +1039,8 @@ impl Workspace {
                     .aria_size_of_set(self.listed.len())
             })
             .aria_selected(open)
-            .when(on, |el| el.aria_active_descendant().child(ring()))
+            .when(on, |el| el.aria_active_descendant())
+            .child(ring(on))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     this.start_renaming(path.clone(), window, cx);
@@ -985,7 +1048,7 @@ impl Workspace {
                     this.open_listed(at, true, window, cx);
                 }
             }));
-        Some(face.show(el, theme).into_any_element())
+        Some(face.show(el, self.rows.stroked(), theme).into_any_element())
     }
 }
 
@@ -996,7 +1059,7 @@ pub(super) fn height(tree: bool) -> f32 {
 
 impl Face {
     /// Everything of a row but its words.
-    fn frame<E: Styled + ParentElement>(&self, el: E, theme: Theme) -> E {
+    fn frame<E: Styled + ParentElement>(&self, el: E, stroked: bool, theme: Theme) -> E {
         let mut el = el
             .relative()
             .flex()
@@ -1007,18 +1070,22 @@ impl Face {
             .pr(px(RIGHT))
             .text_size(px(if self.height == ROW { 16. } else { 15. }))
             .line_height(px(24.));
-        if self.open {
+        if self.open && stroked {
             el = el.child(stroke(self.height, theme.accent));
         }
         match self.sign {
             Some(Sign::Folder { open }) => {
-                let turn = if open { &icons::DOWN } else { &icons::RIGHT };
+                let arrow = icon(&icons::DOWN, theme.soft);
+                let arrow = turned("arrow", open, motion::FOLDER, arrow, |el, part| {
+                    let turn = gpui::radians(-std::f32::consts::FRAC_PI_2 * (1. - part));
+                    el.with_transformation(gpui::Transformation::rotate(turn))
+                });
                 let turn = div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(12.))
-                    .child(icon(turn, theme.soft));
+                    .child(arrow);
                 el.child(turn)
                     .child(div().ml(px(8.)).child(icon(&icons::FOLDER, theme.soft)))
             }
@@ -1035,9 +1102,9 @@ impl Face {
         }
     }
 
-    pub(super) fn show<E: Styled + ParentElement>(self, el: E, theme: Theme) -> E {
+    pub(super) fn show<E: Styled + ParentElement>(self, el: E, stroked: bool, theme: Theme) -> E {
         let folder = matches!(self.sign, Some(Sign::Folder { .. }));
-        let el = self.frame(el, theme).child(
+        let el = self.frame(el, stroked, theme).child(
             div()
                 // A name of only spaces would leave nothing to click but the row.
                 .flex_1()

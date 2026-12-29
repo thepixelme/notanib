@@ -56,11 +56,17 @@ pub struct Entry {
     colors: Result<Pair, String>,
 }
 
+pub fn is_dark(appearance: WindowAppearance) -> bool {
+    use WindowAppearance::{Dark, VibrantDark};
+    matches!(appearance, Dark | VibrantDark)
+}
+
 impl Pair {
     fn at(&self, appearance: WindowAppearance) -> Theme {
-        match appearance {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => self.dark,
-            WindowAppearance::Light | WindowAppearance::VibrantLight => self.light,
+        if is_dark(appearance) {
+            self.dark
+        } else {
+            self.light
         }
     }
 }

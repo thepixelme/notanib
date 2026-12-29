@@ -18,6 +18,15 @@ pub(super) struct LinkBar {
     _edits: Subscription,
 }
 
+/// What the strip shows.
+#[derive(Clone)]
+pub(super) struct LinkLine {
+    field: Entity<Editor>,
+    old: bool,
+    /// What it goes to, as typed, if that can be opened.
+    opens: Option<String>,
+}
+
 #[derive(Clone, Copy)]
 enum Does {
     Block(Block),
@@ -84,6 +93,7 @@ impl Workspace {
             return;
         }
         self.state.source = source;
+        self.fade_in(cx);
         if let Some(note) = &self.note {
             note.editor
                 .update(cx, |editor, cx| editor.set_formatted(!source, cx));
@@ -233,52 +243,71 @@ impl Workspace {
         }
     }
 
-    pub(super) fn link_bar(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn link_line(&self, cx: &App) -> Option<LinkLine> {
         let bar = self.link_bar.as_ref()?;
         self.note.as_ref()?;
         let address = bar.field.read(cx).text().to_string();
-        let opens = is_address(&address);
-        Some(
-            div()
-                .id("link-bar")
-                .key_context("LinkBar")
-                .role(Role::Group)
-                .aria_label("Link")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .h(px(BAR))
-                .pl(px(self.bar_margin()))
-                .pr(px(14.))
-                .bg(theme.notice)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(20.))
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .child(bar.field.clone()),
+        Some(LinkLine {
+            field: bar.field.clone(),
+            old: bar.old,
+            opens: Some(address).filter(|address| is_address(address)),
+        })
+    }
+
+    pub(super) fn link_bar(
+        &self,
+        (line, part, live): (LinkLine, f32, bool),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let LinkLine { field, old, opens } = line;
+        let can_open = opens.is_some();
+        // Its place is kept while what is typed can't be opened.
+        let open = old.then(|| {
+            let open =
+                button("open-link", "Open", theme).on_click(cx.listener(move |_, _, _, cx| {
+                    if let Some(address) = &opens {
+                        cx.open_url(address);
+                    }
+                }));
+            let open = div().child(unless(can_open, open));
+            turned("can-open", can_open, motion::HOVER, open, |el, part| {
+                el.opacity(part).when(part <= 0., |el| el.invisible())
+            })
+        });
+        let el = div()
+            .id("link-bar")
+            .when(live, |el| el.key_context("LinkBar"))
+            .role(Role::Group)
+            .aria_label("Link")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .h(px(BAR))
+            .pl(px(self.bar_margin()))
+            .pr(px(14.))
+            .bg(theme.notice)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(20.))
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .child(field),
+            )
+            .children(open)
+            .when(old, |el| {
+                el.child(
+                    button("remove-link", "Remove", theme)
+                        .on_click(cx.listener(|this, _, window, cx| this.set_link("", window, cx))),
                 )
-                .when(bar.old && opens, |el| {
-                    el.child(
-                        button("open-link", "Open", theme)
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&address))),
-                    )
-                })
-                .when(bar.old, |el| {
-                    el.child(
-                        button("remove-link", "Remove", theme).on_click(
-                            cx.listener(|this, _, window, cx| this.set_link("", window, cx)),
-                        ),
-                    )
-                })
-                .child(button("link-done", "Done", theme).on_click(
-                    cx.listener(|this, _, window, cx| this.confirm_link(&ConfirmLink, window, cx)),
-                ))
-                .into_any_element(),
-        )
+            })
+            .child(button("link-done", "Done", theme).on_click(
+                cx.listener(|this, _, window, cx| this.confirm_link(&ConfirmLink, window, cx)),
+            ));
+        bar_in("link", part, live, el)
     }
 }
 
@@ -308,8 +337,14 @@ fn tool(
     on: bool,
     theme: Theme,
 ) -> gpui::Stateful<gpui::Div> {
+    let ground = div()
+        .absolute()
+        .inset(px(-RING))
+        .rounded(px(6.))
+        .bg(theme.row);
     let el = div()
         .id(name)
+        .relative()
         .role(Role::Button)
         .aria_label(label)
         .aria_toggled(on.into())
@@ -321,14 +356,21 @@ fn tool(
         .py(px(1.))
         .rounded(px(6.))
         .text_size(px(12.))
-        .text_color(if on { theme.ink } else { theme.soft })
         .cursor_pointer()
-        .when(on, |el| el.bg(theme.row))
-        .when(!on, |el| el.child(glow(theme.hover, 6., RING)))
+        .child(glow(theme.hover, 6., RING))
+        .child(turned("on", on, motion::HOVER, ground, |el, part| {
+            el.opacity(part)
+        }))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
             window.prevent_default();
         })
-        .child(name);
+        .child(turned(
+            "name",
+            on,
+            motion::HOVER,
+            div().child(name),
+            move |el, part| el.text_color(blend(theme.soft, theme.ink, part)),
+        ));
     focus_ring(el, theme)
 }
 

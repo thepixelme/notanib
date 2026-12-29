@@ -4,12 +4,14 @@
 
 use super::title_bar::press;
 use super::*;
+use crate::ease::{Mark, marks, solid, underline};
 use crate::icons::{self, icon};
 use crate::themes::{DEFAULT, Entry};
 use gpui::{
     Anchor, BoxShadow, KeyDownEvent, MouseButton, MouseDownEvent, ScrollHandle, anchored, deferred,
     hsla, point,
 };
+use std::rc::Rc;
 
 /// The widest the screen's own columns get.
 const WIDTH: f32 = 920.;
@@ -33,12 +35,20 @@ const FONTS: [&str; 7] = [
 ];
 
 const SPACINGS: [(&str, f32); 3] = [("Close", 1.4), ("Normal", 1.57), ("Open", 1.8)];
+const APPEARANCES: [(&str, Appearance); 3] = [
+    ("System", Appearance::System),
+    ("Light", Appearance::Light),
+    ("Dark", Appearance::Dark),
+];
 const LENGTHS: [(&str, f32); 3] = [("Short", 60.), ("Medium", 75.), ("Long", 93.)];
 
 pub(super) struct Screen {
     scroll: ScrollHandle,
     fonts: Option<FontMenu>,
+    font_menus: There<FontMenu>,
     fonts_focus: FocusHandle,
+    /// What the button for the original settings says, while there is one.
+    turns: There<&'static str>,
     /// What there was before going back to the original settings.
     before: Option<Before>,
     /// Where the mouse was pressed to shut the menu.
@@ -49,14 +59,31 @@ struct Before {
     settings: Settings,
     zoom: i32,
     theme: Option<String>,
+    appearance: Appearance,
 }
 
+#[derive(Clone)]
 struct FontMenu {
-    names: Vec<SharedString>,
+    names: Rc<[SharedString]>,
     /// How many of them are ours.
     ours: usize,
     at: Option<usize>,
     list: UniformListScrollHandle,
+}
+
+/// What of the setting can't be on the way from one to another.
+#[derive(Clone)]
+struct Sample {
+    font: gpui::Font,
+    length: f32,
+    width: gpui::Pixels,
+}
+
+impl PartialEq for Sample {
+    fn eq(&self, other: &Self) -> bool {
+        // The width goes with the size as well, which glides.
+        self.font == other.font && self.length == other.length
+    }
 }
 
 impl Workspace {
@@ -75,6 +102,8 @@ impl Workspace {
         self.screen = Some(Screen {
             scroll: ScrollHandle::new(),
             fonts: None,
+            font_menus: There::default(),
+            turns: There::default(),
             fonts_focus: cx.focus_handle(),
             before: None,
             fonts_shut: None,
@@ -89,7 +118,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.screen = None;
+        if let Some(mut screen) = self.screen.take() {
+            screen.fonts = None;
+            self.screen_left = Some(screen);
+        }
         self.focus_note(window, cx);
         cx.notify();
     }
@@ -140,6 +172,7 @@ impl Workspace {
         self.settings == Settings::default()
             && self.state.zoom == 0
             && self.themes.chosen_id() == DEFAULT
+            && self.state.appearance == Appearance::System
     }
 
     /// Everything as it came, or, straight after that, as it was before.
@@ -154,11 +187,13 @@ impl Workspace {
                     settings: Settings::default(),
                     zoom: 0,
                     theme: None,
+                    appearance: Appearance::System,
                 },
                 Some(Before {
                     settings: self.settings.clone(),
                     zoom: self.state.zoom,
                     theme: self.state.theme.clone(),
+                    appearance: self.state.appearance,
                 }),
             ),
         };
@@ -168,6 +203,7 @@ impl Workspace {
         if theme != self.themes.chosen_id() {
             self.use_theme(&theme, window, cx);
         }
+        self.use_appearance(to.appearance, window, cx);
         self.remember();
         if let Some(screen) = &mut self.screen {
             screen.before = before;
@@ -193,7 +229,7 @@ impl Workspace {
             return;
         };
         screen.fonts = Some(FontMenu {
-            names,
+            names: names.into(),
             ours,
             at: at.filter(|_| by_key),
             list,
@@ -264,30 +300,16 @@ impl Workspace {
 
     // Drawing.
 
-    pub(super) fn settings_screen(
-        &mut self,
-        notice: Option<AnyElement>,
-        theme: Theme,
-        window: &mut Window,
+    /// The screen, or what is left of it on its way out.
+    fn shown_screen(&mut self) -> Option<&mut Screen> {
+        self.screen.as_mut().or(self.screen_left.as_mut())
+    }
+
+    pub(super) fn settings_keys(
+        el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let view = window.viewport_size().width;
-        let width = (view - crate::editor::side_margin(view) * 2.).min(px(WIDTH));
-        let text = Typography::get(cx).text;
-        // The screen's own words keep the face the app came with, so that a
-        // font of only signs can't hide the way back.
-        let own = gpui::Font {
-            family: Settings::default().font_family.into(),
-            ..text
-        };
-        let scroll = self.screen.as_ref().map(|screen| screen.scroll.clone());
-        div()
-            .id("settings")
-            .key_context("Settings")
-            .track_focus(&self.focus)
-            .role(Role::Group)
-            .aria_label("Settings")
-            .on_action(cx.listener(Self::open_settings))
+    ) -> gpui::Stateful<gpui::Div> {
+        el.on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.pick_theme(&chosen.id, window, cx);
@@ -317,22 +339,60 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &CloseFonts, window, cx| {
                 this.close_fonts(window, cx);
             }))
+    }
+
+    /// Everything under the title bar. It takes the notice when it has one.
+    pub(super) fn settings_page(
+        &mut self,
+        notice: &mut Option<AnyElement>,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let live = self.screen.is_some();
+        if live {
+            self.screen_left = None;
+        } else if self.now.screen <= 0. {
+            self.screen_left = None;
+            return None;
+        }
+        let undo = "Undo";
+        let turns = match &self.screen {
+            Some(screen) if screen.before.is_some() => Some(undo),
+            Some(_) if !self.is_original() => Some("Use the original settings"),
+            _ => None,
+        };
+        let screen = self.shown_screen()?;
+        let scroll = screen.scroll.clone();
+        let turns = screen.turns.follow(turns, motion::MENU, window, cx);
+        let fonts = screen.fonts.clone();
+        let fonts = screen.font_menus.follow(fonts, motion::MENU, window, cx);
+        let view = window.viewport_size().width;
+        let width = (view - crate::editor::side_margin(view) * 2.).min(px(WIDTH));
+        // The screen's own words keep the face the app came with, so that a
+        // font of only signs can't hide the way back.
+        let own = gpui::Font {
+            family: Settings::default().font_family.into(),
+            ..Typography::get(cx).text
+        };
+        // Once the page is out of the way, it comes up into its place.
+        let part = ((self.now.screen - 0.3) / 0.7).clamp(0., 1.);
+        let el = div()
+            .absolute()
+            .top(px(12. * (1. - part)))
+            .left_0()
             .flex()
             .flex_col()
             .size_full()
-            .bg(theme.paper)
-            .font_family(".SystemUIFont")
-            .text_size(px(13.))
-            .text_color(theme.ink)
-            .child(self.title_bar(theme, cx))
-            .children(notice)
+            .when(part < 1., |el| el.opacity(part))
+            .children(notice.take_if(|_| live))
             .child(
                 div()
                     .id("settings-page")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .when_some(scroll.as_ref(), |el, scroll| el.track_scroll(scroll))
+                    .track_scroll(&scroll)
                     .font(own)
                     .text_size(px(16.))
                     .line_height(px(24.))
@@ -344,25 +404,21 @@ impl Workspace {
                             .mx_auto()
                             .pt(px(30.))
                             .pb(px(48.))
-                            .child(self.settings_head(theme, cx))
-                            .child(self.theme_cards(theme, window, cx))
-                            .child(self.type_rows(width, theme, cx))
+                            .child(self.settings_head(turns, theme, cx))
+                            .child(self.theme_cards(theme, cx))
+                            .child(self.type_rows(width, fonts, theme, cx))
                             .child(self.sample_page(width, theme, window, cx)),
                     ),
-            )
-            .into_any_element()
+            );
+        Some(unless(live, el))
     }
 
-    fn settings_head(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let undo = self
-            .screen
-            .as_ref()
-            .is_some_and(|screen| screen.before.is_some());
-        let says = if undo {
-            "Undo"
-        } else {
-            "Use the original settings"
-        };
+    fn settings_head(
+        &self,
+        turns: Option<(&'static str, f32, bool)>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         div()
             .flex()
             .flex_wrap()
@@ -376,41 +432,58 @@ impl Workspace {
                     .text_color(theme.heading)
                     .child("Settings"),
             )
-            .when(undo || !self.is_original(), |el| {
-                el.child(
-                    quiet_button("original", says, theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.turn_back(window, cx))),
-                )
-            })
+            .children(turns.map(|(says, part, live)| {
+                let says_so = swap("says", says, motion::MENU, |says| {
+                    div()
+                        .flex()
+                        .justify_end()
+                        .whitespace_nowrap()
+                        .child(*says)
+                        .into_any_element()
+                });
+                let el = quiet_button("original", says, theme)
+                    .when(part < 1., |el| el.opacity(part))
+                    .child(says_so)
+                    .on_click(cx.listener(|this, _, window, cx| this.turn_back(window, cx)));
+                unless(live, el)
+            }))
     }
 
-    fn theme_cards(
-        &self,
-        theme: Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn theme_cards(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        use gpui::WindowAppearance::{Dark, Light};
         let chosen = self.themes.chosen_id();
         let cards = self.themes.entries().iter().enumerate();
         let cards = cards.filter_map(|(ix, entry)| {
-            let colors = self.themes.look(entry, window.appearance())?;
+            let (light, dark) = (
+                self.themes.look(entry, Light)?,
+                self.themes.look(entry, Dark)?,
+            );
+            let colors = light.toward(dark, self.now.dark);
             let id = entry.id.clone();
             let card = card(ix, entry, colors, entry.id == chosen, theme);
             Some(card.on_click(cx.listener(move |this, _, window, cx| {
                 this.pick_theme(&id, window, cx);
             })))
         });
+        let cards = cards.collect::<Vec<_>>();
         div()
             .flex()
             .flex_col()
             .mt(px(22.))
-            .child(section("Theme", theme).child(
-                quiet_button("add-theme", "Add a theme\u{2026}", theme).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.install_theme(&InstallTheme, window, cx)
-                    }),
-                ),
-            ))
+            .child(section("Theme", theme).child(self.words(
+                "appearance",
+                "Light or dark",
+                APPEARANCES,
+                self.state.appearance,
+                theme,
+                cx,
+                |this, value, window, cx| {
+                    if let Some(screen) = &mut this.screen {
+                        screen.before = None;
+                    }
+                    this.use_appearance(value, window, cx);
+                },
+            )))
             .child(
                 div()
                     .id("themes")
@@ -422,6 +495,15 @@ impl Workspace {
                     .gap_y(px(12.))
                     .mt(px(14.))
                     .children(cards),
+            )
+            .child(
+                div().flex().mt(px(8.)).ml(px(-8.)).child(
+                    quiet_button("add-theme", "Add a theme\u{2026}", theme)
+                        .child("Add a theme\u{2026}")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.install_theme(&InstallTheme, window, cx);
+                        })),
+                ),
             )
     }
 
@@ -435,6 +517,7 @@ impl Workspace {
     fn type_rows(
         &self,
         width: gpui::Pixels,
+        fonts: Option<(FontMenu, f32, bool)>,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -461,8 +544,12 @@ impl Workspace {
                     .role(Role::Status)
                     .aria_label(format!("Text size {size}"))
                     .w(px(38.))
-                    .text_center()
-                    .child(SharedString::from(size.to_string())),
+                    .child(swap("number", size, motion::MENU, |size| {
+                        div()
+                            .text_center()
+                            .child(SharedString::from(size.to_string()))
+                            .into_any_element()
+                    })),
             )
             .child(step("larger", "Larger text", "+", 1.));
         let spacing = self.words(
@@ -472,7 +559,9 @@ impl Workspace {
             self.settings.line_height,
             theme,
             cx,
-            |settings, value| settings.line_height = value,
+            |this, value, window, cx| {
+                this.change_settings(window, cx, |settings| settings.line_height = value);
+            },
         );
         let length = self.words(
             "length",
@@ -481,7 +570,9 @@ impl Workspace {
             self.settings.line_length,
             theme,
             cx,
-            |settings, value| settings.line_length = value,
+            |this, value, window, cx| {
+                this.change_settings(window, cx, |settings| settings.line_length = value);
+            },
         );
         div()
             .flex()
@@ -494,27 +585,34 @@ impl Workspace {
                     .flex_wrap()
                     .gap_x(px(GAP))
                     .mt(px(2.))
-                    .child(setting("Font", row, theme).child(self.font_button(theme, cx)))
+                    .child(setting("Font", row, theme).child(self.font_button(fonts, theme, cx)))
                     .child(setting("Text size", row, theme).child(size))
                     .child(setting("Space between lines", row, theme).child(spacing))
                     .child(setting("Line length", row, theme).child(length)),
             )
     }
 
-    /// A few words to choose one from.
+    /// A few words to choose one from. The line under the chosen one slides to
+    /// the next.
     #[expect(clippy::too_many_arguments)]
-    fn words(
+    fn words<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
         label: &'static str,
-        choices: [(&'static str, f32); 3],
-        now: f32,
+        choices: [(&'static str, T); 3],
+        now: T,
         theme: Theme,
         cx: &mut Context<Self>,
-        set: fn(&mut Settings, f32),
-    ) -> impl IntoElement + use<> {
+        set: fn(&mut Self, T, &mut Window, &mut Context<Self>),
+    ) -> impl IntoElement + use<T> {
+        let mark = Mark::default();
         let choices = choices.into_iter().enumerate().map(|(ix, (name, value))| {
             let chosen = now == value;
+            let word = div().relative().pt(px(2.)).pb(px(2.)).child(name);
+            let word = word.when(chosen, |el| el.child(marks(&mark)));
+            let word = turned("word", chosen, motion::MARK, word, move |el, part| {
+                el.text_color(blend(theme.soft, theme.ink, part))
+            });
             let el = div()
                 .id((id, ix))
                 .role(Role::RadioButton)
@@ -525,34 +623,28 @@ impl Workspace {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .child(glow(theme.hover, 6., RING))
-                .child(
-                    div()
-                        .border_b_2()
-                        .pt(px(2.))
-                        .border_color(if chosen {
-                            theme.accent
-                        } else {
-                            gpui::transparent_black()
-                        })
-                        .text_color(if chosen { theme.ink } else { theme.soft })
-                        .child(name),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.change_settings(window, cx, |settings| set(settings, value));
-                }));
+                .child(word)
+                .on_click(cx.listener(move |this, _, window, cx| set(this, value, window, cx)));
             focus_ring(el, theme)
         });
         div()
             .id(id)
             .role(Role::RadioGroup)
             .aria_label(label)
+            .relative()
             .flex()
             .gap(px(4.))
             .mr(px(-10.))
             .children(choices)
+            .child(underline(mark.clone(), theme.accent, motion::MARK))
     }
 
-    fn font_button(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn font_button(
+        &self,
+        fonts: Option<(FontMenu, f32, bool)>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let name = SharedString::from(self.settings.font_family.clone());
         let open = self
             .screen
@@ -566,9 +658,16 @@ impl Workspace {
                 press("font", "Font", theme)
                     .aria_label(format!("Font: {name}"))
                     .aria_expanded(open)
-                    .gap(px(10.))
-                    .child(face(&name, theme.ink).min_w_0().truncate())
-                    .child(icon(&icons::DOWN, theme.ink))
+                    .child(swap("name", name, motion::MENU, move |name| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(10.))
+                            .child(face(name, theme.ink).min_w_0().truncate())
+                            .child(icon(&icons::DOWN, theme.ink))
+                            .into_any_element()
+                    }))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                         let shut = this.screen.as_mut().and_then(|s| s.fonts_shut.take());
                         // The press that shut the menu doesn't open it again.
@@ -579,19 +678,27 @@ impl Workspace {
                         }
                     })),
             )
-            .children(self.font_menu(theme, cx))
+            .children(fonts.map(|seen| self.font_menu(seen, theme, cx)))
     }
 
-    fn font_menu(&self, theme: Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let screen = self.screen.as_ref()?;
-        let menu = screen.fonts.as_ref()?;
+    fn font_menu(
+        &self,
+        (menu, part, live): (FontMenu, f32, bool),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let focus = self
+            .screen
+            .as_ref()
+            .map(|screen| screen.fonts_focus.clone());
         let count = menu.names.len();
+        let shown = menu.clone();
         let rows = uniform_list(
             "fonts",
             count,
             cx.processor(move |this, range: Range<usize>, _, cx| {
                 range
-                    .filter_map(|ix| this.font_row(ix, theme, cx))
+                    .filter_map(|ix| this.font_row(&shown, ix, theme, cx))
                     .collect::<Vec<_>>()
             }),
         )
@@ -599,12 +706,14 @@ impl Workspace {
         .h(px(FONT_ROW * count.min(FONT_ROWS) as f32));
         let menu = div()
             .id("font-menu")
-            .key_context("FontMenu")
-            .track_focus(&screen.fonts_focus)
+            .when_some(focus.filter(|_| live), |el, focus| {
+                el.key_context("FontMenu").track_focus(&focus)
+            })
             .role(Role::ListBox)
             .aria_label("Fonts")
             .aria_size_of_set(count)
             .occlude()
+            .when(part < 1., |el| el.opacity(solid(part, live)))
             .w(px(270.))
             .p(px(5.))
             .bg(theme.paper)
@@ -621,25 +730,33 @@ impl Workspace {
             .on_key_down(
                 cx.listener(|this, event: &KeyDownEvent, _, cx| this.type_in_fonts(event, cx)),
             )
-            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                this.close_fonts(window, cx);
-                if let Some(screen) = &mut this.screen {
-                    screen.fonts_shut = Some(event.position);
-                }
-            }))
+            .when(live, |el| {
+                el.on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.close_fonts(window, cx);
+                    if let Some(screen) = &mut this.screen {
+                        screen.fonts_shut = Some(event.position);
+                    }
+                }))
+            })
             .child(rows);
         // Moved up when the window ends too soon under it.
         let menu = anchored()
             .anchor(Anchor::TopRight)
             .snap_to_window_with_margin(px(8.))
             .child(menu);
-        Some(deferred(
-            div().absolute().right_0().top(px(34.)).child(menu),
-        ))
+        // It opens downwards, a little way.
+        let top = px(34. - 6. * (1. - part));
+        let place = div().absolute().right_0().top(top);
+        place.child(deferred(unless(live, menu)))
     }
 
-    fn font_row(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.screen.as_ref()?.fonts.as_ref()?;
+    fn font_row(
+        &self,
+        menu: &FontMenu,
+        ix: usize,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let name = menu.names.get(ix)?.clone();
         let now = *name == *self.settings.font_family;
         // Only ours are drawn in themselves: among the rest are fonts of signs.
@@ -656,9 +773,7 @@ impl Workspace {
                 .aria_selected(now)
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(menu.names.len())
-                .when(menu.at == Some(ix), |el| {
-                    el.aria_active_descendant().bg(theme.hover)
-                })
+                .when(menu.at == Some(ix), |el| el.aria_active_descendant())
                 .relative()
                 .flex()
                 .items_center()
@@ -667,7 +782,7 @@ impl Workspace {
                 .px(px(10.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .child(glow(theme.hover, 6., 0.))
+                .child(glow(theme.hover, 6., 0.).held(menu.at == Some(ix)))
                 .when(ix == menu.ours && ix > 0, |el| {
                     el.child(
                         div()
@@ -702,34 +817,48 @@ impl Workspace {
         cx: &App,
     ) -> impl IntoElement + use<> {
         let typography = Typography::get(cx);
-        let page = Page::new(&typography, window.viewport_size(), false, window);
+        let page = Typography {
+            line_length: self.settings.line_length,
+            ..typography.clone()
+        };
+        let page = Page::new(&page, window.viewport_size(), false, window);
+        let sample = Sample {
+            font: typography.text.clone(),
+            length: self.settings.line_length,
+            width: page.width.min(width),
+        };
+        let lines = swap("lines", sample, motion::SWITCH, move |sample| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(typography.line_height * 0.6)
+                .w(sample.width)
+                .font(sample.font.clone())
+                .text_size(typography.size)
+                .line_height(typography.line_height)
+                .child(
+                    div()
+                        .text_size(typography.size * 1.7)
+                        .line_height(typography.line_height + typography.size * 0.5)
+                        .text_color(theme.heading)
+                        .child("This is how your notes look"),
+                )
+                .child(
+                    "The rain had stopped by the time we came to the old house on the hill. \
+                     Nobody had lived there for eleven years, and the garden had gone its own way.",
+                )
+                .child(
+                    "We found the key beneath a terracotta pot. From the kitchen window we could \
+                     see the sea.",
+                )
+                .into_any_element()
+        });
         div()
             .id("sample")
             .role(Role::Group)
             .aria_label("How your notes look")
-            .flex()
-            .flex_col()
-            .gap(typography.line_height * 0.6)
-            .w(page.width.min(width))
             .mt(px(30.))
-            .font(typography.text)
-            .text_size(typography.size)
-            .line_height(typography.line_height)
-            .child(
-                div()
-                    .text_size(typography.size * 1.7)
-                    .line_height(typography.line_height + typography.size * 0.5)
-                    .text_color(theme.heading)
-                    .child("This is how your notes look"),
-            )
-            .child(
-                "The rain had stopped by the time we came to the old house on the hill. Nobody had \
-                 lived there for eleven years, and the garden had gone its own way.",
-            )
-            .child(
-                "We found the key beneath a terracotta pot. From the kitchen window we could see \
-                 the sea.",
-            )
+            .child(lines)
     }
 }
 
@@ -788,7 +917,6 @@ fn quiet_button(id: &'static str, label: &'static str, theme: Theme) -> gpui::St
         .mr(px(-8.))
         .text_size(px(15.))
         .text_color(theme.accent)
-        .child(label)
 }
 
 /// A theme as a small window in its own colours, over its name.
@@ -851,6 +979,31 @@ fn card(
                 .children([68., 74., 58.].map(|width| bar(width, 2., its.ink).opacity(0.7)))
                 .child(bar(30., 2., its.accent)),
         );
+    // Over the card's own border, one point further in.
+    let ring = div()
+        .absolute()
+        .inset(px(-1.))
+        .rounded(px(7.))
+        .border_2()
+        .border_color(theme.accent);
+    let ring = turned("ring", chosen, motion::MARK, ring, |el, part| {
+        el.opacity(part)
+    });
+    // The name makes room for the tick.
+    let tick = div()
+        .flex_none()
+        .overflow_hidden()
+        .child(icon(&icons::CHECK, theme.accent));
+    let tick = turned("tick", chosen, motion::MARK, tick, |el, part| {
+        el.w(px(21. * part)).opacity(part)
+    });
+    let name = div()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::from(entry.name.clone()));
+    let name = turned("name", chosen, motion::MARK, name, move |el, part| {
+        el.text_color(blend(theme.soft, theme.ink, part))
+    });
     let el = div()
         .id(("theme", ix))
         .role(Role::RadioButton)
@@ -867,6 +1020,7 @@ fn card(
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .child(
             div()
+                .relative()
                 .flex()
                 .w(px(CARD))
                 .h(px(CARD_HEIGHT))
@@ -875,26 +1029,19 @@ fn card(
                 .bg(its.paper)
                 .border_1()
                 .border_color(theme.edge.unwrap_or(theme.line))
-                .when(chosen, |el| el.border_2().border_color(theme.accent))
                 .child(list)
-                .child(page),
+                .child(page)
+                .child(ring),
         )
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(7.))
                 .w(px(CARD))
                 .mt(px(7.))
                 .text_size(px(15.))
-                .when(chosen, |el| el.child(icon(&icons::CHECK, theme.accent)))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(if chosen { theme.ink } else { theme.soft })
-                        .child(SharedString::from(entry.name.clone())),
-                ),
+                .child(tick)
+                .child(name),
         );
     focus_ring(el, theme)
 }

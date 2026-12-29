@@ -1016,9 +1016,8 @@ async fn follows_git_and_other_editors(cx: &mut TestAppContext) {
 
 /// What the strip above the note says, and whether it is an alarm.
 fn strip(desk: &Desk, cx: &mut VisualTestContext) -> Option<String> {
-    desk.workspace.update(cx, |this, cx| {
-        let theme = Theme::get(cx);
-        this.notice(theme, cx).map(|(text, _)| text.to_string())
+    desk.workspace.update(cx, |this, _| {
+        this.notice().map(|notice| notice.text.to_string())
     })
 }
 
@@ -1039,7 +1038,11 @@ async fn a_theme_is_installed_used_and_remembered(cx: &mut TestAppContext) {
     let before = cx.update(|_, cx| Theme::get(cx));
     desk.workspace
         .update_in(cx, |this, window, cx| this.install(&file, window, cx));
-    let after = cx.update(|_, cx| Theme::get(cx));
+    let theme = |cx: &mut VisualTestContext| {
+        super::sidebar_tests::come_to_rest(cx);
+        cx.update(|_, cx| Theme::get(cx))
+    };
+    let after = theme(cx);
     assert_ne!(before, after);
     assert_eq!(strip(&desk, cx), None);
     let (saved, themes) = desk.workspace.read_with(cx, |this, _| {
@@ -1055,12 +1058,12 @@ async fn a_theme_is_installed_used_and_remembered(cx: &mut TestAppContext) {
             .update_in(cx, |this, window, cx| this.reload_themes(window, cx));
     };
     reload(cx);
-    assert!(cx.update(|_, cx| Theme::get(cx)) == after);
+    assert!(theme(cx) == after);
     assert!(strip(&desk, cx).unwrap().contains("can't be used"));
     fs::write(&installed, PINE.replace("#ffffff", "#f0fff0")).unwrap();
     reload(cx);
     assert_eq!(strip(&desk, cx), None);
-    assert!(cx.update(|_, cx| Theme::get(cx)) != after);
+    assert!(theme(cx) != after);
 
     // Picking a broken one says so, until a good one is picked.
     fs::write(themes.join("bad.toml"), "oops").unwrap();

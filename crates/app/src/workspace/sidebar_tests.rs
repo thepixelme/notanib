@@ -273,7 +273,7 @@ fn a_press_drops_the_ribbon_and_another_puts_it_back(cx: &mut TestAppContext) {
 
 /// Draws frames a sixtieth of a second apart until nothing asks for another,
 /// and says how many there were.
-fn come_to_rest(cx: &mut VisualTestContext) -> usize {
+pub(super) fn come_to_rest(cx: &mut VisualTestContext) -> usize {
     for frames in 0..200 {
         cx.executor().advance_clock(Duration::from_millis(16));
         if cx.update(|window, cx| window.simulate_next_frame(cx)) == 0 {
@@ -285,7 +285,11 @@ fn come_to_rest(cx: &mut VisualTestContext) -> usize {
 }
 
 /// Everything that moves, one after another.
-fn everything(cx: &mut VisualTestContext, mut after: impl FnMut(&str, &mut VisualTestContext)) {
+fn everything(
+    desk: &Desk,
+    cx: &mut VisualTestContext,
+    mut after: impl FnMut(&str, &mut VisualTestContext),
+) {
     let mut step = |says: &str, cx: &mut VisualTestContext| {
         cx.run_until_parked();
         after(says, cx);
@@ -321,15 +325,103 @@ fn everything(cx: &mut VisualTestContext, mut after: impl FnMut(&str, &mut Visua
         gpui::Modifiers::none(),
     );
     step("the pointer goes", cx);
+    act(PreviousNote, cx);
+    step("the stroke goes to another note", cx);
+    act(ShowFolders, cx);
+    step("the folders", cx);
+    act(ShowBookmarks, cx);
+    step("the bookmarks", cx);
+    act(ShowTimeline, cx);
+    step("the timeline", cx);
+    let update =
+        |cx: &mut VisualTestContext,
+         f: &dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+            desk.workspace.update_in(cx, |this, window, cx| {
+                f(this, window, cx);
+                cx.notify();
+            });
+        };
+    update(cx, &|this, window, cx| this.open_menu(true, window, cx));
+    step("the menu opens", cx);
+    keys("down", cx);
+    step("the next in the menu", cx);
+    keys("escape", cx);
+    step("the menu closes", cx);
+    keys("cmd-f", cx);
+    step("the find bar opens", cx);
+    keys("escape", cx);
+    step("the find bar closes", cx);
+    keys("cmd-k", cx);
+    step("the link bar opens", cx);
+    keys("escape", cx);
+    step("the link bar closes", cx);
+    keys("cmd-p", cx);
+    step("the finder opens", cx);
+    keys("down", cx);
+    step("the next that was found", cx);
+    keys("escape", cx);
+    step("the finder closes", cx);
+    keys("cmd-/", cx);
+    step("the page shows its marks", cx);
+    keys("cmd-/", cx);
+    step("the page hides them", cx);
+    keys("cmd-=", cx);
+    step("larger", cx);
+    keys("cmd-0", cx);
+    step("as large as before", cx);
+    update(cx, &|this, _, _| {
+        this.message = Some((About::Settings, "News".into()))
+    });
+    step("a message comes", cx);
+    update(cx, &|this, _, _| this.message = None);
+    step("a message goes", cx);
+    act(OpenSettings, cx);
+    step("the settings open", cx);
+    update(cx, &|this, window, cx| {
+        this.use_theme("original", window, cx)
+    });
+    step("another theme", cx);
+    update(cx, &|this, window, cx| {
+        this.use_appearance(Appearance::Dark, window, cx)
+    });
+    step("dark", cx);
+    update(cx, &|this, window, cx| {
+        this.use_appearance(Appearance::System, window, cx)
+    });
+    step("as the system is", cx);
+    update(cx, &|this, window, cx| this.change_size(1., window, cx));
+    step("the size", cx);
+    type Change = fn(&mut Settings);
+    let changes: [(&str, Change); 3] = [
+        ("the space between lines", |it| it.line_height = 1.9),
+        ("the length of lines", |it| it.line_length = 58.),
+        ("the font", |it| it.font_family = "Baskerville".into()),
+    ];
+    for (says, change) in changes {
+        update(cx, &|this, window, cx| {
+            this.change_settings(window, cx, change);
+        });
+        step(says, cx);
+    }
+    update(cx, &|this, window, cx| {
+        this.show_fonts(vec!["Georgia".into(), "Zapfino".into()], true, window, cx);
+    });
+    step("the fonts open", cx);
+    keys("escape", cx);
+    step("the fonts close", cx);
+    update(cx, &|this, window, cx| this.turn_back(window, cx));
+    step("the original settings", cx);
+    keys("escape", cx);
+    step("the settings close", cx);
 }
 
 #[gpui::test]
 fn everything_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
-    let (_desk, cx) = notebook(cx);
+    let (desk, cx) = notebook(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     cx.run_until_parked();
     come_to_rest(cx);
-    everything(cx, |says, cx| {
+    everything(&desk, cx, |says, cx| {
         let frames = come_to_rest(cx);
         // From a tenth of a second to a little over half of one.
         assert!((5..=40).contains(&frames), "{says}: {frames}");
@@ -339,11 +431,13 @@ fn everything_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn nothing_moves_for_who_asked_for_less_motion(cx: &mut TestAppContext) {
-    let (_desk, cx) = notebook(cx);
+    let (desk, cx) = notebook(cx);
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     come_to_rest(cx);
     cx.update(|_, cx| cx.set_reduce_motion(true));
-    everything(cx, |says, cx| assert!(come_to_rest(cx) <= 1, "{says}"));
+    everything(&desk, cx, |says, cx| {
+        assert!(come_to_rest(cx) <= 1, "{says}")
+    });
 }
 
 #[gpui::test]

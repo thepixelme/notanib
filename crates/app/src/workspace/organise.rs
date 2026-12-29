@@ -23,6 +23,13 @@ pub(super) struct FindBar {
     _edits: Subscription,
 }
 
+/// What the bar shows.
+#[derive(Clone)]
+pub(super) struct FindLine {
+    field: Entity<Editor>,
+    says: SharedString,
+}
+
 pub(super) struct OpenFinder {
     pub finder: Entity<Finder>,
     /// The keyboard was in the list, and goes back there.
@@ -456,8 +463,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One line above the note, in the same place as a notice.
-    pub(super) fn find_bar(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn find_line(&self, cx: &App) -> Option<FindLine> {
         let bar = self.find_bar.as_ref()?;
         let found = self.note.as_ref()?.editor.read(cx).found();
         let says: SharedString = match found {
@@ -468,54 +474,72 @@ impl Workspace {
             Some((at, all)) => format!("{at} of {all}").into(),
             None => "".into(),
         };
-        Some(
+        Some(FindLine {
+            field: bar.field.clone(),
+            says,
+        })
+    }
+
+    /// One line above the note, in the same place as a notice.
+    pub(super) fn find_bar(
+        &self,
+        (line, part, live): (FindLine, f32, bool),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let FindLine { field, says } = line;
+        let count = swap("count", says.clone(), motion::HOVER, |says| {
             div()
-                .id("find-bar")
-                .key_context("FindBar")
-                .role(Role::Group)
-                .aria_label("Find in this note")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .h(px(BAR))
-                .pl(px(self.bar_margin()))
-                .pr(px(14.))
-                .bg(theme.notice)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(20.))
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .child(bar.field.clone()),
-                )
-                .child(
-                    div()
-                        .id("found-count")
-                        .role(Role::Status)
-                        .aria_label(says.clone())
-                        .flex_none()
-                        .px(px(8.))
-                        .text_color(theme.soft)
-                        .child(says),
-                )
-                .child(button("find-previous", "Previous", theme).on_click(
+                .whitespace_nowrap()
+                .child(says.clone())
+                .into_any_element()
+        });
+        let el = div()
+            .id("find-bar")
+            .when(live, |el| el.key_context("FindBar"))
+            .role(Role::Group)
+            .aria_label("Find in this note")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .h(px(BAR))
+            .pl(px(self.bar_margin()))
+            .pr(px(14.))
+            .bg(theme.notice)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(20.))
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .child(field),
+            )
+            .child(
+                div()
+                    .id("found-count")
+                    .role(Role::Status)
+                    .aria_label(says.clone())
+                    .flex_none()
+                    .px(px(8.))
+                    .text_color(theme.soft)
+                    .child(count),
+            )
+            .child(
+                button("find-previous", "Previous", theme).on_click(
                     cx.listener(|this, _, window, cx| this.find_again(false, window, cx)),
-                ))
-                .child(
-                    button("find-next", "Next", theme).on_click(
-                        cx.listener(|this, _, window, cx| this.find_again(true, window, cx)),
-                    ),
-                )
-                .child(
-                    button("find-done", "Done", theme).on_click(
-                        cx.listener(|this, _, window, cx| this.close_find_bar(window, cx)),
-                    ),
-                )
-                .into_any_element(),
-        )
+                ),
+            )
+            .child(
+                button("find-next", "Next", theme)
+                    .on_click(cx.listener(|this, _, window, cx| this.find_again(true, window, cx))),
+            )
+            .child(
+                button("find-done", "Done", theme)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find_bar(window, cx))),
+            );
+        bar_in("find", part, live, el)
     }
 
     // Moving and throwing away.

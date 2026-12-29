@@ -15,6 +15,15 @@ pub struct Glow {
     corner: Pixels,
     /// How far it reaches past the inside of the border.
     past: Pixels,
+    /// It is there without the pointer, for the keyboard or for a state.
+    held: bool,
+}
+
+impl Glow {
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
+    }
 }
 
 pub fn glow(color: Hsla, corner: f32, past: f32) -> Glow {
@@ -22,6 +31,7 @@ pub fn glow(color: Hsla, corner: f32, past: f32) -> Glow {
         color,
         corner: px(corner),
         past: px(past),
+        held: false,
     }
 }
 
@@ -88,11 +98,12 @@ impl Element for Glow {
         let on = hitbox.is_hovered(window);
         let (warm, hovered) = window.with_element_state(id, |state: Option<Warmth>, window| {
             let mut state = state.unwrap_or_else(|| Warmth {
-                moving: Moving::at(0.),
+                moving: Moving::at(if self.held { 1. } else { 0. }),
                 hovered: Rc::default(),
             });
             state.hovered.set(on);
-            state.moving.go(if on { 1. } else { 0. }, HOVER, cx);
+            let to = if on || self.held { 1. } else { 0. };
+            state.moving.go(to, HOVER, cx);
             let warm = state.moving.now(window, cx);
             ((warm, state.hovered.clone()), state)
         });

@@ -20,8 +20,10 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The owner's design is followed, not interpreted** (the owner, 2026-12-28). Four rounds of proposals were turned down as busy, wasteful of space or too close to Apple's Notes. Where [the pictures](docs/images/binding-ribbon/README.md) and older notes differ, the pictures win.
 - **The software should be exceptionally fast. The experience should invite you to slow down** (the owner, 2026-12-28). So a change to the look is measured before it is kept.
 - **Bookmarks and the list's view are in `state.toml`** (the owner, 2026-12-28), never in a note.
-- **A note without a bookmark shows the tail of the ribbon, on the left** (the owner, 2026-12-29), not an outline, which looked odd. The ribbon keeps close to the list. Equal room on both sides of it was tried and turned down.
-- **The ribbon hangs 18 from the list** (the owner, 2026-12-29). 12 was too close and 30 too far.
+- **A note without a bookmark shows the tail of the ribbon, on the left** (the owner, 2026-12-29), not an outline, which looked odd. Hanging it halfway between the list and the text was tried and turned down.
+- **The ribbon hangs 23 from the line, as the dates do on its other side** (the owner, 2026-12-29). 12 and 18 were too close and 30 too far.
+- **Whatever appears, goes or changes is animated, without being asked for one by one** (the owner, 2026-12-29). Anything new gets its movement with it, from `ease.rs`, and a line in the list in [DESIGN](docs/DESIGN.md#what-moves). What stays instant is there too, with the reason.
+- **System, Light and Dark in Settings, System by default** (the owner, 2026-12-29). The word is System, not Auto.
 - **Everything moves on one kind of spring, and only the ribbon bounces** (2026-12-29). The owner asked for movement that feels like a fountain pen's mechanism, can be interrupted, never delays a key and draws nothing at rest. A spring keeps its speed when it is turned round, which a fixed curve can't. Its state is always the target: how far it has come is only for drawing.
 - **Focus has no wordmark, and its way out is a sign, not words** (the owner, 2026-12-29), to keep it clean.
 - **Georgia 20, line height 1.57, up to 93 characters** (2026-12-28), measured from the owner's design. Before it: 18, 1.65 and 68. Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).

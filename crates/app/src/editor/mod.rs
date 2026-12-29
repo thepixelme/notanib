@@ -229,6 +229,15 @@ impl Motion {
     }
 }
 
+/// A box on its way from empty to ticked, or back.
+struct Ticked {
+    line: usize,
+    /// Of the text. After any other change the line may be another.
+    version: u64,
+    part: Moving,
+    now: f32,
+}
+
 pub struct Editor {
     buffer: Buffer,
     selection: Selection,
@@ -261,6 +270,11 @@ pub struct Editor {
     /// The caret's lower edge in the last frame, from the top of the view.
     caret_bottom: Option<Pixels>,
     scrollbar_shown: bool,
+    /// How much of the scroll bar shows, and that in this frame.
+    bar: Moving,
+    bar_now: f32,
+    /// The box that was ticked or cleared last, until it has changed.
+    ticked: Option<Ticked>,
     scrollbar_timer: Option<Task<()>>,
     parts: Rc<part::Parts>,
     caret_shown: bool,
@@ -352,6 +366,9 @@ impl Editor {
             reveal: None,
             caret_bottom: None,
             scrollbar_shown: false,
+            bar: Moving::at(0.),
+            bar_now: 0.,
+            ticked: None,
             scrollbar_timer: None,
             parts: Rc::default(),
             caret_shown: true,

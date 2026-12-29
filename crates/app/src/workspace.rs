@@ -1,11 +1,13 @@
 //! The window: a list of notes, the note being written, and the rules for
 //! keeping what is on screen and what is on disk the same.
 
-use crate::config::{Paths, Place, Settings, Shown, State, Typography, View};
+use crate::config::{Appearance, Paths, Place, Settings, Shown, State, Typography, View};
+use crate::ease::{There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::glow::glow;
 use crate::keys;
-use crate::theme::Theme;
+use crate::motion;
+use crate::theme::{Theme, blend};
 use crate::themes::Themes;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -291,6 +293,14 @@ pub struct Workspace {
     message: Option<(About, SharedString)>,
     /// The settings screen, while it is open.
     screen: Option<settings::Screen>,
+    /// The same on its way out, when it is only drawn.
+    screen_left: Option<settings::Screen>,
+    /// What comes above the page and goes again.
+    notices: There<Notice>,
+    find_bars: There<organise::FindLine>,
+    link_bars: There<format_bar::LinkLine>,
+    menus: There<sidebar::MenuNow>,
+    finders: There<Entity<crate::finder::Finder>>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
     list: UniformListScrollHandle,
@@ -372,6 +382,12 @@ impl Workspace {
             library: Library::default(),
             library_read: false,
             finder: None,
+            screen_left: None,
+            notices: There::default(),
+            find_bars: There::default(),
+            link_bars: There::default(),
+            menus: There::default(),
+            finders: There::default(),
             find_bar: None,
             link_bar: None,
             words: String::new(),
@@ -1619,8 +1635,8 @@ impl Workspace {
     }
 
     fn set_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.set_global(Typography::new(&self.settings, self.state.zoom));
-        window.refresh();
+        let to = Typography::new(&self.settings, self.state.zoom);
+        self.set_to(to, window, cx);
         cx.notify();
     }
 
@@ -1632,16 +1648,37 @@ impl Workspace {
 
     // Themes.
 
-    fn recolor(&self, window: &mut Window, cx: &mut App) {
-        cx.set_global(self.themes.at(window.appearance()));
-        window.refresh();
+    /// Light or dark: what was chosen, or else what the system says.
+    fn appearance(&self, window: &Window) -> gpui::WindowAppearance {
+        self.state.appearance.on(window.appearance())
+    }
+
+    fn recolor(&mut self, window: &mut Window, cx: &mut App) {
+        self.color_to(self.themes.at(self.appearance(window)), window, cx);
+    }
+
+    fn use_appearance(
+        &mut self,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.appearance == appearance {
+            return;
+        }
+        self.state.appearance = appearance;
+        self.remember();
+        // Back to the system's own, its answer comes to look_again.
+        cx.set_window_appearance(appearance.chosen());
+        self.recolor(window, cx);
+        cx.notify();
     }
 
     /// Follows the system's appearance and contrast.
     fn look_again(&mut self, window: &mut Window, cx: &mut App) {
         self.themes.clearer = crate::contrast::is_increased();
         cx.set_reduce_motion(crate::contrast::is_motion_reduced());
-        if self.themes.at(window.appearance()) != Theme::get(cx) {
+        if self.themes.at(self.appearance(window)) != self.theme(cx) {
             self.recolor(window, cx);
         }
     }
@@ -1813,6 +1850,39 @@ fn write(
     }
 }
 
+type NoticeButton = (
+    &'static str,
+    &'static str,
+    fn(&mut Workspace, &mut Window, &mut Context<Workspace>),
+);
+
+/// Something to decide or to know, and what can be done about it.
+#[derive(Clone)]
+struct Notice {
+    text: SharedString,
+    /// It is about words that aren't in their file.
+    alarm: bool,
+    buttons: &'static [NoticeButton],
+}
+
+impl PartialEq for Notice {
+    fn eq(&self, other: &Self) -> bool {
+        let names = |it: &Self| it.buttons.iter().map(|button| button.0).collect::<Vec<_>>();
+        self.text == other.text && self.alarm == other.alarm && names(self) == names(other)
+    }
+}
+
+/// What the page says when no note is on it.
+#[derive(Clone, Copy, PartialEq)]
+enum Empty {
+    /// No folder has been chosen.
+    Homeless,
+    /// There are no notes.
+    Clean,
+    /// None of them is open.
+    Closed,
+}
+
 /// Why a note couldn't be renamed or moved, as a sentence.
 fn explain(error: &std::io::Error, change: &Change) -> String {
     let taken = error.kind() == std::io::ErrorKind::AlreadyExists;
@@ -1859,18 +1929,78 @@ fn settings_error(error: &str) -> SharedString {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.set_look(window, cx);
         let theme = Theme::get(cx);
         let dirty = self.note.as_ref().is_some_and(|note| note.dirty(cx));
         window.set_window_edited(dirty);
         self.narrow = self.note.is_some() && window.viewport_size().width < px(ROOM_FOR_LIST);
         self.list_over &= self.narrow;
-        let notice = self.notice(theme, cx);
-        self.keep_focus(notice.as_ref().map(|(text, _)| text.clone()), window, cx);
-        let notice = notice.map(|(_, notice)| notice);
-        if self.screen.is_some() {
-            return self.settings_screen(notice, theme, window, cx);
-        }
+        let notice = self.notice();
+        self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
+        let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
+        let mut notice = notice.map(|seen| self.draw_notice(seen, theme, cx));
         self.now = self.set_moving(window, cx);
+        let now = self.now;
+        let settings = self.settings_page(&mut notice, theme, window, cx);
+        // Under the settings, once they are all there, nothing is drawn.
+        let page = if self.screen.is_none() || now.screen < 1. {
+            Some(self.page(notice, theme, window, cx))
+        } else {
+            self.rows.away();
+            None
+        };
+        let settled = self.screen.is_some();
+        let el = div()
+            .id("workspace")
+            .track_focus(&self.focus)
+            .role(Role::Group)
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(theme.paper)
+            .font_family(".SystemUIFont")
+            .text_size(px(13.))
+            .text_color(theme.ink);
+        let el = if settled {
+            Self::settings_keys(el.key_context("Settings").aria_label("Settings"), cx)
+        } else {
+            Self::page_keys(el.key_context("Workspace").aria_label("notanib"), cx)
+        };
+        let finder = self.finder.as_ref().map(|open| open.finder.clone());
+        let finder = self.finders.follow(finder, motion::PANEL, window, cx);
+        el.child(self.title_bar(theme, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .children(page)
+                    .children(settings),
+            )
+            .children(finder.map(|(finder, part, live)| {
+                // It comes down into its place.
+                let el = div()
+                    .absolute()
+                    .size_full()
+                    .left_0()
+                    .top(px(-8. * (1. - part)))
+                    .when(part < 1., |el| el.opacity(solid(part, live)))
+                    .child(finder);
+                unless(live, el)
+            }))
+    }
+}
+
+impl Workspace {
+    /// The list and the note, and what comes above and under it.
+    fn page(
+        &mut self,
+        notice: Option<AnyElement>,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let now = self.now;
         // Without the room it lies over the page, which then stays as it is.
         let whole = window.viewport_size().width;
@@ -1924,13 +2054,64 @@ impl Render for Workspace {
             let place = alone + (beside - alone) * now.list;
             window.pixel_snap(place - if page == whole { alone } else { beside })
         };
-        div()
-            .id("workspace")
-            .key_context("Workspace")
-            .track_focus(&self.focus)
-            .role(Role::Group)
-            .aria_label("notanib")
-            .on_action(cx.listener(Self::open_folder))
+        let find = self.find_line(cx);
+        let find = self.find_bars.follow(find, motion::NOTICE, window, cx);
+        let find = find.map(|seen| self.find_bar(seen, theme, cx));
+        let link = self.link_line(cx);
+        let link = self.link_bars.follow(link, motion::NOTICE, window, cx);
+        let link = link.map(|seen| self.link_bar(seen, theme, cx));
+        // Gone before the settings come, as they share a place.
+        let strength = (1. - now.screen * 2.2).clamp(0., 1.);
+        let el = div()
+            .relative()
+            .flex()
+            .size_full()
+            .when(strength < 1., |el| el.opacity(strength))
+            .children(beside)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .children(notice)
+                    .children(find)
+                    .children(link)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left(aside)
+                                    .w(page)
+                                    .h_full()
+                                    .when(now.page < 1., |el| el.opacity(now.page))
+                                    .child(match &self.note {
+                                        Some(note) => note.editor.clone().into_any_element(),
+                                        None => match self.empty_for() {
+                                            Some(why) => self.empty(why, theme, window, cx),
+                                            None => div().into_any_element(),
+                                        },
+                                    }),
+                            )
+                            .children(self.ribbon(page, theme, window, cx)),
+                    )
+                    .children(self.format_bar(theme, window, cx)),
+            )
+            .children(over);
+        unless(self.screen.is_none(), el)
+    }
+
+    fn page_keys(
+        el: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        el.on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::new_note))
             .on_action(cx.listener(Self::save_now))
             .on_action(cx.listener(Self::save_as))
@@ -2020,67 +2201,8 @@ impl Render for Workspace {
                 this.zoom(this.state.zoom - 1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom(0, window, cx)))
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .bg(theme.paper)
-            .font_family(".SystemUIFont")
-            .text_size(px(13.))
-            .text_color(theme.ink)
-            .child(self.title_bar(theme, cx))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .children(beside)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .children(notice)
-                            .children(self.find_bar(theme, cx))
-                            .children(self.link_bar(theme, cx))
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top_0()
-                                            .left(aside)
-                                            .w(page)
-                                            .h_full()
-                                            .when(now.page < 1., |el| el.opacity(now.page))
-                                            .child(match &self.note {
-                                                Some(note) => {
-                                                    note.editor.clone().into_any_element()
-                                                }
-                                                None if self.opening.is_some() => {
-                                                    div().into_any_element()
-                                                }
-                                                None => self.empty(theme, window, cx),
-                                            }),
-                                    )
-                                    .children(self.ribbon(page, theme, window, cx)),
-                            )
-                            .children(self.format_bar(theme, window, cx)),
-                    )
-                    .children(over),
-            )
-            .children(self.finder.as_ref().map(|open| open.finder.clone()))
-            .into_any_element()
     }
-}
 
-impl Workspace {
     fn list_shown(&self) -> bool {
         if self.quiet {
             false
@@ -2094,7 +2216,7 @@ impl Workspace {
 
     /// One quiet line above the note, only when there is something to decide or
     /// to know.
-    fn notice(&self, theme: Theme, cx: &mut Context<Self>) -> Option<(SharedString, AnyElement)> {
+    fn notice(&self) -> Option<Notice> {
         let trouble = self.note.as_ref().and_then(|note| note.trouble.as_ref());
         let aside = self.note.as_ref().and_then(|note| note.aside.as_ref());
         let text: SharedString = match trouble {
@@ -2142,106 +2264,102 @@ impl Workspace {
             Some(_) => true,
             None => !self.kept.is_empty(),
         };
-        let quiet = theme;
-        let theme = if alarm { theme.on_alarm() } else { theme };
         let text = match aside {
             Some(aside) => format!("{aside} {text}").into(),
             None => text,
         };
-        let mut buttons = Vec::new();
-        match trouble {
-            Some(Trouble::Changed | Trouble::Recovered) => {
-                buttons.push(
-                    button("keep-mine", "Keep mine", theme)
-                        .on_click(cx.listener(|this, _, _, cx| this.keep_mine(cx))),
-                );
-                buttons.push(
-                    button("use-file", "Use the file", theme)
-                        .on_click(cx.listener(|this, _, _, cx| this.use_disk(cx))),
-                );
-                buttons.push(
-                    button("keep-both", "Keep both", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.keep_both(window, cx))),
-                );
-            }
-            Some(Trouble::Missing) => {
-                buttons.push(
-                    button("save-again", "Save it again", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
-                );
-                buttons.push(
-                    button("discard", "Close it", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
-                );
-            }
-            Some(Trouble::Orphaned) => {
-                buttons.push(
-                    button("restore", "Save it", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
-                );
-                buttons.push(
-                    button("delete-kept", "Delete it", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))),
-                );
-            }
-            Some(Trouble::Failed(_)) => buttons.push(
-                button("try-again", "Try now", theme)
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-            ),
-            Some(Trouble::Unreadable(_)) => buttons.push(
-                button("look-again", "Look again", theme)
-                    .on_click(cx.listener(|this, _, _, cx| this.look_at_note(cx))),
-            ),
-            None if !self.kept.is_empty() => {
-                buttons.push(
-                    button("show-kept", "Show it", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.show_kept(window, cx))),
-                );
-                buttons.push(button("later", "Later", theme).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.kept.clear();
-                        cx.notify();
-                    },
-                )));
-            }
-            None if self.can_put_back() && matches!(self.message, Some((About::Trash, _))) => {
-                buttons.push(button("put-back", "Put it back", theme).on_click(
-                    cx.listener(|this, _, window, cx| this.put_back(&PutBack, window, cx)),
-                ));
-            }
-            None => buttons.push(button("dismiss", "Dismiss", theme).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.message = None;
+        let buttons: &'static [NoticeButton] = match trouble {
+            Some(Trouble::Changed | Trouble::Recovered) => &[
+                ("keep-mine", "Keep mine", |this, _, cx| this.keep_mine(cx)),
+                ("use-file", "Use the file", |this, _, cx| this.use_disk(cx)),
+                ("keep-both", "Keep both", Self::keep_both),
+            ],
+            Some(Trouble::Missing) => &[
+                ("save-again", "Save it again", Self::restore),
+                ("discard", "Close it", Self::discard),
+            ],
+            Some(Trouble::Orphaned) => &[
+                ("restore", "Save it", Self::restore),
+                ("delete-kept", "Delete it", Self::discard),
+            ],
+            Some(Trouble::Failed(_)) => &[("try-again", "Try now", |this, _, cx| this.save(cx))],
+            Some(Trouble::Unreadable(_)) => &[("look-again", "Look again", |this, _, cx| {
+                this.look_at_note(cx);
+            })],
+            None if !self.kept.is_empty() => &[
+                ("show-kept", "Show it", Self::show_kept),
+                ("later", "Later", |this, _, cx| {
+                    this.kept.clear();
                     cx.notify();
-                },
-            ))),
-        }
-        // On an alarm a button is a shape as well, since its colour is the text's.
-        let buttons = buttons
-            .into_iter()
-            .map(|button| button.when(alarm, |el| el.bg(theme.hover)));
-        Some((
-            text.clone(),
+                }),
+            ],
+            None if self.can_put_back() && matches!(self.message, Some((About::Trash, _))) => {
+                &[("put-back", "Put it back", |this, window, cx| {
+                    this.put_back(&PutBack, window, cx);
+                })]
+            }
+            None => &[("dismiss", "Dismiss", |this, _, cx| {
+                this.message = None;
+                cx.notify();
+            })],
+        };
+        Some(Notice {
+            text,
+            alarm,
+            buttons,
+        })
+    }
+
+    fn draw_notice(
+        &self,
+        (notice, part, live): (Notice, f32, bool),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let this = cx.weak_entity();
+        let text = notice.text.clone();
+        let alarm = notice.alarm;
+        let says = swap("says", notice, motion::MENU, move |notice| {
+            let theme = if notice.alarm {
+                theme.on_alarm()
+            } else {
+                theme
+            };
+            let buttons = notice.buttons.iter().map(|(id, label, press)| {
+                let this = this.clone();
+                button(id, label, theme)
+                    // On an alarm a button is a shape as well, since its colour
+                    // is the text's.
+                    .when(notice.alarm, |el| el.bg(theme.hover))
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| press(this, window, cx)).ok();
+                    })
+            });
             div()
-                .id("notice")
-                .track_focus(&self.notice_focus)
-                .role(Role::Alert)
-                .aria_label(text.clone())
                 .flex()
-                .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .min_h(px(BAR))
-                .py(px(6.))
-                .pl(px(self.bar_margin()))
-                .pr(px(14.))
-                .bg(if alarm { quiet.alarm } else { quiet.notice })
-                .text_color(if alarm { quiet.on_alarm } else { quiet.ink })
-                .when(alarm, |el| el.font_weight(FontWeight::MEDIUM))
-                .child(div().flex_1().min_w_0().child(text.clone()))
+                .w_full()
+                .min_h(px(BAR - 12.))
+                .text_color(theme.ink)
+                .when(notice.alarm, |el| el.font_weight(FontWeight::MEDIUM))
+                .child(div().flex_1().min_w_0().child(notice.text.clone()))
                 .children(buttons)
-                .into_any_element(),
-        ))
+                .into_any_element()
+        });
+        let el = div()
+            .id("notice")
+            .when(live, |el| el.track_focus(&self.notice_focus))
+            .role(Role::Alert)
+            .aria_label(text)
+            .py(px(6.))
+            .pl(px(self.bar_margin()))
+            .pr(px(14.))
+            .child(says);
+        let el = turned("ground", alarm, motion::NOTICE, el, move |el, part| {
+            el.bg(blend(theme.notice, theme.alarm, part))
+        });
+        bar_in("notice-bar", part, live, el)
     }
 
     /// Clear of the list when it lies over the page.
@@ -2253,21 +2371,37 @@ impl Workspace {
         }
     }
 
-    /// What the page says when no note is on it, set where a note would be.
-    fn empty(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let folder = self.folder.is_none();
-        let (title, text) = if folder {
-            (
+    fn empty_for(&self) -> Option<Empty> {
+        if self.note.is_some() || self.opening.is_some() {
+            None
+        } else if self.folder.is_none() {
+            Some(Empty::Homeless)
+        } else if self.notes.is_empty() {
+            Some(Empty::Clean)
+        } else {
+            Some(Empty::Closed)
+        }
+    }
+
+    /// The same, set where a note would be.
+    fn empty(
+        &self,
+        why: Empty,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let folder = why == Empty::Homeless;
+        let (title, text) = match why {
+            Empty::Homeless => (
                 "Somewhere to write",
                 "Your notes are plain text files. They stay in a folder you choose, where other programs can read them too.",
-            )
-        } else if self.notes.is_empty() {
-            (
+            ),
+            Empty::Clean => (
                 "A clean page",
                 "There are no notes in this folder yet. The first one starts here.",
-            )
-        } else {
-            ("Nothing open", "Pick a note from the list, or start one.")
+            ),
+            Empty::Closed => ("Nothing open", "Pick a note from the list, or start one."),
         };
         let (id, label, keys) = if folder {
             ("open", "Open a folder", keys::shown("O"))
@@ -2329,6 +2463,17 @@ impl Workspace {
             )
             .into_any_element()
     }
+}
+
+/// What comes above the page opens there as a drawer does, and the page makes
+/// room for it.
+fn bar_in(id: &'static str, part: f32, live: bool, el: impl IntoElement) -> AnyElement {
+    let el = div()
+        .w_full()
+        .flex_none()
+        .when(part < 1., |el| el.opacity(part))
+        .child(el);
+    unless(live, unfold(id, part, el))
 }
 
 /// Room for the ring is always there, so nothing moves when it shows.

@@ -1,8 +1,10 @@
 //! How the list goes from one order to the next. The rows that stay glide to
 //! their new places, those that come are uncovered where the others make room,
-//! and those that go are covered as it closes, so no two names ever cross.
+//! and those that go are covered as it closes, so no two names ever cross. From
+//! one view to another the rows there were go first, and then the others come.
 
 use super::*;
+use crate::ease::inert;
 use crate::motion::{self, Feel, Moving, between};
 use gpui::{Bounds, Hsla, Pixels, Size, UniformListDecoration};
 use std::collections::hash_map::DefaultHasher;
@@ -40,10 +42,71 @@ struct Drawn {
     face: Face,
 }
 
+/// What a list is of. Within one, rows are followed to their new places.
+#[derive(Clone, PartialEq)]
+struct About {
+    view: View,
+    shown: Shown,
+    /// It has folders, whose rows are lower.
+    tree: bool,
+    /// It is what was found.
+    found: bool,
+}
+
+/// From one list to another.
+struct Turning {
+    moving: Moving,
+    /// The rows that were on screen, from its top.
+    before: Vec<Drawn>,
+    /// Which way they go, and how far.
+    by: f32,
+}
+
+/// How a whole list is drawn: how far aside, and how strong.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Turn {
+    pub left: f32,
+    pub strength: f32,
+}
+
+/// The stroke beside the open note. At rest it belongs to the row, and between
+/// two of them it is drawn by itself.
+struct Stroke {
+    key: Option<u64>,
+    /// How far it still is from its row, in hundreds of points: a spring rests
+    /// within a thousandth of what it counts in.
+    away: Moving,
+    strength: Moving,
+    /// Where its row was last.
+    top: f32,
+    /// In this frame. None at rest.
+    now: Option<(f32, f32)>,
+}
+
+const HUNDRED: f32 = 100.;
+
+impl Default for Stroke {
+    fn default() -> Self {
+        Self {
+            key: None,
+            away: Moving::at(0.),
+            strength: Moving::at(1.),
+            top: 0.,
+            now: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Rows {
-    /// What the list is of. Only a change within one is worth following.
-    about: Option<(View, Shown, bool)>,
+    about: Option<About>,
+    turning: Option<Turning>,
+    /// How far that has come in this frame.
+    turned: f32,
+    stroke: Stroke,
+    /// What is said over the list and under it.
+    pub says: There<&'static str>,
+    pub more: There<String>,
     /// Which note or folder is on each row.
     keys: Vec<u64>,
     /// The list was worked out again since.
@@ -109,6 +172,8 @@ impl Rows {
     pub fn away(&mut self) {
         self.about = None;
         self.shift = None;
+        self.turning = None;
+        self.stroke = Stroke::default();
         self.drawn.clear();
         self.stale = true;
     }
@@ -119,6 +184,9 @@ impl Rows {
             if *key == old {
                 *key = new;
             }
+        }
+        if self.stroke.key == Some(old) {
+            self.stroke.key = Some(new);
         }
         for row in &mut self.drawn {
             if row.key == old {
@@ -132,23 +200,159 @@ impl Rows {
         }
     }
 
-    fn follow(&mut self, about: (View, Shown, bool), keys: Vec<u64>, height: f32, cx: &App) {
+    fn follow(&mut self, about: About, keys: Vec<u64>, height: f32, cx: &App) {
         self.stale = false;
-        let same = self.about.as_ref() == Some(&about);
-        let searching = about.2;
-        self.about = Some(about);
+        let was = self.about.replace(about.clone());
         if keys == self.keys {
             return;
         }
         let old = std::mem::replace(&mut self.keys, keys);
         self.shift = None;
-        if same && !searching && !old.is_empty() && !cx.reduce_motion() {
+        // Nothing was on screen to go anywhere.
+        let Some(was) = was.filter(|_| !cx.reduce_motion()) else {
+            return;
+        };
+        if was != about {
+            return self.turn_from(&was, &about, cx);
+        }
+        if !old.is_empty() {
             self.shift = self.shift_from(old, height);
             if let Some(shift) = &mut self.shift {
-                let feel = shift.feel();
+                let feel = if about.found {
+                    motion::SEARCH
+                } else {
+                    shift.feel()
+                };
                 shift.moving.go(1., feel, cx);
             }
         }
+    }
+
+    fn turn_from(&mut self, was: &About, about: &About, cx: &App) {
+        const ASIDE: f32 = 14.;
+        let place = |view| sidebar::VIEWS.iter().position(|it| *it == view);
+        let by = match place(about.view).cmp(&place(was.view)) {
+            std::cmp::Ordering::Less => -ASIDE,
+            std::cmp::Ordering::Equal => 0.,
+            std::cmp::Ordering::Greater => ASIDE,
+        };
+        let shown = self.turn().strength;
+        let mut before: Vec<Drawn> = self.drawn.clone();
+        for row in &mut before {
+            row.top += self.scrolled;
+            row.strength *= shown;
+        }
+        // Of two that are on their way, the one that shows more.
+        if let Some(turning) = self.turning.take()
+            && shown < 0.5
+            && self.turned < 0.2
+        {
+            before = turning.before;
+        }
+        let feel = if was.view == about.view {
+            motion::SEARCH
+        } else {
+            motion::VIEW
+        };
+        let mut moving = Moving::at(0.);
+        moving.go(1., feel, cx);
+        self.turning = Some(Turning { moving, before, by });
+        self.turned = 0.;
+    }
+
+    pub fn turn(&self) -> Turn {
+        let come = self.turning.as_ref().map_or(1., |_| {
+            // Once most of the others are gone.
+            ((self.turned - 0.3) / 0.7).clamp(0., 1.)
+        });
+        let by = self.turning.as_ref().map_or(0., |turning| turning.by);
+        Turn {
+            left: by * (1. - come),
+            strength: come,
+        }
+    }
+
+    /// The rows of the list there was, over this one.
+    pub fn leaving(&self, theme: Theme) -> Option<impl IntoElement + use<>> {
+        let turning = self.turning.as_ref()?;
+        let gone = (self.turned * 2.5).min(1.);
+        if gone >= 1. {
+            return None;
+        }
+        let rows = turning.before.iter().map(|row| {
+            let spot = Spot {
+                top: row.top,
+                shown: (0., row.face.height),
+                strength: row.strength,
+            };
+            let el = div().id(("gone", row.key)).size_full();
+            let el = row.face.clone().show(el, true, theme);
+            placed(spot, row.face.height, el)
+        });
+        let rows = div()
+            .absolute()
+            .top_0()
+            .left(px(-turning.by * gone))
+            .size_full()
+            .opacity(1. - gone)
+            .children(rows.collect::<Vec<_>>());
+        Some(inert(rows))
+    }
+
+    /// Sends the stroke to the row of the open note.
+    fn follow_stroke(&mut self, open: Option<u64>, height: f32, window: &Window, cx: &App) {
+        let place = |key: u64| self.keys.iter().position(|it| *it == key);
+        let row = open.and_then(place);
+        let top = row.map(|row| {
+            let spot = self.spot(row, self.scrolled);
+            spot.map_or(row as f32 * height, |spot| spot.top)
+        });
+        let known = self.stroke.key;
+        // A note that isn't in this list has no stroke in it.
+        let open = open.filter(|_| row.is_some());
+        if self.turning.is_some() || self.drawn.is_empty() {
+            self.stroke = Stroke {
+                key: open,
+                strength: Moving::at(if open.is_some() { 1. } else { 0. }),
+                top: top.unwrap_or(0.),
+                ..Stroke::default()
+            };
+            return;
+        }
+        if known != open {
+            let was = known.and_then(|key| {
+                let drawn = self.drawn.iter().find(|row| row.key == key && !row.gone);
+                let place = || Some(self.keys.iter().position(|it| *it == key)? as f32 * height);
+                drawn.map(|row| row.top).or_else(place)
+            });
+            let stroke = &mut self.stroke;
+            stroke.key = open;
+            match (was, top) {
+                (Some(was), Some(top)) => {
+                    let by = (was - top).clamp(-self.room, self.room);
+                    stroke.away.push(by / HUNDRED, motion::MARK, cx);
+                }
+                (None, Some(_)) => {
+                    stroke.away.jump(0.);
+                    stroke.strength.jump(0.);
+                }
+                _ => {}
+            }
+            let there = if open.is_some() { 1. } else { 0. };
+            stroke.strength.go(there, motion::MARK, cx);
+        }
+        let stroke = &mut self.stroke;
+        if let Some(top) = top {
+            stroke.top = top;
+        }
+        let (away, strength) = (stroke.away.now(window, cx), stroke.strength.now(window, cx));
+        let moving = stroke.away.is_moving() || stroke.strength.is_moving();
+        stroke.now = moving.then_some((away * HUNDRED, strength));
+    }
+
+    /// Whether the open note's row draws the stroke.
+    pub fn stroked(&self) -> bool {
+        self.stroke.now.is_none()
     }
 
     fn shift_from(&self, old: Vec<u64>, height: f32) -> Option<Shift> {
@@ -341,11 +545,12 @@ impl Workspace {
     /// Before the list is drawn: sees what changed in it, and how far that is.
     pub(super) fn follow_rows(&mut self, window: &Window, cx: &App) {
         if self.rows.stale {
-            let about = (
-                self.state.view,
-                self.state.shown.clone(),
-                self.search.is_some(),
-            );
+            let about = About {
+                view: self.state.view,
+                shown: self.state.shown.clone(),
+                tree: !self.tree.is_empty(),
+                found: self.search.as_ref().is_some_and(|it| it.hits.is_some()),
+            };
             let note = |ix: &usize| key("note", &self.notes[*ix].path.as_os_str());
             let tree = !self.tree.is_empty();
             let keys = if tree {
@@ -367,6 +572,16 @@ impl Workspace {
                 rows.shift = None;
             }
         }
+        rows.turned = 1.;
+        if let Some(turning) = &mut rows.turning {
+            rows.turned = turning.moving.now(window, cx);
+            if !turning.moving.is_moving() {
+                rows.turning = None;
+            }
+        }
+        let open = self.current().map(|path| key("note", &path.as_os_str()));
+        let height = sidebar::height(!self.tree.is_empty());
+        self.rows.follow_stroke(open, height, window, cx);
     }
 
     pub(super) fn scrolled(&self) -> f32 {
@@ -395,6 +610,7 @@ impl Workspace {
             });
         }
         let marked = drawn.iter().any(|row| row.face.open);
+        let stroked = self.rows.stroked();
         let mut passing = Vec::new();
         let rows = &mut self.rows;
         if let Some(shift) = &mut rows.shift {
@@ -424,7 +640,7 @@ impl Workspace {
                     let mut face = row.face.clone();
                     // Only one note is open.
                     face.open &= !marked;
-                    let element = face.show(div().size_full(), theme);
+                    let element = face.show(div().id(("gone", *key)).size_full(), stroked, theme);
                     passing.push(placed(spot, height, element));
                     if !drawn.iter().any(|it| it.key == *key) {
                         drawn.push(Drawn {
@@ -436,6 +652,19 @@ impl Workspace {
                     }
                 }
             }
+        }
+        if let Some((away, strength)) = rows.stroke.now {
+            let row = drawn.iter().find(|row| Some(row.key) == rows.stroke.key);
+            let top = row.map_or(rows.stroke.top, |row| row.top);
+            passing.push(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(top + away))
+                    .opacity(strength)
+                    .child(stroke(height, theme.accent))
+                    .into_any_element(),
+            );
         }
         rows.drawn = drawn;
         rows.scrolled = scrolled;

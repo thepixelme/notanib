@@ -45,6 +45,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
 | `motion` | The spring behind everything that moves |
+| `ease` | Ready-made movement for what comes, goes, unfolds, slides or is swapped |
 | `glow` | The background that comes up under the pointer |
 | `icons` | The small pictures in the window |
 | `dates` | A note's day, as the list writes it |
@@ -84,7 +85,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, the list's view, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type.
+The chosen theme, whether it is light, dark or as the system is, the list's view, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type.
 
 The settings screen writes `settings.toml` one line at a time, so comments and lines kept by hand stay as they are. The file can hold more than the screen offers: any number for the sizes, and `code-font-family`. Changes by hand apply when the window comes to the front. A file that can't be understood is left alone until something is changed on the screen. Then it is set aside as `settings before 1.toml` and a new one is written. The app itself never opens or names these files. What is wrong with one is in the log, which `notanib` prints when it is started from a terminal.
 

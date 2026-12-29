@@ -2,8 +2,10 @@
 //! it says, to a folder or a tag, or to the folder a note should move to.
 
 use crate::config::{Shown, Typography};
+use crate::ease::{There, eased, turned, unfold};
 use crate::editor::{Editor, EditorEvent};
 use crate::glow::glow;
+use crate::motion;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
@@ -86,6 +88,7 @@ pub struct Finder {
     /// Return was pressed before the search was over.
     choose_when_found: bool,
     list: UniformListScrollHandle,
+    foots: There<SharedString>,
     _edits: Subscription,
 }
 
@@ -134,6 +137,7 @@ impl Finder {
             searching: None,
             choose_when_found: false,
             list: UniformListScrollHandle::new(),
+            foots: There::default(),
             _edits: edits,
         };
         this.look(cx);
@@ -317,6 +321,15 @@ impl Finder {
                 .text_color(theme.soft)
                 .child(SharedString::from(text))
         };
+        let mark = div().absolute().inset_0().bg(theme.row).child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .w(px(3.))
+                .h_full()
+                .bg(theme.accent),
+        );
         div()
             .id(("found", ix))
             .role(Role::ListBoxOption)
@@ -332,18 +345,10 @@ impl Finder {
             .h(height)
             .px(MARGIN)
             .cursor_pointer()
-            .when(chosen, |el| {
-                el.bg(theme.row).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .w(px(3.))
-                        .h_full()
-                        .bg(theme.accent),
-                )
-            })
-            .when(!chosen, |el| el.child(glow(theme.hover, 0., 0.)))
+            .child(glow(theme.hover, 0., 0.))
+            .child(turned("chosen", chosen, motion::HOVER, mark, |el, part| {
+                el.opacity(part)
+            }))
             .child(
                 div()
                     .flex()
@@ -473,7 +478,37 @@ impl Render for Finder {
         let room = view.height - TOP - FIELD_HEIGHT - FOOT_HEIGHT - px(24.);
         let shown = ((room / height) as usize).clamp(1, most);
         let page = shown.saturating_sub(1).max(1) as isize;
-        let foot = self.foot(cx);
+        let foot = self.foot(cx).map(SharedString::from);
+        let foot = self.foots.follow(foot, motion::SEARCH, window, cx);
+        let count = self.rows.len();
+        let tall = height * count.min(shown) as f32;
+        let found = div().id("found").flex_none().overflow_hidden().child(
+            uniform_list(
+                "found-rows",
+                count,
+                cx.processor(move |this, range: Range<usize>, _, cx| {
+                    range
+                        .filter(|ix| *ix < this.rows.len())
+                        .map(|ix| this.row(ix, height, theme, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.list)
+            .size_full(),
+        );
+        let found = found.when(count > 0, |el| {
+            el.role(Role::ListBox)
+                .aria_label("Found")
+                .aria_size_of_set(count)
+        });
+        // It opens as far as there is something to show.
+        let found = eased(
+            "found-height",
+            tall.as_f32(),
+            motion::SEARCH,
+            found,
+            |el, tall| el.h(px(tall)).mb(px(tall.min(6.))),
+        );
         div()
             .id("finder")
             .key_context("Finder")
@@ -513,34 +548,9 @@ impl Render for Finder {
                     .line_height(px(26.))
                     .child(div().flex_1().h(px(26.)).child(self.field.clone())),
             )
-            .when(!self.rows.is_empty(), |el| {
-                el.child(
-                    div()
-                        .id("found")
-                        .role(Role::ListBox)
-                        .aria_label("Found")
-                        .aria_size_of_set(self.rows.len())
-                        .flex_none()
-                        .h(height * self.rows.len().min(shown) as f32)
-                        .mb(px(6.))
-                        .child(
-                            uniform_list(
-                                "found-rows",
-                                self.rows.len(),
-                                cx.processor(move |this, range: Range<usize>, _, cx| {
-                                    range
-                                        .filter(|ix| *ix < this.rows.len())
-                                        .map(|ix| this.row(ix, height, theme, cx))
-                                        .collect::<Vec<_>>()
-                                }),
-                            )
-                            .track_scroll(&self.list)
-                            .size_full(),
-                        ),
-                )
-            })
-            .children(foot.map(|foot| {
-                div()
+            .child(found)
+            .children(foot.map(|(foot, part, _)| {
+                let el = div()
                     .flex_none()
                     .min_h(FOOT_HEIGHT)
                     .px(MARGIN)
@@ -548,7 +558,9 @@ impl Render for Finder {
                     .pb(px(10.))
                     .text_size(px(12.))
                     .text_color(theme.soft)
-                    .child(foot)
+                    .opacity(part)
+                    .child(foot);
+                unfold("foot", part, el)
             }))
     }
 }
