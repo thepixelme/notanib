@@ -29,7 +29,6 @@ use gpui::{
 use layout::Line;
 use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
-pub use part::tighten;
 pub use picture::PictureSource;
 use std::cell::RefCell;
 use std::ops::Range;

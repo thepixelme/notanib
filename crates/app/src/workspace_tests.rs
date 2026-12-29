@@ -733,9 +733,10 @@ fn the_list_makes_way_in_a_narrow_window(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert!(!shown(cx));
     // None of that is what the writer wants in a wide window.
-    for width in [ROOM_FOR_LIST - 1., ROOM_FOR_LIST, 900.] {
+    let room = SIDEBAR_WIDTH + ROOM_FOR_PAGE;
+    for width in [room - 1., room, 900.] {
         resize(width, cx);
-        assert_eq!(shown(cx), width >= ROOM_FOR_LIST);
+        assert_eq!(shown(cx), width >= room);
     }
     cx.dispatch_action(ToggleSidebar);
     assert!(!shown(cx));

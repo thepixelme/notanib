@@ -362,6 +362,10 @@ impl Workspace {
     }
 
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tools.take().is_some() {
+            self.focus_note(window, cx);
+            cx.notify();
+        }
         let Some(menu) = self.menu.take() else { return };
         match menu.back {
             Some(back) => window.focus(&back, cx),
@@ -370,14 +374,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn step_menu(&mut self, by: isize, cx: &mut Context<Self>) {
+    pub(super) fn step_menu(&mut self, by: isize, window: &Window, cx: &mut Context<Self>) {
         if let Some(menu) = &mut self.menu {
-            let count = VIEWS.len() as isize;
-            let at = menu
-                .at
-                .map_or(if by > 0 { -1 } else { count }, |at| at as isize);
-            menu.at = Some((at + by).rem_euclid(count) as usize);
+            menu.at = Some(stepped(menu.at, by, VIEWS.len()));
             cx.notify();
+        } else {
+            self.step_tools(by, window, cx);
         }
     }
 
@@ -387,6 +389,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(at) = self.tools {
+            return self.choose_tool(at, window, cx);
+        }
         let at = self.menu.as_ref().and_then(|menu| menu.at);
         self.close_menu(window, cx);
         if let Some(at) = at {
@@ -759,13 +764,6 @@ impl Workspace {
                     this.show_view(view, cx);
                 }))
         });
-        let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow {
-            color: hsla(0.07, 0.3, 0.1, alpha),
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(0.),
-            inset: false,
-        };
         let menu = div()
             .id("views")
             .when(live, |el| {
@@ -786,7 +784,7 @@ impl Workspace {
             .border_1()
             .border_color(theme.edge.unwrap_or(theme.line))
             .rounded(px(8.))
-            .shadow(vec![shadow(4., 11., 0.09)])
+            .shadow(vec![menu_shadow()])
             .text_size(px(15.))
             .line_height(px(24.))
             .when(live, |el| {
@@ -1123,6 +1121,24 @@ impl Face {
                 .child(day)
         });
         el.children(day)
+    }
+}
+
+/// Where the arrow keys go in a menu, round from its end to its start.
+pub(super) fn stepped(at: Option<usize>, by: isize, count: usize) -> usize {
+    let count = count.max(1) as isize;
+    let at = at.map_or(if by > 0 { -1 } else { count }, |at| at as isize);
+    (at + by).rem_euclid(count) as usize
+}
+
+/// Under a menu.
+pub(super) fn menu_shadow() -> BoxShadow {
+    BoxShadow {
+        color: hsla(0.07, 0.3, 0.1, 0.09),
+        offset: point(px(0.), px(4.)),
+        blur_radius: px(11.),
+        spread_radius: px(0.),
+        inset: false,
     }
 }
 

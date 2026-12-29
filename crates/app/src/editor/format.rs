@@ -32,6 +32,8 @@ pub struct Styles {
     pub block: Block,
     pub quote: bool,
     pub table: bool,
+    /// Something is selected.
+    pub selected: bool,
 }
 
 /// The pictures that were copied, if that is all there is: words that come with a
@@ -106,6 +108,7 @@ impl Editor {
             block,
             quote: page.line(self.buffer.line_of(self.selection.head)).quote > 0,
             table: page.is_in_table(self.selection.head),
+            selected: !self.selection.range().is_empty(),
         }
     }
 

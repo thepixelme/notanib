@@ -13,18 +13,20 @@ use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
     Action, AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, FocusHandle,
-    Focusable, FontWeight, PathPromptOptions, Render, Role, ScrollStrategy, SharedString,
-    Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, prelude::*, px,
-    uniform_list,
+    Focusable, FontWeight, PathPromptOptions, Render, Role, ScrollHandle, ScrollStrategy,
+    SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div,
+    prelude::*, px, uniform_list,
 };
 use notanib_core::fold::Query;
 use notanib_core::library::Library;
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
 use notanib_core::{Rope, Selection, recovery, watch};
+use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -55,6 +57,7 @@ actions!(
         FocusNext,
         FocusPrevious,
         ToggleSidebar,
+        ResetSidebar,
         ZoomIn,
         ZoomOut,
         ZoomReset,
@@ -125,9 +128,14 @@ const RETRY_WITHIN: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_millis(250);
 /// How long a window may wait to open with its note already in it.
 const FIRST_NOTE_WITHIN: Duration = Duration::from_millis(100);
+/// Ours, until its edge is dragged.
 const SIDEBAR_WIDTH: f32 = 324.;
-/// The narrowest window that has room for the list, 320 px of text and margins.
-const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 48.;
+/// As far as it can be dragged.
+const SIDEBAR_WIDTHS: RangeInclusive<f32> = 240. ..=520.;
+/// What the page keeps beside the list: 320 px of text and margins.
+const ROOM_FOR_PAGE: f32 = 320. + 2. * 48.;
+/// What shows of the page when the list lies over it.
+const PAST_LIST: f32 = 56.;
 /// A bar above the page, with something to know or to type.
 const BAR: f32 = 38.;
 /// The line around what has the keyboard, border_2.
@@ -266,6 +274,11 @@ pub struct Workspace {
     /// The folder the keyboard is on in the list.
     on_folder: Option<String>,
     menu: Option<sidebar::ViewMenu>,
+    /// The menu of what the formatting bar has no room for, and where the
+    /// arrow keys are in it.
+    tools: Option<Option<usize>>,
+    tools_scroll: ScrollHandle,
+    tool_widths: OnceCell<Rc<format_bar::Widths>>,
     menu_focus: FocusHandle,
     /// Where the mouse was pressed to shut the menu.
     menu_shut: Option<gpui::Point<gpui::Pixels>>,
@@ -275,6 +288,12 @@ pub struct Workspace {
     moves: moves::Moves,
     /// Where they are in the frame being drawn.
     now: moves::Now,
+    /// The list's, once its movement is over.
+    width: f32,
+    /// While its edge is dragged, how far from it the pointer took hold.
+    edge_held: Option<f32>,
+    /// It goes back to our width, and shows it.
+    width_glides: bool,
     rows: rows::Rows,
     window: gpui::AnyWindowHandle,
     library: Library,
@@ -304,6 +323,7 @@ pub struct Workspace {
     find_bars: There<organise::FindLine>,
     link_bars: There<format_bar::LinkLine>,
     menus: There<sidebar::MenuNow>,
+    tool_menus: There<format_bar::ToolsNow>,
     finders: There<Entity<crate::finder::Finder>>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
@@ -377,6 +397,12 @@ impl Workspace {
             menu: None,
             menu_focus: cx.focus_handle(),
             menu_shut: None,
+            tools: None,
+            tools_scroll: ScrollHandle::new(),
+            tool_widths: OnceCell::new(),
+            width: SIDEBAR_WIDTH,
+            edge_held: None,
+            width_glides: false,
             search: None,
             quiet: false,
             moves: moves::Moves::default(),
@@ -391,6 +417,7 @@ impl Workspace {
             find_bars: There::default(),
             link_bars: There::default(),
             menus: There::default(),
+            tool_menus: There::default(),
             finders: There::default(),
             find_bar: None,
             link_bar: None,
@@ -1945,13 +1972,13 @@ impl Render for Workspace {
         let theme = Theme::get(cx);
         let dirty = self.note.as_ref().is_some_and(|note| note.dirty(cx));
         window.set_window_edited(dirty);
-        self.narrow = self.note.is_some() && window.viewport_size().width < px(ROOM_FOR_LIST);
+        self.narrow = self.is_narrow(window);
         self.list_over &= self.narrow;
         let notice = self.notice();
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
+        self.now = self.set_moving(window, cx);
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
         let mut notice = notice.map(|seen| self.draw_notice(seen, theme, cx));
-        self.now = self.set_moving(window, cx);
         let now = self.now;
         let settings = self.settings_page(&mut notice, theme, window, cx);
         // Under the settings, once they are all there, nothing is drawn.
@@ -2016,7 +2043,7 @@ impl Workspace {
         let now = self.now;
         // Without the room it lies over the page, which then stays as it is.
         let whole = window.viewport_size().width;
-        let wide = px(SIDEBAR_WIDTH).min(whole - px(56.));
+        let wide = px(now.width);
         // On its way out it is still drawn, sliding under the window's edge. On
         // its way in it is there from the first frame, to take what is typed.
         let out = window.pixel_snap(wide * now.list);
@@ -2050,9 +2077,13 @@ impl Workspace {
         // once, and their start glides from where it was to where it will be.
         let mut page = whole;
         if !self.narrow && self.folder.is_some() && self.list_shown() {
-            page -= px(SIDEBAR_WIDTH);
+            page -= px(self.width);
         }
-        let there = now.list == if page == whole { 0. } else { 1. };
+        let there = if page == whole {
+            now.list == 0.
+        } else {
+            now.list == 1. && now.width == self.width
+        };
         let aside = if self.narrow || there {
             px(0.)
         } else {
@@ -2062,9 +2093,9 @@ impl Workspace {
                 let page = Page::new(&typography, gpui::size(width, height), false, window);
                 (width - page.width) / 2.
             };
-            let (alone, beside) = (start(whole), start(whole - px(SIDEBAR_WIDTH)));
+            let (alone, beside) = (start(whole), start(whole - px(now.width)));
             let place = alone + (beside - alone) * now.list;
-            window.pixel_snap(place - if page == whole { alone } else { beside })
+            window.pixel_snap(place - start(page))
         };
         let find = self.find_line(cx);
         let find = self.find_bars.follow(find, motion::NOTICE, window, cx);
@@ -2072,6 +2103,8 @@ impl Workspace {
         let link = self.link_line(cx);
         let link = self.link_bars.follow(link, motion::NOTICE, window, cx);
         let link = link.map(|seen| self.link_bar(seen, theme, cx));
+        let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
+        let (bar, menu) = self.format_bar(theme, window, cx).unzip();
         // Gone before the settings come, as they share a place.
         let strength = (1. - now.screen * 2.2).clamp(0., 1.);
         let el = div()
@@ -2082,6 +2115,7 @@ impl Workspace {
             .children(beside)
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -2113,9 +2147,11 @@ impl Workspace {
                             )
                             .children(self.ribbon(page, theme, window, cx)),
                     )
-                    .children(self.format_bar(theme, window, cx)),
+                    .children(bar)
+                    .children(menu.flatten()),
             )
-            .children(over);
+            .children(over)
+            .children(edge);
         unless(self.screen.is_none(), el)
     }
 
@@ -2181,6 +2217,7 @@ impl Workspace {
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::reset_sidebar))
             .on_action(cx.listener(Self::toggle_focus))
             .on_action(cx.listener(Self::toggle_bookmark))
             .on_action(cx.listener(Self::insert_picture))
@@ -2193,8 +2230,10 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ShowBookmarks, _, cx| {
                 this.show_view(View::Bookmarks, cx);
             }))
-            .on_action(cx.listener(|this, _: &NextView, _, cx| this.step_menu(1, cx)))
-            .on_action(cx.listener(|this, _: &PreviousView, _, cx| this.step_menu(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextView, window, cx| this.step_menu(1, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &PreviousView, window, cx| this.step_menu(-1, window, cx)),
+            )
             .on_action(cx.listener(Self::choose_view))
             .on_action(cx.listener(|this, _: &CloseViews, window, cx| {
                 this.close_menu(window, cx);
@@ -2378,7 +2417,7 @@ impl Workspace {
     /// Clear of the list when it lies over the page.
     fn bar_margin(&self) -> f32 {
         if self.narrow && self.list_shown() {
-            SIDEBAR_WIDTH + 24.
+            self.width + 24.
         } else {
             24.
         }
@@ -2425,7 +2464,7 @@ impl Workspace {
         let mut view = window.viewport_size();
         view.height -= px(title_bar::HEIGHT);
         if !folder && self.list_shown() {
-            view.width -= px(SIDEBAR_WIDTH);
+            view.width -= px(self.width);
         }
         let page = Page::new(&typography, view, self.quiet, window);
         div()

@@ -355,7 +355,7 @@ impl Part {
 
 /// Moves the letters closer together. GPUI has no letter spacing, so each glyph
 /// is given its new place.
-pub fn tighten(line: &mut ShapedLine, by: Pixels) {
+fn tighten(line: &mut ShapedLine, by: Pixels) {
     // The places letters start at, unless every byte is one.
     let starts: Option<Vec<usize>> = (!line.text.is_ascii()).then(|| {
         let letters = line.text.grapheme_indices(true);

@@ -294,3 +294,16 @@ Typing in a 1 MB note was measured shortly before the last change, at 0.80 befor
 | 1 MB | 0.66 | 0.66 |
 | 10 MB | 2.75 | 2.73 |
 | Marks in every word | 1.86 | 2.02 |
+
+## After the width of the list and the whole formatting bar
+
+2026-12-29, off screen in a window of 1200, 300 keys, median of five runs (three for 10 MB), p50 / p99 in milliseconds for a key and its frame.
+
+| Note | Before | After |
+| --- | ---: | ---: |
+| 10 KB | 2.02 / 2.62 | 2.01 / 2.58 |
+| 10 KB, with the formatting bar | 2.63 / 3.33 | 2.89 / 3.50 |
+| 10 MB, with the bar | 2.77 / 3.42 | 2.79 / 3.46 |
+| Marks in every word, with the bar | 1.97 / 2.64 | 2.07 / 2.57 |
+
+With the bar, a window that wide now has two more things in it. Dragging the edge of the list takes 0.6 to 1.1 a step in notes from 10 KB to 10 MB, and 4.2 for the slowest.

@@ -99,6 +99,7 @@ impl Workspace {
         self.finish_renaming(window, cx);
         self.finder = None;
         self.menu = None;
+        self.tools = None;
         self.screen = Some(Screen {
             scroll: ScrollHandle::new(),
             fonts: None,

@@ -90,7 +90,9 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 ### The formatting bar
 
-Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view, and is lit while it is on. The name is settled (the owner, 2026-12-29). A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
+Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view, and is lit while it is on. The name is settled (the owner, 2026-12-29). In a table, headings and lists give way to rows and columns.
+
+Every tool can be reached at every width (the owner, 2026-12-29). What the bar has no room for goes into a menu at its end, *More*, the least used first, and comes back when there is room. *More* is lit when the words have something that is in it. The Format and Insert menus have everything whether it shows or not.
 
 The address of a link is changed in a strip above the text, in the same place as finding.
 
@@ -207,11 +209,11 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 
 | | |
 | --- | --- |
-| Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
-| List | 324 wide, under one row of its own: the view, search and a new note |
+| Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
+| List | 324 wide until its edge is dragged, under one row of its own: the view, search and a new note |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
-| A narrow window | The list lies over the page when the text would have less than 320 |
+| A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
 
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
 
@@ -219,7 +221,13 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 
 ### Focus
 
-⇧⌘E, or its sign at the right. The list, the ribbon, the formatting bar and the wordmark go, and the column stands in the middle. The way out is a sign, two arrows that meet, and says *Exit Focus* and its key to a pointer that rests on it. Esc puts back what was there. If finding in the note is open, Esc closes that first.
+⇧⌘E, or its sign at the right. The list, the ribbon and the formatting bar go, and the column stands in the middle. The way out is a sign, two arrows that meet, and says *Exit Focus* and its key to a pointer that rests on it. Esc puts back what was there. If finding in the note is open, Esc closes that first.
+
+When words are selected the formatting bar fades in under the page, whether it is shown otherwise or not, and fades out when nothing is selected any more (the owner, 2026-12-29). Its row at the foot of the window is kept free in Focus, so it moves nothing and never lies over a word.
+
+### The width of the list
+
+Its edge can be dragged, from 240 to 520, and stays under the pointer: that isn't animated. It can't be dragged so far that the page has no room. Two presses on the edge, or *Reset Sidebar Width* in the View menu, bring back 324, and that glides. The width is in `state.toml`. A small window makes the list smaller without forgetting the width that was chosen. The owner asked for all of this on 2026-12-29.
 
 ### The ribbon
 
@@ -259,7 +267,8 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 
 - There is a gear in the top row. The pictures had Settings in the menu only.
 - The ribbon is 24 wide, not 16, and hangs 23 from the list, not 24 (the owner, 2026-12-29).
-- Focus has no wordmark, and a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
+- There is no wordmark in the top row (the owner, 2026-12-29). It did nothing there but take up space and attention.
+- Focus has a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
 
@@ -316,7 +325,9 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | A note that moved | The others part and close | 200 ms |
 | A deleted note | Fades as the list closes over it | 180 ms |
 | Search | Opens from its own sign over the row | 160 ms |
-| The formatting bar | Rises and fades in | 140 ms |
+| The formatting bar | Rises and fades in. In Focus it only fades | 140 ms |
+| Its tools, as the window gets narrower or wider | Close up and open out, and the others move over | 100 ms |
+| The list, back to our width | Its edge glides, and the text with it | 200 ms |
 | Hover | The background comes and goes | 100 ms |
 | The stroke beside the open note | Glides to the next note, and stretches a little on the way | 200 ms |
 | Timeline, Folders, Bookmarks | The old list fades with a short step aside, and the new one comes in | 260 ms |
@@ -324,7 +335,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
-| Menus, and the panel ⌘P opens | Come down a few points and cover what is under them early | 130 and 140 ms |
+| Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |
@@ -332,7 +343,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.
 - **It can be turned round at any moment**, and goes on from where it is and as fast as it was.
 - **Nothing waits for it.** What was asked for has already happened, and the keyboard is already where it goes. A key makes a page that is fading in whole at once.
-- **Never moved:** letters as they are typed, the caret, the selection, undo and redo, ordinary editing, and the marks on what Find found, which must keep up with typing. The ring that shows where the keyboard is also moves at once: someone going by keyboard has to know where they are straight away. So does everything that follows the window's edge while it is dragged.
+- **Never moved:** letters as they are typed, the caret, the selection, undo and redo, ordinary editing, and the marks on what Find found, which must keep up with typing. The ring that shows where the keyboard is also moves at once: someone going by keyboard has to know where they are straight away. So does everything that follows the window's edge, or the list's, while it is dragged.
 - **Two texts are never read through each other.** The first is nearly gone before the second comes.
 - **At rest nothing is drawn**, and tests hold it to that. With *Reduce motion* on, everything takes its place at once.
 - Going through notes quickly doesn't start the fade again for each. Dragging the window narrow moves the list at once.

@@ -302,6 +302,13 @@ fn everything(
     step("the list goes", cx);
     act(ToggleSidebar, cx);
     step("the list comes", cx);
+    desk.workspace.update(cx, |this, cx| {
+        this.state.sidebar_width = Some(440.);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(ResetSidebar, cx);
+    step("the list goes back to our width", cx);
     act(ToggleFocus, cx);
     step("into Focus", cx);
     act(ToggleFocus, cx);
@@ -508,4 +515,99 @@ fn the_sign_in_focus_leads_out_of_it(cx: &mut TestAppContext) {
     act(ToggleFocus, cx);
     keys("escape", cx);
     assert!(!quiet(cx));
+}
+
+fn width(desk: &Desk, cx: &mut VisualTestContext) -> (f32, f32) {
+    cx.run_until_parked();
+    desk.workspace
+        .read_with(cx, |this, _| (this.now.width, this.width))
+}
+
+fn drag(from: f32, to: f32, cx: &mut VisualTestContext) {
+    let at = |x: f32| gpui::point(px(x), px(400.));
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_down(at(from), left, none);
+    for step in 1..=4 {
+        let x = from + (to - from) * step as f32 / 4.;
+        cx.simulate_mouse_move(at(x), left, none);
+    }
+    cx.simulate_mouse_up(at(to), left, none);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_edge_of_the_list_is_dragged_and_goes_back(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    let resize = |width: f32, cx: &mut VisualTestContext| {
+        cx.simulate_resize(gpui::size(px(width), px(800.)));
+        cx.run_until_parked();
+    };
+    resize(1200., cx);
+    // It is under the pointer at once, wherever that took hold of it.
+    drag(SIDEBAR_WIDTH + 3., 403., cx);
+    assert_eq!(width(&desk, cx), (400., 400.));
+    // Nothing goes on following the pointer.
+    cx.simulate_mouse_move(
+        gpui::point(px(300.), px(400.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    assert_eq!(width(&desk, cx).0, 400.);
+    let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+    let saved = || State::load(&paths).sidebar_width;
+    assert_eq!(saved(), Some(400.));
+    drag(400., 20., cx);
+    assert_eq!(width(&desk, cx).0, *SIDEBAR_WIDTHS.start());
+    drag(*SIDEBAR_WIDTHS.start(), 1100., cx);
+    assert_eq!(width(&desk, cx).0, *SIDEBAR_WIDTHS.end());
+    // A smaller window takes from it before the list has to go, and gives back.
+    resize(800., cx);
+    assert_eq!(width(&desk, cx).0, 800. - ROOM_FOR_PAGE);
+    resize(1200., cx);
+    assert_eq!(width(&desk, cx).0, *SIDEBAR_WIDTHS.end());
+    // Two presses bring back ours, and show it going there.
+    come_to_rest(cx);
+    let edge = gpui::point(px(*SIDEBAR_WIDTHS.end()), px(400.));
+    for click_count in [1, 2] {
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: edge,
+            button: gpui::MouseButton::Left,
+            click_count,
+            ..Default::default()
+        });
+        cx.simulate_mouse_up(edge, gpui::MouseButton::Left, gpui::Modifiers::none());
+    }
+    cx.executor().advance_clock(Duration::from_millis(16));
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    let (now, to) = width(&desk, cx);
+    assert!(now > SIDEBAR_WIDTH && to == SIDEBAR_WIDTH, "{now} {to}");
+    come_to_rest(cx);
+    assert_eq!(width(&desk, cx), (SIDEBAR_WIDTH, SIDEBAR_WIDTH));
+    assert_eq!(saved(), None);
+}
+
+#[gpui::test]
+fn a_small_list_fits_a_small_window(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    desk.workspace
+        .update(cx, |this, _| this.state.sidebar_width = Some(240.));
+    cx.simulate_resize(gpui::size(px(700.), px(800.)));
+    cx.run_until_parked();
+    let shown = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace
+            .read_with(cx, |this, _| (this.list_shown(), this.narrow))
+    };
+    assert_eq!(shown(cx), (true, false));
+    // It can't be dragged so wide that it has to go.
+    drag(240., 600., cx);
+    assert_eq!(width(&desk, cx).0, 700. - ROOM_FOR_PAGE);
+    assert_eq!(shown(cx), (true, false));
+    // Ours has no room beside the page here, so it lies over it.
+    act(ResetSidebar, cx);
+    assert_eq!(shown(cx), (true, true));
+    // And its edge can be dragged there too.
+    come_to_rest(cx);
+    drag(SIDEBAR_WIDTH, 300., cx);
+    assert_eq!(width(&desk, cx).0, 300.);
 }

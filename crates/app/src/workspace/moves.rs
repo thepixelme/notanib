@@ -11,6 +11,8 @@ const FAINT: f32 = 0.25;
 pub(super) struct Moves {
     /// Out from the binding: 0 is away, 1 all there.
     list: Moving,
+    /// The list's width, where 1 is ours.
+    width: Moving,
     /// Into Focus.
     quiet: Moving,
     /// The note's words coming up.
@@ -23,6 +25,8 @@ pub(super) struct Moves {
     search: Moving,
     /// The formatting bar.
     bar: Moving,
+    /// Its place under the page.
+    foot: Moving,
     /// The settings over the page.
     screen: Moving,
     /// From the light colours of every theme to the dark ones.
@@ -49,12 +53,14 @@ struct Before {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Now {
     pub list: f32,
+    pub width: f32,
     pub quiet: f32,
     pub page: f32,
     pub ribbon: f32,
     pub warm: f32,
     pub search: f32,
     pub bar: f32,
+    pub foot: f32,
     pub screen: f32,
     pub dark: f32,
 }
@@ -63,12 +69,14 @@ impl Default for Moves {
     fn default() -> Self {
         Self {
             list: Moving::at(0.),
+            width: Moving::at(1.),
             quiet: Moving::at(0.),
             page: Moving::at(1.),
             ribbon: Moving::at(0.),
             warm: Moving::at(0.),
             search: Moving::at(0.),
             bar: Moving::at(0.),
+            foot: Moving::at(0.),
             screen: Moving::at(0.),
             dark: Moving::at(0.),
             colors: None,
@@ -86,7 +94,12 @@ impl Workspace {
     /// Sends everything to where it belongs by now.
     pub(super) fn set_moving(&mut self, window: &Window, cx: &App) -> Now {
         let list = part(self.folder.is_some() && self.list_shown());
-        let bar = part(self.state.format_bar && !self.quiet);
+        let bar = part(self.bar_wanted(cx));
+        // In Focus the place is kept, so that the bar neither moves the page nor
+        // covers a word when it comes.
+        let foot = part(self.state.format_bar || self.quiet);
+        let width = self.list_width(window);
+        let glides = std::mem::take(&mut self.width_glides);
         let note = self.note.as_ref().map(|note| &note.path);
         let now = Before {
             narrow: self.narrow,
@@ -97,6 +110,15 @@ impl Workspace {
         };
         let dark = part(crate::themes::is_dark(self.appearance(window)));
         let moves = &mut self.moves;
+        if width != self.width {
+            // Under the pointer, or with the window's edge, it is there at once.
+            if glides {
+                moves.width.go(width / SIDEBAR_WIDTH, motion::LIST, cx);
+            } else {
+                moves.width.jump(width / SIDEBAR_WIDTH);
+            }
+            self.width = width;
+        }
         let (quiet, ribbon) = (part(now.quiet), part(now.marked));
         match moves.before.take() {
             // The window opens with everything in its place.
@@ -105,6 +127,7 @@ impl Workspace {
                 moves.quiet.jump(quiet);
                 moves.ribbon.jump(ribbon);
                 moves.bar.jump(bar);
+                moves.foot.jump(foot);
                 moves.page.jump(1.);
                 moves.dark.jump(dark);
             }
@@ -127,6 +150,12 @@ impl Workspace {
                 moves.list.go(list, feel, cx);
                 moves.quiet.go(quiet, motion::FOCUS, cx);
                 moves.bar.go(bar, motion::PANEL, cx);
+                let feel = if with_focus {
+                    motion::FOCUS
+                } else {
+                    motion::PANEL
+                };
+                moves.foot.go(foot, feel, cx);
                 let feel = if before.note != now.note {
                     // Another note's ribbon, not one that was just let go.
                     motion::SWITCH
@@ -147,12 +176,18 @@ impl Workspace {
         moves.before = Some(now);
         Now {
             list: moves.list.now(window, cx),
+            width: if moves.width.is_moving() {
+                moves.width.now(window, cx) * SIDEBAR_WIDTH
+            } else {
+                width
+            },
             quiet: moves.quiet.now(window, cx),
             page: moves.page.now(window, cx),
             ribbon: moves.ribbon.now(window, cx),
             warm: moves.warm.now(window, cx),
             search: moves.search.now(window, cx),
             bar: moves.bar.now(window, cx),
+            foot: moves.foot.now(window, cx),
             screen: moves.screen.now(window, cx),
             dark: moves.dark.now(window, cx),
         }

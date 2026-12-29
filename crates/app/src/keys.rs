@@ -391,6 +391,7 @@ pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
             MenuItem::action("Bookmarks", ShowBookmarks).checked(state.view == View::Bookmarks),
             MenuItem::separator(),
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
+            MenuItem::action("Reset Sidebar Width", ResetSidebar),
             MenuItem::action("Go to Notes", GoToList),
             MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Find a Note\u{2026}", FindNote),

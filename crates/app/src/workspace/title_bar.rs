@@ -2,12 +2,11 @@
 //! Focus, which leaves only the page.
 
 use super::*;
-use crate::editor::{Page, tighten};
+use crate::editor::Page;
 use crate::icons::{self, RIBBON_HEIGHT, RIBBON_WIDTH, icon};
 use crate::motion::{Moving, between};
 use gpui::{
-    AnyView, Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas,
-    point,
+    AnyView, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas,
 };
 
 pub(super) const HEIGHT: f32 = 50.;
@@ -34,7 +33,6 @@ impl Workspace {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let text = Typography::get(cx).text;
         let settings = self.screen.is_some();
         let open = self.folder.is_some();
         let bar_shown = self.state.format_bar;
@@ -46,7 +44,6 @@ impl Workspace {
         let under = (1. - self.now.screen * 2.).clamp(0., 1.);
         let done = (self.now.screen * 2. - 1.).clamp(0., 1.);
         let (loud, way_out) = (not_quiet.min(under), way_out.min(under));
-        let name = not_quiet.max(self.now.screen);
         let quiet = self.quiet;
         div()
             .id("title-bar")
@@ -61,7 +58,7 @@ impl Workspace {
             .pr(px(RIGHT - 8.))
             .border_b_1()
             .border_color(theme.line)
-            .font(text.clone())
+            .font(Typography::get(cx).text)
             .text_size(px(16.))
             .line_height(px(24.))
             .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
@@ -72,12 +69,6 @@ impl Workspace {
                 } else {
                     window.start_window_move();
                 }
-            })
-            .when(name > 0., |el| {
-                let sign = swap("wordmark", text, motion::SWITCH, move |text| {
-                    wordmark(text.clone(), theme.heading).into_any_element()
-                });
-                el.child(div().absolute().inset_0().opacity(name).child(sign))
             })
             .child(div().when(open && loud > 0., |el| {
                 let says = if self.list_shown() {
@@ -318,36 +309,140 @@ impl Workspace {
         self.remember();
         cx.notify();
     }
-}
 
-/// The name, in the middle of the window, its letters a little closer.
-fn wordmark(font: Font, color: Hsla) -> impl IntoElement {
-    const SIZE: f32 = 19.;
-    let shape = move |_: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-        let run = TextRun {
-            len: "notanib".len(),
-            font,
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
+    // The width of the list.
+
+    fn own_width(&self) -> f32 {
+        let width = self.state.sidebar_width.unwrap_or(SIDEBAR_WIDTH);
+        width.clamp(*SIDEBAR_WIDTHS.start(), *SIDEBAR_WIDTHS.end())
+    }
+
+    /// A list wider than ours gets smaller with the window first, down to ours,
+    /// and only then has no room beside the page.
+    pub(super) fn is_narrow(&self, window: &Window) -> bool {
+        let list = self.own_width().min(SIDEBAR_WIDTH);
+        self.note.is_some() && window.viewport_size().width < px(list + ROOM_FOR_PAGE)
+    }
+
+    /// As wide as it can be in this window.
+    fn widest(&self, window: &Window) -> f32 {
+        let whole = f32::from(window.viewport_size().width);
+        let over = whole - PAST_LIST;
+        let beside = whole - ROOM_FOR_PAGE;
+        let most = if self.narrow {
+            over
+        } else if self.note.is_some() {
+            beside
+        } else {
+            beside.max(SIDEBAR_WIDTH).min(over)
         };
-        let text = window.text_system();
-        let mut line = text.shape_line("notanib".into(), px(SIZE), &[run], None);
-        tighten(&mut line, px(SIZE * 0.03));
-        line
-    };
-    canvas(shape, |bounds, line, window, cx| {
-        let height = px(28.);
-        let left = bounds.center().x - line.width() / 2.;
-        let origin = point(left, bounds.center().y - height / 2.);
-        let drawn = line.paint(origin, height, TextAlign::Left, None, window, cx);
-        if let Err(error) = drawn {
-            log::error!("couldn't draw the name: {error}");
+        most.max(*SIDEBAR_WIDTHS.start())
+    }
+
+    pub(super) fn list_width(&self, window: &Window) -> f32 {
+        self.own_width().min(self.widest(window))
+    }
+
+    /// The line beside the list, to take hold of. While it is held nothing else
+    /// answers to the pointer.
+    pub(super) fn edge(&self, at: Pixels, cx: &mut Context<Self>) -> AnyElement {
+        const REACH: f32 = 5.;
+        let this = cx.weak_entity();
+        let held = self.edge_held.is_some();
+        let follow = canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                if !held {
+                    return;
+                }
+                window.set_window_cursor_style(CursorStyle::ResizeColumn);
+                let moved = this.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase.capture() {
+                        moved
+                            .update(cx, |this, cx| {
+                                if event.pressed_button == Some(MouseButton::Left) {
+                                    this.drag_edge(event.position.x, window, cx);
+                                } else {
+                                    this.let_go_of_edge(cx);
+                                }
+                            })
+                            .ok();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.capture() && event.button == MouseButton::Left {
+                        this.update(cx, |this, cx| this.let_go_of_edge(cx)).ok();
+                    }
+                });
+            },
+        );
+        div()
+            .id("sidebar-edge")
+            .role(Role::Splitter)
+            .aria_label("Width of the sidebar")
+            .absolute()
+            .top_0()
+            .h_full()
+            .map(|el| {
+                if held {
+                    el.left_0().w_full()
+                } else {
+                    el.left(at - px(REACH + 0.5)).w(px(2. * REACH))
+                }
+            })
+            .occlude()
+            .cursor(CursorStyle::ResizeColumn)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    if event.click_count == 2 {
+                        this.reset_sidebar(&ResetSidebar, window, cx);
+                    } else {
+                        this.edge_held = Some(f32::from(event.position.x) - this.now.width);
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(follow.size_full())
+            .into_any_element()
+    }
+
+    fn drag_edge(&mut self, to: Pixels, window: &Window, cx: &mut Context<Self>) {
+        let Some(from) = self.edge_held else { return };
+        let width = (f32::from(to) - from).round();
+        let most = self.widest(window).min(*SIDEBAR_WIDTHS.end());
+        let width = width.clamp(*SIDEBAR_WIDTHS.start(), most);
+        if self.state.sidebar_width.unwrap_or(SIDEBAR_WIDTH) != width {
+            self.state.sidebar_width = Some(width);
+            cx.notify();
         }
-    })
-    .w_full()
-    .h(px(HEIGHT - 1.))
+    }
+
+    fn let_go_of_edge(&mut self, cx: &mut Context<Self>) {
+        self.edge_held = None;
+        self.remember();
+        cx.notify();
+    }
+
+    /// Back to our width.
+    pub(super) fn reset_sidebar(
+        &mut self,
+        _: &ResetSidebar,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self.list_shown();
+        self.edge_held = None;
+        self.state.sidebar_width = None;
+        self.width_glides = true;
+        // It may have fitted beside the page only because it was narrow.
+        self.list_over |= shown && self.is_narrow(window);
+        self.remember();
+        cx.notify();
+    }
 }
 
 /// What a sign means, for a pointer that rests on it.

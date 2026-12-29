@@ -290,6 +290,8 @@ pub struct State {
     pub folder: Option<PathBuf>,
     pub note: Option<PathBuf>,
     pub sidebar_hidden: bool,
+    /// None is ours.
+    pub sidebar_width: Option<f32>,
     /// Notes are shown with every Markdown mark.
     pub source: bool,
     pub format_bar: bool,
