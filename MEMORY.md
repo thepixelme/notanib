@@ -105,3 +105,5 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - A Mac tells GPUI the sign that comes out with Shift and not that Shift was held, except with letters: ⇧⌘/ arrives as `cmd-?`. `Keys` in `shortcuts.rs` knows this.
 - A menu shows the shortcut that was bound when it was made, so the menus are made again after a change.
 - A Mac's menu shows any key bound to its command, even one that only works in some place. A bare key such as Return needs an action of its own (`NextFound` in `keys.rs`).
+- macOS tells an app without translations that it is in English, whatever language its owner reads. `dates.rs` asks for their first language itself, and uses the system's own locale only when it is the same language, because that one has their other choices in it, such as a 24-hour clock (2026-12-29).
+- Templates are left out of the library, so search, tags and ⌘P don't know them. Anything new that goes through `self.notes` has to ask `is_listed` (2026-12-29).

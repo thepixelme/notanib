@@ -24,6 +24,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
 | `library` | What every note says, in memory: searching, ranking, tags |
+| `templates` | [Notes to start from](TEMPLATES.md), and the entry for a day |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `watch` | Telling us the folder changed |
@@ -35,6 +36,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `main` | Start, window, quit |
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
+| `workspace/templates` | Today's entry, and [notes from templates](TEMPLATES.md). The files are core's `templates` |
 | `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
 | `workspace/sidebar` | The list: search, the three views, its keys |
 | `workspace/tabs` | The tabs of the three views: both styles, dragging, their order |
@@ -55,7 +57,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `ease` | Ready-made movement for what comes, goes, unfolds, slides or is swapped |
 | `glow` | The background that comes up under the pointer |
 | `icons` | The small pictures in the window |
-| `dates` | A note's day, as the list writes it |
+| `dates` | A note's day, as the list writes it, and today's date in the writer's language |
 | `contrast` | Whether macOS has been asked for more contrast or less motion |
 | `commands` | Every command, once: its name, its action and the keys it comes with |
 | `shortcuts` | The keys someone chose, their file, and which can't be used |

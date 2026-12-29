@@ -23,6 +23,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
 - Opens each note where you left it.
+- Opens today's journal entry with `⌘J`, and starts meetings, projects and [your own templates](docs/TEMPLATES.md) with `⇧⌘N`.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
@@ -60,6 +61,8 @@ It has no telemetry and never uses the network.
 | `Tab`, `⇧Tab` | Move a list item in, out. In a table, next and previous cell |
 | `⌘]`, `⌘[` | Move a list item in, out |
 | `⌘N` | New note |
+| `⇧⌘N` | New note from a template |
+| `⌘J` | Today's journal entry |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
 | `⇧⌘F` | Search the notes, in the list |

@@ -389,6 +389,38 @@ pub fn create(folder: &Path) -> io::Result<PathBuf> {
     })
 }
 
+/// Creates a note that isn't empty, with this name or the next free one.
+/// `text` is told the title it got.
+pub fn create_with(
+    folder: &Path,
+    name: &str,
+    text: impl Fn(&str) -> String,
+) -> io::Result<PathBuf> {
+    slow::wait("create");
+    unused_name(folder, name, "md", |path| {
+        create_only(path, &text(&title(path)))
+    })
+}
+
+/// Writes a new file in one step, so that it is never seen half written. Fails
+/// if there is one.
+pub(crate) fn create_only(path: &Path, text: &str) -> io::Result<()> {
+    // Spares the writing. The rename is what makes sure.
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let contents = Contents {
+        text: Rope::from(text),
+        bom: false,
+    };
+    let temporary = Temporary::create(path)?;
+    temporary.fill(&contents, None)?;
+    rename_without_replacing(&temporary.path, path)?;
+    std::mem::forget(temporary);
+    sync_folder(path);
+    Ok(())
+}
+
 /// Saves `contents` beside `path` under a new name, for keeping both versions.
 pub fn save_beside(path: &Path, contents: &Contents) -> io::Result<PathBuf> {
     slow::wait("save beside");

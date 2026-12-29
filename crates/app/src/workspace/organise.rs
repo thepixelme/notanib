@@ -9,7 +9,7 @@ use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
 use notanib_core::library::Hit;
-use notanib_core::trash;
+use notanib_core::{templates, trash};
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
@@ -71,7 +71,9 @@ impl Workspace {
         } else {
             Duration::ZERO
         };
-        let notes = self.notes.clone();
+        // What is only there to start from isn't in the way of what was written.
+        let notes = self.notes.iter().filter(|entry| is_listed(entry));
+        let notes: Vec<NoteEntry> = notes.cloned().collect();
         let library = self.library.clone();
         self.reading = Some(cx.spawn(async move |this, cx| {
             if !wait.is_zero() {
@@ -150,6 +152,7 @@ impl Workspace {
             }
             View::Timeline => {}
         }
+        let all = all.filter(|ix| is_listed(&self.notes[*ix]));
         self.listed = match &self.state.shown {
             Shown::All => all.collect(),
             Shown::Folder(folder) => all
@@ -215,6 +218,7 @@ impl Workspace {
         let by_path: HashMap<&Path, &NoteEntry> = self
             .notes
             .iter()
+            .filter(|entry| is_listed(entry))
             .map(|entry| (entry.path.as_path(), entry))
             .collect();
         let before = self.state.places.iter().map(|place| place.note.as_path());
@@ -225,7 +229,9 @@ impl Workspace {
             .collect();
         let known: HashSet<&Path> = before.iter().map(|entry| entry.path.as_path()).collect();
         let rest = self.notes.iter().filter(|entry| {
-            !known.contains(entry.path.as_path()) && Some(entry.path.as_path()) != open
+            !known.contains(entry.path.as_path())
+                && Some(entry.path.as_path()) != open
+                && is_listed(entry)
         });
         let recent = before.iter().copied().chain(rest).take(RECENT).map(hit);
         let recent = recent.collect();
@@ -241,8 +247,11 @@ impl Workspace {
         if self.folder.is_none() {
             return;
         }
-        let mut all = vec![(Shown::All, self.notes.len())];
-        all.extend(self.folders().into_iter().map(|folder| {
+        let count = self.notes.iter().filter(|entry| is_listed(entry)).count();
+        let mut all = vec![(Shown::All, count)];
+        let folders = self.folders().into_iter();
+        let folders = folders.filter(|folder| !templates::is_for_templates(folder));
+        all.extend(folders.map(|folder| {
             let inside = |entry: &&NoteEntry| is_inside(&entry.folder, &folder);
             let count = self.notes.iter().filter(inside).count();
             (Shown::Folder(folder), count)
@@ -325,7 +334,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn open_finder(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_finder(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.finder {
             let again = open.finder.read(cx).kind().is_like(&kind);
             if again {
@@ -422,7 +431,10 @@ impl Workspace {
             }
             return;
         }
-        let back = !matches!(event, FinderEvent::Note(..) | FinderEvent::Move(_));
+        let back = !matches!(
+            event,
+            FinderEvent::Note(..) | FinderEvent::Move(_) | FinderEvent::Template(..)
+        );
         self.close_finder(back, window, cx);
         match event {
             FinderEvent::Note(path, found) => {
@@ -457,6 +469,8 @@ impl Workspace {
             FinderEvent::Do(command) => self.carry_out(command, window, cx),
             FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
             FinderEvent::Theme(id) => self.use_theme(id, window, cx),
+            FinderEvent::Template(template, true) => self.change_template(template, window, cx),
+            FinderEvent::Template(template, false) => self.start_from(template, window, cx),
             FinderEvent::Preview(_) | FinderEvent::Closed => {}
         }
     }
@@ -804,7 +818,7 @@ impl Workspace {
 }
 
 /// Whether a folder is another one or somewhere in it.
-fn is_inside(folder: &str, outer: &str) -> bool {
+pub(super) fn is_inside(folder: &str, outer: &str) -> bool {
     folder
         .strip_prefix(outer)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

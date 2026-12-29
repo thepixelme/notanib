@@ -126,10 +126,10 @@ async fn a_shortcut_is_changed_by_pressing_another(cx: &mut TestAppContext) {
     press(cx, "main-alt-/");
     assert_eq!(kind(&desk, cx), Some(settings::Kind::Shortcuts));
     cx.simulate_input("focus mode");
-    press(cx, "enter main-j");
+    press(cx, "enter main-y");
     let shown =
         |action: &dyn Action, cx: &mut VisualTestContext| cx.update(|_, cx| hint(action, cx));
-    assert!(shown(&ToggleFocus, cx).ends_with('J'));
+    assert!(shown(&ToggleFocus, cx).ends_with('Y'));
     let file = desk.dir.path().join("config/shortcuts.toml");
     assert!(
         fs::read_to_string(&file)
@@ -139,9 +139,9 @@ async fn a_shortcut_is_changed_by_pressing_another(cx: &mut TestAppContext) {
 
     // One that is taken is asked about, and nothing changes until then.
     press(cx, "enter main-b");
-    assert!(shown(&ToggleFocus, cx).ends_with('J'));
+    assert!(shown(&ToggleFocus, cx).ends_with('Y'));
     press(cx, "escape");
-    assert!(shown(&ToggleFocus, cx).ends_with('J'));
+    assert!(shown(&ToggleFocus, cx).ends_with('Y'));
     press(cx, "enter main-b enter");
     assert!(shown(&ToggleFocus, cx).ends_with('B'));
     assert_eq!(shown(&crate::editor::Bold, cx), "");

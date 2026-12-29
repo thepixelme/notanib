@@ -148,9 +148,13 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
     ]),
     ("Notes", &[
         command!("new-note", "New Note", "create file", Notes, Nothing, NewNote, ["main+n"]),
+        command!("new-from-template", "New from Template\u{2026}", "meeting project journal start", Notes, Folder, NewFromTemplate, ["main+shift+n"]),
+        command!("today", "Today's Journal Entry", "daily note diary date", Notes, Folder, OpenToday, ["main+j"]),
         command!("open-folder", "Open Folder\u{2026}", "file", Notes, Nothing, OpenFolder, ["main+o"]),
         command!("save", "Save", "file", Notes, Note, Save, ["main+s"]),
         command!("save-as", "Save As\u{2026}", "file copy", Notes, Note, SaveAs, ["main+shift+s"]),
+        command!("save-as-template", "Save as Template", "make keep reuse", Notes, Note, SaveAsTemplate, []),
+        command!("edit-template", "Edit Template\u{2026}", "change journal meeting project", Notes, Folder, EditTemplate, []),
         command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
         command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
         command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),

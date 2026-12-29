@@ -17,6 +17,7 @@ pub mod note;
 pub mod recovery;
 pub mod store;
 pub mod table;
+pub mod templates;
 pub mod trash;
 pub mod watch;
 

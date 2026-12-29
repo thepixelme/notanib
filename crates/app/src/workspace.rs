@@ -41,9 +41,11 @@ mod rows;
 mod settings;
 mod sidebar;
 mod tabs;
+mod templates;
 mod title_bar;
 
 pub use pictures::is_picture;
+use templates::is_listed;
 
 actions!(
     notanib,
@@ -87,6 +89,10 @@ actions!(
         CloseFind,
         ShowFolderOrTag,
         MoveNote,
+        OpenToday,
+        NewFromTemplate,
+        SaveAsTemplate,
+        EditTemplate,
         TrashNote,
         PutBack,
         ToggleSource,
@@ -1444,28 +1450,9 @@ impl Workspace {
     // Naming and making notes.
 
     fn new_note(&mut self, _: &NewNote, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
+        let Some(folder) = self.place_for_new(cx) else {
             self.open_folder(&OpenFolder, window, cx);
             return;
-        };
-        // Where the writer is looking, or at the top.
-        if self.drop_search(cx).is_some() {
-            self.relist();
-        }
-        let folder = match (self.state.view, &self.state.shown) {
-            (View::Folders, _) => {
-                let open = self.current().and_then(|path| self.folder_of(path));
-                let inside = self.on_folder.clone().or(open).unwrap_or_default();
-                self.open_folders_to(&inside);
-                folder.join(inside)
-            }
-            (View::Timeline, Shown::Folder(inside)) => folder.join(inside),
-            (View::Bookmarks, _) | (_, Shown::Tag(_)) => {
-                // It has no bookmark or tag yet, so it wouldn't be in the list.
-                self.show_only(Shown::All, cx);
-                folder
-            }
-            _ => folder,
         };
         let make = cx.background_spawn(async move { store::create(&folder) });
         cx.spawn_in(window, async move |this, cx| {
@@ -1485,6 +1472,29 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// The folder a new note goes in: where the writer is looking, or the top.
+    fn place_for_new(&mut self, cx: &mut Context<Self>) -> Option<PathBuf> {
+        let folder = self.folder.clone()?;
+        if self.drop_search(cx).is_some() {
+            self.relist();
+        }
+        Some(match (self.state.view, &self.state.shown) {
+            (View::Folders, _) => {
+                let open = self.current().and_then(|path| self.folder_of(path));
+                let inside = self.on_folder.clone().or(open).unwrap_or_default();
+                self.open_folders_to(&inside);
+                folder.join(inside)
+            }
+            (View::Timeline, Shown::Folder(inside)) => folder.join(inside),
+            (View::Bookmarks, _) | (_, Shown::Tag(_)) => {
+                // It has no bookmark or tag yet, so it wouldn't be in the list.
+                self.show_only(Shown::All, cx);
+                folder
+            }
+            _ => folder,
+        })
     }
 
     fn rename_open_note(&mut self, _: &RenameNote, window: &mut Window, cx: &mut Context<Self>) {
@@ -1508,7 +1518,8 @@ impl Workspace {
             }
         });
         if self.place_in_list(&path).is_none() {
-            if self.state.view == View::Folders {
+            if self.state.view == View::Folders || self.is_template(&path) {
+                self.state.view = View::Folders;
                 self.drop_search(cx);
                 self.open_folders_to(&self.folder_of(&path).unwrap_or_default());
                 self.relist();
@@ -2256,6 +2267,10 @@ impl Workspace {
     ) -> gpui::Stateful<gpui::Div> {
         el.on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::new_note))
+            .on_action(cx.listener(Self::open_today))
+            .on_action(cx.listener(Self::new_from_template))
+            .on_action(cx.listener(Self::save_as_template))
+            .on_action(cx.listener(Self::edit_template))
             .on_action(cx.listener(Self::save_now))
             .on_action(cx.listener(Self::save_as))
             .on_action(cx.listener(Self::rename_open_note))
@@ -2535,7 +2550,7 @@ impl Workspace {
             None
         } else if self.folder.is_none() {
             Some(Empty::Homeless)
-        } else if self.notes.is_empty() {
+        } else if !self.notes.iter().any(is_listed) {
             Some(Empty::Clean)
         } else {
             Some(Empty::Closed)
@@ -2689,3 +2704,5 @@ mod settings_tests;
 
 #[cfg(test)]
 mod sidebar_tests;
+#[cfg(test)]
+mod templates_tests;

@@ -42,10 +42,13 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Full Screen | ⌃⌘F | Same | Same |
 | Keyboard Shortcuts | ⌥⌘/ | ⌘K ⌘S | ⌘K ⌘S |
 | Toggle Sidebar | ⌘\ | ⌘B | ⌘B |
+| Today's Journal Entry | ⌘J | Bottom panel | Bottom panel |
+| New from Template | ⇧⌘N | New window | New window |
 | Timeline, Folders, Bookmarks | ⌘2, ⌘3, ⌘4 | Second to fourth pane | Second to fourth group |
 
 - ⌘B is bold and ⌘K is a link for anyone who writes, so the keys that start with them there can't be ours.
 - ⇧⌘/ is the Help menu on a Mac. Ours is ⌥⌘/ instead.
+- ⌘J is for the panel under the text in both, which notanib doesn't have. ⇧⌘N is beside ⌘N, and there is only one window.
 - On Windows and Linux, F1 opens the commands, F11 fills the screen and ⇧F10 opens the menu, as in both.
 - Switch Theme, Move to Trash, Find Next and Find Previous come without keys, as the owner decided on 2026-12-29. They are in the menus and the command palette, and can be given keys. In the find bar, Return and ⇧Return go to the next and the previous place.
 

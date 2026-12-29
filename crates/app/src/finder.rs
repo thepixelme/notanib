@@ -58,6 +58,17 @@ pub enum Kind {
     Commands(Vec<Offer>),
     /// The themes, and which of them is in use.
     Themes { all: Vec<Look>, now: Option<usize> },
+    /// What a note can start from, to start one or to change it.
+    Templates { all: Vec<Template>, change: bool },
+}
+
+/// A note to start from. One of ours has no file yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Template {
+    pub name: String,
+    /// Where it is inside the folder for them.
+    pub folder: String,
+    pub path: Option<PathBuf>,
 }
 
 /// A command, with its name and shortcut as they are now.
@@ -77,7 +88,10 @@ pub struct Look {
 
 impl Kind {
     pub fn is_like(&self, other: &Self) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(other)
+        match (self, other) {
+            (Self::Templates { change: a, .. }, Self::Templates { change: b, .. }) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
     }
 }
 
@@ -88,6 +102,8 @@ pub enum FinderEvent {
     Move(String),
     Do(&'static Command),
     Theme(String),
+    /// To start a note from it, or to change it.
+    Template(Template, bool),
     /// To be seen while it is the chosen one.
     Preview(String),
     Closed,
@@ -100,6 +116,7 @@ enum Row {
     NewFolder(String),
     Command(Offer),
     Theme(Box<Look>, bool),
+    Template(Template),
 }
 
 pub struct Finder {
@@ -142,6 +159,8 @@ impl Finder {
             Kind::Move { title, .. } => format!("Move \u{201c}{title}\u{201d} to\u{2026}").into(),
             Kind::Commands(_) => "Search commands\u{2026}".into(),
             Kind::Themes { .. } => "Choose a theme".into(),
+            Kind::Templates { change: true, .. } => "Edit a template".into(),
+            Kind::Templates { .. } => "Start from a template".into(),
         };
         let field = cx.new(|cx| {
             let mut field = Editor::field("", window, cx);
@@ -261,6 +280,13 @@ impl Finder {
                 let total = rows.len();
                 self.show(rows, total, cx);
             }
+            Kind::Templates { all, .. } => {
+                let rows = matching(all, &query, |template| template.name.clone());
+                let rows = rows.into_iter().cloned().map(Row::Template);
+                let rows = rows.collect::<Vec<_>>();
+                let total = rows.len();
+                self.show(rows, total, cx);
+            }
         }
     }
 
@@ -323,6 +349,10 @@ impl Finder {
             Some(Row::Folder(folder) | Row::NewFolder(folder)) => FinderEvent::Move(folder.clone()),
             Some(Row::Command(offer)) => FinderEvent::Do(offer.command),
             Some(Row::Theme(look, _)) => FinderEvent::Theme(look.id.clone()),
+            Some(Row::Template(template)) => {
+                let change = matches!(self.kind, Kind::Templates { change: true, .. });
+                FinderEvent::Template(template.clone(), change)
+            }
             None => return,
         };
         cx.emit(event);
@@ -379,6 +409,13 @@ impl Finder {
                 look.name.clone().into(),
                 Vec::new(),
                 String::new(),
+                String::new(),
+                None,
+            ),
+            Row::Template(template) => (
+                template.name.clone().into(),
+                Vec::new(),
+                template.folder.clone(),
                 String::new(),
                 None,
             ),
@@ -507,6 +544,7 @@ impl Row {
             Self::Command(offer) if offer.keys.is_empty() => offer.name.to_owned(),
             Self::Command(offer) => format!("{}, {}", offer.name, offer.keys),
             Self::Theme(look, _) => look.name.clone(),
+            Self::Template(template) => template.name.clone(),
         }
     }
 }
