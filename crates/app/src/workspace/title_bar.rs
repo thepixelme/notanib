@@ -2,8 +2,8 @@
 //! Focus, which leaves only the page.
 
 use super::*;
-use crate::editor::{side_margin, tighten};
-use crate::icons::{self, icon};
+use crate::editor::{Page, tighten};
+use crate::icons::{self, RIBBON_HEIGHT, RIBBON_WIDTH, icon};
 use gpui::{
     AnyView, Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas,
     point,
@@ -13,8 +13,15 @@ pub(super) const HEIGHT: f32 = 50.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;
-/// From the edge of the list to the ribbon, where the page has the room.
-const RIBBON_LEFT: f32 = 24.;
+/// How much of the ribbon shows on a note without a bookmark.
+const TAIL: f32 = 16.;
+/// The most of the margin it takes, so that it never crowds the title.
+const MOST_OF_MARGIN: f32 = 0.4;
+/// Around the ribbon, where a press still reaches it.
+const REACH: f32 = 4.;
+const REACH_UNDER_TAIL: f32 = 12.;
+/// How long the ribbon takes to drop or to go back up.
+const DROP: Duration = Duration::from_millis(120);
 
 impl Workspace {
     pub(super) fn title_bar(
@@ -116,22 +123,46 @@ impl Workspace {
     }
 
     /// Hangs beside the page while a note is on it.
+    /// Hangs in the margin, as far from the text as from the list. Without a
+    /// bookmark only its tail shows, so there is always something to press.
     pub(super) fn ribbon(
         &self,
         width: Pixels,
         theme: Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let note = self.note.as_ref().filter(|_| !self.quiet)?;
         let marked = self.state.bookmarks.contains(&note.path);
-        let left = px(RIBBON_LEFT).min(side_margin(width) - px(24.));
-        let (shape, color) = if marked {
-            (&icons::RIBBON, theme.ribbon)
+        let page = Page::new(
+            &Typography::get(cx),
+            gpui::size(width, window.viewport_size().height),
+            false,
+            window,
+        );
+        let margin = (width - page.width) / 2.;
+        let scale = (margin / px(RIBBON_WIDTH) * MOST_OF_MARGIN).min(1.);
+        let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
+        let left = (margin - px(wide)) / 2.;
+        let (from, to) = if marked {
+            (TAIL * scale, high)
         } else {
-            (&icons::NO_RIBBON, theme.soft)
+            (high, TAIL * scale)
         };
+        // How far a drop has come, while there is one.
+        let drop = self
+            .ribbon_moved
+            .map(|start| cx.background_executor().now().duration_since(start))
+            .filter(|gone| *gone < DROP)
+            .map(|gone| gone.as_secs_f32() / DROP.as_secs_f32());
+        if drop.is_some() {
+            window.request_animation_frame();
+        }
+        let shown = drop.map_or(to, |t| from + (to - from) * (1. - (1. - t) * (1. - t)));
+        let faint = !marked && drop.is_none();
         let el = div()
             .id("ribbon")
+            .group("ribbon")
             .role(Role::Button)
             .aria_label("Bookmark")
             .aria_toggled(marked.into())
@@ -139,20 +170,26 @@ impl Workspace {
             .occlude()
             .tooltip(tip("Bookmark", keys::shown("D"), theme))
             .absolute()
-            .top_0()
             // The ring's width is always there.
-            .left(left - px(4.33))
-            .pb(px(4.))
-            .px(px(2.))
+            .top(px(-RING))
+            .left(left - px(REACH + RING))
+            .px(px(REACH))
+            .pb(px(if marked { REACH } else { REACH_UNDER_TAIL }))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_bookmark(&ToggleBookmark, window, cx);
             }))
             .child(
-                icon(shape, color)
-                    .mt(px(-RING))
-                    .when(!marked, |el| el.opacity(0.55).hover(|el| el.opacity(1.))),
+                div().h(px(shown)).overflow_hidden().child(
+                    icon(&icons::RIBBON, theme.ribbon)
+                        .w(px(wide))
+                        .h(px(high))
+                        .mt(px(shown - high))
+                        .when(faint, |el| {
+                            el.opacity(0.5).group_hover("ribbon", |el| el.opacity(1.))
+                        }),
+                ),
             );
         Some(focus_ring(el, theme).into_any_element())
     }
@@ -169,6 +206,8 @@ impl Workspace {
         if !self.unmark(&path) {
             self.state.bookmarks.push(path);
         }
+        self.ribbon_moved =
+            (!crate::contrast::is_motion_reduced()).then(|| cx.background_executor().now());
         self.relist();
         self.remember();
         cx.notify();

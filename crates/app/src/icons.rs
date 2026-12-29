@@ -39,14 +39,14 @@ icon!(RIGHT, 5 x 8, "1", r#"<path d="M0.6 0.5L4.4 4L0.6 7.5"/>"#);
 icon!(FOLDER, 16 x 13, "1.1", r#"<path d="M0.9 12V1.2h5.3l1.6 1.6h7.3V12z"/>"#);
 icon!(NOTE, 12 x 16, "1", r#"<path d="M0.8 0.8h6.8l3.6 3.6v10.8H0.8zM7.4 0.9v3.6h3.7M3.7 7.9h4.7M3.7 10.9h4.7"/>"#);
 
+pub const RIBBON_WIDTH: f32 = 24.;
+pub const RIBBON_HEIGHT: f32 = 72.;
 /// A ribbon with a notch, hanging from the title bar.
 pub const RIBBON: Icon = Icon {
-    data: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 72"><path d="M0.33 0h15.33v72L8 64L0.33 72z"/></svg>"#,
-    width: 16.,
-    height: 72.,
+    data: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 72"><path d="M0 0h24v72L12 64L0 72z"/></svg>"#,
+    width: RIBBON_WIDTH,
+    height: RIBBON_HEIGHT,
 };
-// The same, only its edge.
-icon!(NO_RIBBON, 16 x 72, "1", r#"<path d="M0.83 -2V70.8L8 63.3L15.17 70.8V-2"/>"#);
 
 pub fn icon(icon: &Icon, color: Hsla) -> Svg {
     svg()

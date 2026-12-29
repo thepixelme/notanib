@@ -831,8 +831,8 @@ fn card(
             icon(&icons::RIBBON, its.ribbon)
                 .absolute()
                 .top_0()
-                .left(px(10.))
-                .w(px(8.))
+                .left(px(8.))
+                .w(px(12.))
                 .h(px(36.)),
         )
         .child(

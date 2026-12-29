@@ -263,6 +263,8 @@ pub struct Workspace {
     search: Option<sidebar::Search>,
     /// Focus: nothing on screen but the page.
     quiet: bool,
+    /// When the ribbon last began to drop or to go back up.
+    ribbon_moved: Option<Instant>,
     window: gpui::AnyWindowHandle,
     library: Library,
     library_read: bool,
@@ -358,6 +360,7 @@ impl Workspace {
             menu_shut: None,
             search: None,
             quiet: false,
+            ribbon_moved: None,
             window: window.window_handle(),
             library: Library::default(),
             library_read: false,
@@ -1999,7 +2002,7 @@ impl Render for Workspace {
                                         None if self.opening.is_some() => div().into_any_element(),
                                         None => self.empty(theme, window, cx),
                                     })
-                                    .children(self.ribbon(page, theme, cx)),
+                                    .children(self.ribbon(page, theme, window, cx)),
                             )
                             .children(self.format_bar(theme, window, cx)),
                     )

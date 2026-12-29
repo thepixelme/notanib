@@ -1,9 +1,20 @@
-//! Whether the system is set to increase contrast, which GPUI 0.3 doesn't say.
+//! Whether the system is set to increase contrast or to reduce motion, which
+//! GPUI 0.3 doesn't say.
 
 /// System Settings, Accessibility, Display, Increase contrast.
+pub fn is_increased() -> bool {
+    asked(c"accessibilityDisplayShouldIncreaseContrast")
+}
+
+/// System Settings, Accessibility, Motion, Reduce motion.
+pub fn is_motion_reduced() -> bool {
+    asked(c"accessibilityDisplayShouldReduceMotion")
+}
+
+/// What NSWorkspace answers to one of the questions above.
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code)]
-pub fn is_increased() -> bool {
+fn asked(question: &std::ffi::CStr) -> bool {
     use std::ffi::{CStr, c_char, c_void};
 
     #[link(name = "objc")]
@@ -18,8 +29,7 @@ pub fn is_increased() -> bool {
 
     const CLASS: &CStr = c"NSWorkspace";
     const SHARED: &CStr = c"sharedWorkspace";
-    const INCREASED: &CStr = c"accessibilityDisplayShouldIncreaseContrast";
-    // SAFETY: both methods have been in AppKit since macOS 10.10, take nothing,
+    // SAFETY: the methods have been in AppKit since macOS 10.12, take nothing,
     // and return an object the system keeps and a BOOL, one byte. objc_msgSend
     // is to be called as the method it reaches, and answers a missing object
     // with zero.
@@ -31,12 +41,12 @@ pub fn is_increased() -> bool {
             objc_getClass(CLASS.as_ptr()),
             sel_registerName(SHARED.as_ptr()),
         );
-        ask(workspace, sel_registerName(INCREASED.as_ptr())) != 0
+        ask(workspace, sel_registerName(question.as_ptr())) != 0
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn is_increased() -> bool {
+fn asked(_: &std::ffi::CStr) -> bool {
     false
 }
 
@@ -46,5 +56,6 @@ mod tests {
     fn the_system_can_be_asked() {
         // Whatever the answer is on this Mac, asking twice gives the same one.
         assert_eq!(super::is_increased(), super::is_increased());
+        assert_eq!(super::is_motion_reduced(), super::is_motion_reduced());
     }
 }

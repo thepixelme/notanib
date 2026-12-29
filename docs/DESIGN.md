@@ -204,8 +204,8 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | --- | --- |
 | Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
 | List | 324 wide, under one row of its own: the view, search and a new note |
-| Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
-| Ribbon | Hangs from the top row, over the page |
+| Page | The text starts 84 from the list in a window of 1200, and nearer in a narrow one |
+| Ribbon | Hangs from the top row, 24 wide and 72 long, halfway between the list and the text: 30 on either side in a window of 1200 |
 | A narrow window | The list lies over the page when the text would have less than 320 |
 
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
@@ -218,7 +218,11 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 
 ### The ribbon
 
-A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is in `state.toml` and never in the file. It follows a note that is renamed or moved in notanib, and one renamed elsewhere loses it. A note without a ribbon shows a faint outline of one, so there is something to press. The pictures don't show that state.
+A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is in `state.toml` and never in the file. It follows a note that is renamed or moved in notanib, and one renamed elsewhere loses it.
+
+Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press drops the ribbon, another sends it back up, in 120 ms. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
+
+It is always as far from the text as from the list, or from the window's edge when the list is hidden. Where the margin is under 60 it gets smaller, to two fifths of it, so that it never crowds the title.
 
 ## The list
 
@@ -248,6 +252,7 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 ### Where the app differs from the pictures
 
 - There is a gear in the top row. The pictures had Settings in the menu only.
+- The ribbon is 24 wide, not 16, and the text starts 84 from the list, not 72 (the owner, 2026-12-29). So a full line is 24 shorter in a window of 1200.
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
 
@@ -289,7 +294,7 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 - Scrolling is the trackpad's own movement, nothing added. Everything on the page moves by the same whole number of screen pixels, so nothing shakes. A key or a click stops the page from coasting.
 - The page moves only when asked. Changing the window's width or the text size keeps the caret's row still, or the top row if the caret is out of view.
 - The scroll bar keeps one size for a note and can be pulled.
-- Nothing is animated today. Anything added later lasts at most 120 ms, never delays input, and is off when the system asks for reduced motion.
+- Only the ribbon moves, when it drops or goes back up. Anything animated lasts at most 120 ms, never delays input, and is off when the system asks for reduced motion.
 
 ## Icons
 
