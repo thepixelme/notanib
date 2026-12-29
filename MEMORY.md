@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. It is built. The icon isn't made. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. It is built, icon included. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 

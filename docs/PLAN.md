@@ -143,7 +143,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] Compared with all twelve pictures by measuring both, in light and dark. [What differs](DESIGN.md#where-the-app-differs-from-the-pictures)
 - [x] **Speed** measured against Phase 5
 - [x] After the owner tried it: **a settings screen** instead of a file, a gear that opens it, themes chosen by sight, and messages without error codes or line numbers. [How it works](DESIGN.md#settings)
-- [ ] The app's icon isn't part of the design and isn't made
+- [x] **The icon**, a nib cut out of the ribbon, [drawn separately](../assets/icon/README.md) and chosen by the owner. Checked as macOS draws it for the built app, at every size
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver.
 

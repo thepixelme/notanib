@@ -10,12 +10,22 @@ rm -rf "$app" dist/notanib.zip
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/notanib "$app/Contents/MacOS/"
 cp LICENSE "$app/Contents/Resources/"
+cp assets/icon/notanib.icns "$app/Contents/Resources/"
+# The icon that macOS shows. Why not only the .icns: assets/icon/README.md.
+icon=$(mktemp -d)
+xcrun actool assets/icon/notanib.xcassets --compile "$icon" --platform macosx \
+  --minimum-deployment-target 11.0 --app-icon AppIcon \
+  --output-partial-info-plist "$icon/icon.plist" > "$icon/log" || { cat "$icon/log"; exit 1; }
+cp "$icon/Assets.car" "$app/Contents/Resources/"
+rm -r "$icon"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>notanib</string>
+  <key>CFBundleIconFile</key><string>notanib</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>com.notanib.notanib</string>
   <key>CFBundleName</key><string>notanib</string>
   <key>CFBundlePackageType</key><string>APPL</string>

@@ -293,7 +293,7 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 ## Icons
 
-Since Phase 6, one set of thin outlines drawn for notanib (`icons.rs`), in the soft colour. Each button has a name for screen readers. The app's own icon is still to be made, and must not be a pen drawing by default.
+Since Phase 6, one set of thin outlines drawn for notanib (`icons.rs`), in the soft colour. Each button has a name for screen readers. The app's own icon is a nib cut out of the ribbon, chosen by the owner on 2026-12-28: [the files](../assets/icon/README.md).
 
 ## Accessibility
 
