@@ -3,6 +3,7 @@
 
 use crate::config::{Shown, Typography};
 use crate::editor::{Editor, EditorEvent};
+use crate::glow::glow;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
@@ -342,7 +343,7 @@ impl Finder {
                         .bg(theme.accent),
                 )
             })
-            .when(!chosen, |el| el.hover(|el| el.bg(theme.hover)))
+            .when(!chosen, |el| el.child(glow(theme.hover, 0., 0.)))
             .child(
                 div()
                     .flex()

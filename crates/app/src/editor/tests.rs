@@ -792,10 +792,17 @@ fn a_note_at_its_top_stays_there_as_the_window_grows(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(above(cx), px(margin));
     }
-    editor.update(cx, |e, cx| e.set_quiet(true, cx));
-    assert_eq!(above(cx), px(62.));
-    editor.update(cx, |e, cx| e.set_quiet(false, cx));
-    assert_eq!(above(cx), px(32.));
+    // In Focus the margin grows, a little at a time.
+    for (quiet, from, to) in [(true, 32., 62.), (false, 62., 32.)] {
+        editor.update(cx, |e, cx| e.set_quiet(quiet, cx));
+        assert_eq!(above(cx), px(from));
+        cx.executor().advance_clock(Duration::from_millis(60));
+        editor.update(cx, |_, cx| cx.notify());
+        assert!(above(cx) > px(32.) && above(cx) < px(62.));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        editor.update(cx, |_, cx| cx.notify());
+        assert_eq!(above(cx), px(to));
+    }
     // A little way down is not the top.
     editor.update(cx, |e, cx| e.scroll_by(px(10.), cx));
     cx.simulate_resize(gpui::size(px(700.), px(2000.)));

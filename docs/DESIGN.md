@@ -205,7 +205,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | Top row | 50 high. The wordmark in the middle of the window. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
 | List | 324 wide, under one row of its own: the view, search and a new note |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
-| Ribbon | Hangs from the top row, 24 wide and 72 long, 12 from the list |
+| Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | The list lies over the page when the text would have less than 320 |
 
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
@@ -220,9 +220,9 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 
 A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is in `state.toml` and never in the file. It follows a note that is renamed or moved in notanib, and one renamed elsewhere loses it.
 
-Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press drops the ribbon, another sends it back up, in 120 ms. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
+Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press lets the ribbon down out of the binding. It goes a twenty-fifth past its length, about 3 points, and settles. Another press draws it back, without a bounce. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
 
-It keeps close to the list, 12 away, however wide the window is, or as close to the window's edge when the list is hidden. Halfway between the list and the text was tried the same day, and turned down. Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
+It keeps close to the list, 18 away, however wide the window is, or as close to the window's edge when the list is hidden. 12 was too close, and halfway between the list and the text, 30, was too far (the owner, 2026-12-29). Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
 
 ## The list
 
@@ -252,7 +252,7 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 ### Where the app differs from the pictures
 
 - There is a gear in the top row. The pictures had Settings in the menu only.
-- The ribbon is 24 wide, not 16, and hangs 12 from the list, not 24 (the owner, 2026-12-29).
+- The ribbon is 24 wide, not 16, and hangs 18 from the list, not 24 (the owner, 2026-12-29).
 - Focus has no wordmark, and a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
 
 Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a point, and the colours are the same.
@@ -289,13 +289,36 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 ## Feedback and motion
 
-- A press shows in the next frame. Hover only changes a background.
+- A press shows in the next frame. Hover only changes a background, softly.
 - Saving is silent. Anything that puts words at risk is said once, in a strip filled with the alarm colour above the text, in plain words with the choices beside it. It stays until it is settled and goes away when it is. Smaller news, such as a mistake in the settings or a theme, is a quiet strip that can be dismissed. It never takes the place of the first kind.
 - Keyboard focus is visible on every control: a 2 px accent ring.
 - Scrolling is the trackpad's own movement, nothing added. Everything on the page moves by the same whole number of screen pixels, so nothing shakes. A key or a click stops the page from coasting.
 - The page moves only when asked. Changing the window's width or the text size keeps the caret's row still, or the top row if the caret is out of view.
 - The scroll bar keeps one size for a note and can be pulled.
-- Only the ribbon moves, when it drops or goes back up. Anything animated lasts at most 120 ms, never delays input, and is off when the system asks for reduced motion.
+
+### What moves
+
+Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
+
+| | | |
+| --- | --- | --- |
+| The ribbon | Comes down, gives a little and settles. Goes back without a bounce | 220 ms to its lowest point, still after 400. Back in 220 |
+| The list | Slides in and out from under the window's edge. The text glides to its new place, and its lines break once, at the start | 200 ms |
+| Focus | The same, while the ribbon goes into the binding and the top row's signs give way to one | 250 ms |
+| Another note | Comes up from a quarter of its strength, never from a blank page | 120 ms |
+| Folders | Rows are uncovered as the ones below make room | 180 ms |
+| A note that moved | The others part and close | 200 ms |
+| A deleted note | Fades as the list closes over it | 180 ms |
+| Search | Opens from its own sign over the row | 160 ms |
+| The formatting bar | Rises and fades in | 140 ms |
+| Hover | The background comes and goes | 100 ms |
+
+- **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.
+- **It can be turned round at any moment**, and goes on from where it is and as fast as it was.
+- **Nothing waits for it.** What was asked for has already happened, and the keyboard is already where it goes. A key makes a page that is fading in whole at once.
+- **Never moved:** letters as they are typed, the caret, the selection, undo and redo.
+- **At rest nothing is drawn**, and tests hold it to that. With *Reduce motion* on, everything takes its place at once.
+- Going through notes quickly doesn't start the fade again for each. Dragging the window narrow moves the list at once.
 
 ## Icons
 

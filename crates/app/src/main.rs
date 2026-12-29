@@ -7,8 +7,10 @@ mod contrast;
 mod dates;
 mod editor;
 mod finder;
+mod glow;
 mod icons;
 mod keys;
+mod motion;
 mod theme;
 mod themes;
 mod workspace;
@@ -39,6 +41,7 @@ fn main() {
             let state = State::load(&paths);
             let mut themes = Themes::load(&paths.themes, state.theme.as_deref());
             themes.clearer = contrast::is_increased();
+            cx.set_reduce_motion(contrast::is_motion_reduced());
             cx.set_global(themes.at(cx.window_appearance()));
             let fallback = Settings::default();
             cx.set_global(Typography::new(

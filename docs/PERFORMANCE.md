@@ -243,3 +243,20 @@ It is faster where there are many notes in the list or many styles on the page, 
 The 1 MB, 10 MB and dense rows were taken before the wordmark was made cheaper, and weren't repeated.
 
 **Not measured:** start as a person sees it, and the time from a key to the screen itself.
+
+## After the animations
+
+2026-12-29, against the build just before them, in turns on the same Mac, 12 runs of each, drawn off screen as above. Milliseconds to handle a key and draw the whole window: the middle run's p50 / p99.
+
+| | Before | After |
+| --- | --- | --- |
+| Typing, 10 KB | 1.75 / 2.37 | 1.85 / 2.47 |
+| Typing, 1 MB | 0.67 / 0.95 | 0.69 / 0.99 |
+| Typing, 10 MB | 2.82 / 3.58 | 2.83 / 3.59 |
+| Typing, dense | 2.03 / 2.75 | 1.99 / 2.65 |
+
+A key costs up to 0.1 ms more in a short note, about 1% of a frame at 120 Hz, and the same in the others. The processor's own speed changes the figures more than that: the same build gave 0.5 to 1.9 for the 10 KB note on different runs.
+
+**At rest** no frame is asked for. A test sets off every movement, counts frames until nothing asks for another, and fails if it goes on.
+
+**Not measured:** movement on a real display, at 60 or 120 Hz, and the processor at rest in a real window since this change.

@@ -3,6 +3,7 @@
 
 use crate::config::{Paths, Place, Settings, Shown, State, Typography, View};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
+use crate::glow::glow;
 use crate::keys;
 use crate::theme::Theme;
 use crate::themes::Themes;
@@ -26,7 +27,9 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
 mod format_bar;
+mod moves;
 mod organise;
+mod rows;
 mod settings;
 mod sidebar;
 mod title_bar;
@@ -263,8 +266,10 @@ pub struct Workspace {
     search: Option<sidebar::Search>,
     /// Focus: nothing on screen but the page.
     quiet: bool,
-    /// When the ribbon last began to drop or to go back up.
-    ribbon_moved: Option<Instant>,
+    moves: moves::Moves,
+    /// Where they are in the frame being drawn.
+    now: moves::Now,
+    rows: rows::Rows,
     window: gpui::AnyWindowHandle,
     library: Library,
     library_read: bool,
@@ -360,7 +365,9 @@ impl Workspace {
             menu_shut: None,
             search: None,
             quiet: false,
-            ribbon_moved: None,
+            moves: moves::Moves::default(),
+            now: moves::Now::default(),
+            rows: rows::Rows::default(),
             window: window.window_handle(),
             library: Library::default(),
             library_read: false,
@@ -761,7 +768,10 @@ impl Workspace {
             None => {}
         }
         let edits = cx.subscribe(&editor, |this, _, event, cx| match event {
-            EditorEvent::Edited => this.schedule_save(cx),
+            EditorEvent::Edited => {
+                this.show_all();
+                this.schedule_save(cx);
+            }
             EditorEvent::Found | EditorEvent::Styled => cx.notify(),
         });
         if let Some(place) = &found {
@@ -789,6 +799,7 @@ impl Workspace {
             tries: 0,
             _edits: edits,
         });
+        self.fade_in(cx);
         // The note before it goes to where its date puts it.
         self.sort();
         self.relist();
@@ -1464,6 +1475,8 @@ impl Workspace {
                             }
                         }
                         if let Some(entry) = this.notes.iter_mut().find(|e| e.path == path) {
+                            let row = |path: &Path| rows::key("note", &path.as_os_str());
+                            this.rows.renamed(row(&path), row(&renamed));
                             entry.path = renamed.clone();
                             entry.title = store::title(&renamed);
                             let folder = this.folder.as_deref();
@@ -1627,6 +1640,7 @@ impl Workspace {
     /// Follows the system's appearance and contrast.
     fn look_again(&mut self, window: &mut Window, cx: &mut App) {
         self.themes.clearer = crate::contrast::is_increased();
+        cx.set_reduce_motion(crate::contrast::is_motion_reduced());
         if self.themes.at(window.appearance()) != Theme::get(cx) {
             self.recolor(window, cx);
         }
@@ -1856,20 +1870,60 @@ impl Render for Workspace {
         if self.screen.is_some() {
             return self.settings_screen(notice, theme, window, cx);
         }
+        self.now = self.set_moving(window, cx);
+        let now = self.now;
         // Without the room it lies over the page, which then stays as it is.
-        let list = (self.folder.is_some() && self.list_shown()).then(|| {
-            let most = window.viewport_size().width - px(56.);
-            self.sidebar(px(SIDEBAR_WIDTH).min(most), theme, cx)
-        });
+        let whole = window.viewport_size().width;
+        let wide = px(SIDEBAR_WIDTH).min(whole - px(56.));
+        // On its way out it is still drawn, sliding under the window's edge. On
+        // its way in it is there from the first frame, to take what is typed.
+        let out = window.pixel_snap(wide * now.list);
+        let list = if self.folder.is_some() && (out > px(0.) || self.list_shown()) {
+            let list = div()
+                .absolute()
+                .top_0()
+                .left(out - wide)
+                .h_full()
+                .child(self.sidebar(wide, theme, window, cx));
+            Some(list)
+        } else {
+            self.rows.away();
+            None
+        };
         let (beside, over) = if self.narrow {
             (None, list)
         } else {
-            (list, None)
+            let place = |list| {
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(out)
+                    .h_full()
+                    .overflow_hidden()
+                    .child(list)
+            };
+            (list.map(place), None)
         };
-        let mut page = window.viewport_size().width;
-        if beside.is_some() {
+        // The page has its new width from the first frame, so its lines break
+        // once, and their start glides from where it was to where it will be.
+        let mut page = whole;
+        if !self.narrow && self.folder.is_some() && self.list_shown() {
             page -= px(SIDEBAR_WIDTH);
         }
+        let there = now.list == if page == whole { 0. } else { 1. };
+        let aside = if self.narrow || there {
+            px(0.)
+        } else {
+            let height = window.viewport_size().height;
+            let typography = Typography::get(cx);
+            let start = |width| {
+                let page = Page::new(&typography, gpui::size(width, height), false, window);
+                (width - page.width) / 2.
+            };
+            let (alone, beside) = (start(whole), start(whole - px(SIDEBAR_WIDTH)));
+            let place = alone + (beside - alone) * now.list;
+            window.pixel_snap(place - if page == whole { alone } else { beside })
+        };
         div()
             .id("workspace")
             .key_context("Workspace")
@@ -1997,18 +2051,29 @@ impl Render for Workspace {
                                     .relative()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(match &self.note {
-                                        Some(note) => note.editor.clone().into_any_element(),
-                                        None if self.opening.is_some() => div().into_any_element(),
-                                        None => self.empty(theme, window, cx),
-                                    })
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left(aside)
+                                            .w(page)
+                                            .h_full()
+                                            .when(now.page < 1., |el| el.opacity(now.page))
+                                            .child(match &self.note {
+                                                Some(note) => {
+                                                    note.editor.clone().into_any_element()
+                                                }
+                                                None if self.opening.is_some() => {
+                                                    div().into_any_element()
+                                                }
+                                                None => self.empty(theme, window, cx),
+                                            }),
+                                    )
                                     .children(self.ribbon(page, theme, window, cx)),
                             )
                             .children(self.format_bar(theme, window, cx)),
                     )
-                    .children(
-                        over.map(|list| div().absolute().left_0().top_0().h_full().child(list)),
-                    ),
+                    .children(over),
             )
             .children(self.finder.as_ref().map(|open| open.finder.clone()))
             .into_any_element()
@@ -2286,7 +2351,7 @@ fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful
         .text_color(theme.accent)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|el| el.bg(theme.hover))
+        .child(glow(theme.hover, 6., RING))
         .child(label);
     focus_ring(el, theme)
 }

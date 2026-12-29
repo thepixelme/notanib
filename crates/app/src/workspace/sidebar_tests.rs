@@ -271,6 +271,134 @@ fn a_press_drops_the_ribbon_and_another_puts_it_back(cx: &mut TestAppContext) {
     assert_eq!(marked(cx), 0);
 }
 
+/// Draws frames a sixtieth of a second apart until nothing asks for another,
+/// and says how many there were.
+fn come_to_rest(cx: &mut VisualTestContext) -> usize {
+    for frames in 0..200 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        if cx.update(|window, cx| window.simulate_next_frame(cx)) == 0 {
+            return frames;
+        }
+        cx.run_until_parked();
+    }
+    panic!("it never comes to rest");
+}
+
+/// Everything that moves, one after another.
+fn everything(cx: &mut VisualTestContext, mut after: impl FnMut(&str, &mut VisualTestContext)) {
+    let mut step = |says: &str, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        after(says, cx);
+    };
+    act(ToggleBookmark, cx);
+    step("the ribbon drops", cx);
+    act(ToggleBookmark, cx);
+    step("the ribbon goes back", cx);
+    act(ToggleSidebar, cx);
+    step("the list goes", cx);
+    act(ToggleSidebar, cx);
+    step("the list comes", cx);
+    act(ToggleFocus, cx);
+    step("into Focus", cx);
+    act(ToggleFocus, cx);
+    step("out of Focus", cx);
+    act(ToggleFormatBar, cx);
+    step("the bar comes", cx);
+    act(ToggleFormatBar, cx);
+    step("the bar goes", cx);
+    act(NextNote, cx);
+    step("the next note", cx);
+    keys("cmd-shift-f", cx);
+    step("the search opens", cx);
+    keys("escape", cx);
+    step("the search closes", cx);
+    let row = |y: f32| gpui::point(px(100.), px(y));
+    cx.simulate_mouse_move(row(230.), None, gpui::Modifiers::none());
+    step("the pointer comes", cx);
+    cx.simulate_mouse_move(
+        gpui::point(px(700.), px(500.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    step("the pointer goes", cx);
+}
+
+#[gpui::test]
+fn everything_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
+    let (_desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    come_to_rest(cx);
+    everything(cx, |says, cx| {
+        let frames = come_to_rest(cx);
+        // From a tenth of a second to a little over half of one.
+        assert!((5..=40).contains(&frames), "{says}: {frames}");
+        assert_eq!(come_to_rest(cx), 0, "{says}");
+    });
+}
+
+#[gpui::test]
+fn nothing_moves_for_who_asked_for_less_motion(cx: &mut TestAppContext) {
+    let (_desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    come_to_rest(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    everything(cx, |says, cx| assert!(come_to_rest(cx) <= 1, "{says}"));
+}
+
+#[gpui::test]
+fn what_is_typed_never_waits_for_a_movement(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let text = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, cx| {
+            let editor = &this.note.as_ref().unwrap().editor;
+            editor.read(cx).text().to_string()
+        })
+    };
+    // No clock has run between the key and the letter after it.
+    for before in ["cmd-shift-e", "cmd-d", "cmd-\\", "cmd-shift-e"] {
+        cx.simulate_keystrokes(before);
+        let was = text(cx).len();
+        cx.simulate_input("q");
+        assert_eq!(text(cx).len(), was + 1, "{before}");
+    }
+    act(NextNote, cx);
+    let strength = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace.read_with(cx, |this, _| this.now.page)
+    };
+    assert!(strength(cx) < 0.5);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_input("q");
+    assert_eq!(strength(cx), 1.);
+}
+
+#[gpui::test]
+fn turning_round_goes_on_from_the_same_place(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    come_to_rest(cx);
+    let list = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace.read_with(cx, |this, _| this.now.list)
+    };
+    act(ToggleSidebar, cx);
+    let mut last = list(cx);
+    // Pressed again and again, faster than it can get there.
+    for turn in 0..30 {
+        if turn % 4 == 0 {
+            act(ToggleSidebar, cx);
+            assert!((list(cx) - last).abs() < 0.001);
+        }
+        cx.executor().advance_clock(Duration::from_millis(8));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        let now = list(cx);
+        assert!((now - last).abs() < 0.12, "{last} {now}");
+        last = now;
+    }
+}
+
 #[gpui::test]
 fn the_sign_in_focus_leads_out_of_it(cx: &mut TestAppContext) {
     let (desk, cx) = notebook(cx);

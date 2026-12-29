@@ -524,7 +524,7 @@ impl Workspace {
                 .px(px(8.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(|el| el.bg(theme.hover))
+                .child(glow(theme.hover, 6., RING))
                 .child(
                     div()
                         .border_b_2()
@@ -667,7 +667,7 @@ impl Workspace {
                 .px(px(10.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(|el| el.bg(theme.hover))
+                .child(glow(theme.hover, 6., 0.))
                 .when(ix == menu.ours && ix > 0, |el| {
                     el.child(
                         div()
@@ -831,7 +831,7 @@ fn card(
             icon(&icons::RIBBON, its.ribbon)
                 .absolute()
                 .top_0()
-                .left(px(4.))
+                .left(px(6.))
                 .w(px(12.))
                 .h(px(36.)),
         )

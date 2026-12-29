@@ -15,6 +15,7 @@ mod part;
 mod tests;
 
 use crate::config::Typography;
+use crate::motion::{self, Moving};
 use crate::theme::Theme;
 use element::{EditorElement, Frame, Shaper};
 pub use element::{Page, side_margin};
@@ -241,6 +242,10 @@ pub struct Editor {
     mode: Mode,
     /// There is nothing on screen but the page.
     quiet: bool,
+    /// Towards the higher margin that goes with it.
+    air: Moving,
+    /// Where that is in the frame being drawn.
+    air_now: f32,
     /// Marks are left out of what is drawn.
     formatted: bool,
     /// What the next letter will be, if that isn't up to where it lands.
@@ -335,6 +340,8 @@ impl Editor {
             parsing: None,
             mode,
             quiet: false,
+            air: Moving::at(0.),
+            air_now: 0.,
             formatted: false,
             style: None,
             styled: None,
@@ -367,6 +374,12 @@ impl Editor {
     pub fn set_quiet(&mut self, quiet: bool, cx: &mut Context<Self>) {
         if self.quiet != quiet {
             self.quiet = quiet;
+            let air = if quiet { 1. } else { 0. };
+            if self.frame.borrow().is_some() {
+                self.air.go(air, motion::FOCUS, cx);
+            } else {
+                self.air.jump(air);
+            }
             cx.notify();
         }
     }

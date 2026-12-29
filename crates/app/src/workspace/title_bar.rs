@@ -4,26 +4,27 @@
 use super::*;
 use crate::editor::{Page, tighten};
 use crate::icons::{self, RIBBON_HEIGHT, RIBBON_WIDTH, icon};
+use crate::motion::between;
 use gpui::{
     AnyView, Bounds, Font, Hsla, MouseButton, MouseDownEvent, Pixels, TextAlign, TextRun, canvas,
     point,
 };
 
 pub(super) const HEIGHT: f32 = 50.;
+/// How high a sign is to press.
+const PRESS: f32 = 30.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;
 /// From the edge of the list to the ribbon.
-const RIBBON_LEFT: f32 = 12.;
+const RIBBON_LEFT: f32 = 18.;
 /// How much of the ribbon shows on a note without a bookmark.
 const TAIL: f32 = 16.;
 /// The most of the margin it takes, so that it never crowds the title.
-const MOST_OF_MARGIN: f32 = 0.4;
+const MOST_OF_MARGIN: f32 = 0.36;
 /// Around the ribbon, where a press still reaches it.
 const REACH: f32 = 4.;
 const REACH_UNDER_TAIL: f32 = 12.;
-/// How long the ribbon takes to drop or to go back up.
-const DROP: Duration = Duration::from_millis(120);
 
 impl Workspace {
     pub(super) fn title_bar(
@@ -35,6 +36,10 @@ impl Workspace {
         let settings = self.screen.is_some();
         let open = self.folder.is_some() && !settings;
         let bar_shown = self.state.format_bar;
+        // How much there is of what Focus takes away, and of the way out of it.
+        // One is gone before the other comes, as they share a place.
+        let loud = (1. - self.now.quiet * 2.).clamp(0., 1.);
+        let way_out = (self.now.quiet * 2. - 1.).clamp(0., 1.);
         div()
             .id("title-bar")
             .relative()
@@ -60,16 +65,18 @@ impl Workspace {
                     window.start_window_move();
                 }
             })
-            .when(!self.quiet || settings, |el| {
-                el.child(wordmark(text, theme.heading))
+            .when(settings || loud > 0., |el| {
+                let shown = if settings { 1. } else { loud };
+                let name = wordmark(text, theme.heading);
+                el.child(div().absolute().inset_0().opacity(shown).child(name))
             })
-            .child(div().when(open && !self.quiet, |el| {
+            .child(div().when(open && loud > 0., |el| {
                 let says = if self.list_shown() {
                     "Hide the notes"
                 } else {
                     "Show the notes"
                 };
-                el.child(
+                el.opacity(loud).child(
                     press("sidebar-button", says, theme)
                         .tooltip(tip(says, keys::shown("\\"), theme))
                         .child(icon(&icons::SIDEBAR, theme.ink))
@@ -80,6 +87,7 @@ impl Workspace {
             }))
             .child(
                 div()
+                    .id("tools")
                     .flex()
                     .items_center()
                     .gap(px(3.))
@@ -94,8 +102,8 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .when(!self.quiet && !settings, |el| {
-                        el.child(
+                    .when(!settings && loud > 0., |el| {
+                        el.opacity(loud).child(
                             press("settings-button", "Settings", theme)
                                 .tooltip(tip("Settings", keys::shown(","), theme))
                                 .child(icon(&icons::SETTINGS, theme.ink))
@@ -104,7 +112,7 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .when(open && !self.quiet, |el| {
+                    .when(open && loud > 0., |el| {
                         el.child(
                             press("format-button", "Formatting", theme)
                                 .tooltip(tip("Formatting", String::new(), theme))
@@ -114,20 +122,34 @@ impl Workspace {
                                     this.toggle_format_bar(&ToggleFormatBar, window, cx);
                                 })),
                         )
-                    })
-                    .when(open, |el| {
-                        let button = if self.quiet {
+                        .child(
+                            press("focus-button", "Focus", theme)
+                                .child("Focus")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_focus(&ToggleFocus, window, cx);
+                                })),
+                        )
+                    }),
+            )
+            .when(open && (way_out > 0. || self.quiet), |el| {
+                // Over the others while they go, so that nothing shifts.
+                el.child(
+                    div()
+                        .id("way-out")
+                        .absolute()
+                        .top(px((HEIGHT - 1. - PRESS) / 2.))
+                        .right(px(RIGHT - 8.))
+                        .opacity(way_out)
+                        .child(
                             press("focus-button", "Exit Focus", theme)
                                 .tooltip(tip("Exit Focus", "Esc".into(), theme))
                                 .child(icon(&icons::LEAVE, theme.ink))
-                        } else {
-                            press("focus-button", "Focus", theme).child("Focus")
-                        };
-                        el.child(button.on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_focus(&ToggleFocus, window, cx);
-                        })))
-                    }),
-            )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_focus(&ToggleFocus, window, cx);
+                                })),
+                        ),
+                )
+            })
     }
 
     /// Hangs beside the page while a note is on it, close to the list. Without a
@@ -139,7 +161,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let note = self.note.as_ref().filter(|_| !self.quiet)?;
+        let now = self.now;
+        let note = self.note.as_ref().filter(|_| now.quiet < 1.)?;
         let marked = self.state.bookmarks.contains(&note.path);
         let page = Page::new(
             &Typography::get(cx),
@@ -151,25 +174,16 @@ impl Workspace {
         let scale = (margin / px(RIBBON_WIDTH) * MOST_OF_MARGIN).min(1.);
         let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
         let left = px(RIBBON_LEFT * scale);
-        let (from, to) = if marked {
-            (TAIL * scale, high)
-        } else {
-            (high, TAIL * scale)
-        };
-        // How far a drop has come, while there is one.
-        let drop = self
-            .ribbon_moved
-            .map(|start| cx.background_executor().now().duration_since(start))
-            .filter(|gone| *gone < DROP)
-            .map(|gone| gone.as_secs_f32() / DROP.as_secs_f32());
-        if drop.is_some() {
-            window.request_animation_frame();
-        }
-        let shown = drop.map_or(to, |t| from + (to - from) * (1. - (1. - t) * (1. - t)));
-        let faint = !marked && drop.is_none();
+        // Focus draws all of it back into the binding.
+        let shown = between(TAIL * scale, high, now.ribbon) * (1. - now.quiet);
+        // Without a bookmark it is only half there, unless the pointer is on it.
+        // Any longer than its tail, it soon has its whole colour.
+        let color = (now.ribbon * 3.).clamp(0., 1.).max(now.warm);
+        let strength = between(0.5, 1., color);
+        // Past its length for a moment, it gives where it comes out.
+        let whole = high.max(shown);
         let el = div()
             .id("ribbon")
-            .group("ribbon")
             .role(Role::Button)
             .aria_label("Bookmark")
             .aria_toggled(marked.into())
@@ -187,16 +201,29 @@ impl Workspace {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_bookmark(&ToggleBookmark, window, cx);
             }))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.warm_ribbon(*on, cx)))
             .child(
-                div().h(px(shown)).overflow_hidden().child(
-                    icon(&icons::RIBBON, theme.ribbon)
-                        .w(px(wide))
-                        .h(px(high))
-                        .mt(px(shown - high))
-                        .when(faint, |el| {
-                            el.opacity(0.5).group_hover("ribbon", |el| el.opacity(1.))
-                        }),
-                ),
+                div()
+                    .relative()
+                    .w(px(wide))
+                    .h(px(shown))
+                    .overflow_hidden()
+                    .opacity(strength)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .w_full()
+                            .h(px(whole - high))
+                            .bg(theme.ribbon),
+                    )
+                    .child(
+                        icon(&icons::RIBBON, theme.ribbon)
+                            .absolute()
+                            .bottom_0()
+                            .w(px(wide))
+                            .h(px(high)),
+                    ),
             );
         Some(focus_ring(el, theme).into_any_element())
     }
@@ -213,8 +240,6 @@ impl Workspace {
         if !self.unmark(&path) {
             self.state.bookmarks.push(path);
         }
-        self.ribbon_moved =
-            (!crate::contrast::is_motion_reduced()).then(|| cx.background_executor().now());
         self.relist();
         self.remember();
         cx.notify();
@@ -364,11 +389,11 @@ pub(super) fn press(
         .flex()
         .flex_none()
         .items_center()
-        .h(px(30.))
+        .h(px(PRESS))
         .px(px(6.))
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(|el| el.bg(theme.hover))
+        .child(glow(theme.hover, 6., RING))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();

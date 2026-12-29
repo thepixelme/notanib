@@ -104,6 +104,7 @@ impl Workspace {
 
     /// Works out which notes the list shows.
     pub(super) fn relist(&mut self) {
+        self.rows.stale = true;
         self.tree.clear();
         if let Some(hits) = self.search.as_ref().and_then(|search| search.hits.as_ref()) {
             let by_path: HashMap<&Path, usize> = self

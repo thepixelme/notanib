@@ -125,7 +125,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let note = self.note.as_ref()?;
-        if self.quiet || !self.state.format_bar {
+        let part = self.now.bar;
+        if part <= 0. {
             return None;
         }
         let styles = note.editor.read(cx).styles();
@@ -158,20 +159,27 @@ impl Workspace {
                 this.show_source(!source, window, cx);
             },
         ));
+        let bar = div()
+            .id("format-bar")
+            .role(Role::Toolbar)
+            .aria_label("Formatting")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .h(px(BAR_HEIGHT))
+            .px(px(14.))
+            .overflow_hidden()
+            .child(div().flex().children(groups))
+            .child(view);
+        // It rises from the window's foot, and the page makes room as it does.
         Some(
             div()
-                .id("format-bar")
-                .role(Role::Toolbar)
-                .aria_label("Formatting")
-                .flex()
                 .flex_none()
-                .items_center()
-                .justify_between()
-                .h(px(BAR_HEIGHT))
-                .px(px(14.))
+                .h(window.pixel_snap(px(BAR_HEIGHT * part)))
                 .overflow_hidden()
-                .child(div().flex().children(groups))
-                .child(view)
+                .when(part < 1., |el| el.opacity(part))
+                .child(bar)
                 .into_any_element(),
         )
     }
@@ -316,7 +324,7 @@ fn tool(
         .text_color(if on { theme.ink } else { theme.soft })
         .cursor_pointer()
         .when(on, |el| el.bg(theme.row))
-        .when(!on, |el| el.hover(|el| el.bg(theme.hover)))
+        .when(!on, |el| el.child(glow(theme.hover, 6., RING)))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
             window.prevent_default();
         })

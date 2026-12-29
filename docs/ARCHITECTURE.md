@@ -35,6 +35,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
 | `workspace/sidebar` | The list: its row, the menu of views, the three views, search, its keys |
+| `workspace/moves` | How far each thing in the window has come on its way |
+| `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
@@ -42,9 +44,11 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `config` | Settings and state: reading and writing both files |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
+| `motion` | The spring behind everything that moves |
+| `glow` | The background that comes up under the pointer |
 | `icons` | The small pictures in the window |
 | `dates` | A note's day, as the list writes it |
-| `contrast` | Whether macOS has been asked for more contrast |
+| `contrast` | Whether macOS has been asked for more contrast or less motion |
 | `keys` | Shortcuts and menus |
 
 All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Three things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; and the app's own small files.

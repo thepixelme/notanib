@@ -1,12 +1,14 @@
 //! The list of notes: one row of controls, and under it the notes by date, in
 //! their folders, or only those with a bookmark.
 
+use super::rows::{Face, Passing, Sign, moved, stroke};
 use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
 use crate::icons::{self, icon};
-use gpui::{BoxShadow, Hsla, MouseButton, Pixels, Point, deferred, hsla, point};
+use crate::motion::between;
+use gpui::{BoxShadow, MouseButton, Pixels, Point, deferred, hsla, point};
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
@@ -549,11 +551,13 @@ impl Workspace {
     // Drawing.
 
     pub(super) fn sidebar(
-        &self,
+        &mut self,
         width: Pixels,
         theme: Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.follow_rows(window, cx);
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -572,20 +576,49 @@ impl Workspace {
             .child(
                 div().flex_none().h(px(TOP)).pt(px(36.)).child(
                     div()
-                        .flex()
-                        .items_center()
+                        .relative()
                         .h(px(38.))
                         .ml(px(LEFT))
                         .mr(px(RIGHT - 1.))
-                        .map(|row| match &self.search {
-                            Some(search) => self.search_row(row, search, theme, cx),
-                            None => self.view_row(row, theme, cx),
-                        }),
+                        .children(
+                            self.top_rows(f32::from(width), theme, cx)
+                                .into_iter()
+                                .flatten(),
+                        ),
                 ),
             )
             .child(self.list_of_notes(theme, cx))
             .children(self.view_menu(theme, cx))
             .into_any_element()
+    }
+
+    /// The view's name, or the search, which opens out over it from its own
+    /// sign and closes to there.
+    fn top_rows(&self, width: f32, theme: Theme, cx: &mut Context<Self>) -> [Option<gpui::Div>; 2] {
+        // From the sign, as it is in the row under it, to the end.
+        const CLOSED: f32 = 60.;
+        let part = self.now.search;
+        let row = || div().absolute().top_0().flex().items_center().h_full();
+        let under = (part < 1.).then(|| {
+            let row = row().left_0().w_full();
+            let row = row.when(part > 0., |el| el.opacity(1. - part));
+            self.view_row(row, theme, cx)
+        });
+        // There from the first frame, to take what is typed.
+        let over = (part > 0. || self.search.is_some()).then(|| {
+            // The border of the list is in it.
+            let whole = width - 1. - LEFT - (RIGHT - 1.);
+            let row = row()
+                .right_0()
+                .w(px(between(CLOSED, whole, part)))
+                .when(part < 1., |el| {
+                    // It covers the name, and comes and goes with its line.
+                    let strength = (part * 4.).min(1.);
+                    el.bg(theme.list).overflow_hidden().opacity(strength)
+                });
+            self.search_row(row, theme, cx)
+        });
+        [under, over]
     }
 
     fn view_row(&self, row: gpui::Div, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -645,13 +678,7 @@ impl Workspace {
             )
     }
 
-    fn search_row(
-        &self,
-        row: gpui::Div,
-        search: &Search,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    fn search_row(&self, row: gpui::Div, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
         row.key_context("SearchBar")
             .border_b_1()
             .border_color(theme.accent)
@@ -664,7 +691,7 @@ impl Workspace {
                     .h(px(24.))
                     .text_size(px(16.))
                     .line_height(px(24.))
-                    .child(search.field.clone()),
+                    .children(self.search.as_ref().map(|search| search.field.clone())),
             )
             .child(
                 press("close-search", "Close the search", theme)
@@ -696,7 +723,7 @@ impl Workspace {
                 .pl(px(13.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(|el| el.bg(theme.hover))
+                .child(glow(theme.hover, 6., 0.))
                 .child(
                     div()
                         .flex_none()
@@ -792,12 +819,24 @@ impl Workspace {
                     count,
                     cx.processor(move |this, range: Range<usize>, window, cx| {
                         let this_year = dates::this_year();
+                        let scrolled = this.scrolled();
+                        let height = height(!this.tree.is_empty());
                         range
-                            .filter_map(|row| this.row(row, this_year, theme, window, cx))
+                            .filter_map(|row| {
+                                let el = this.row(row, this_year, theme, window, cx)?;
+                                Some(match this.rows.spot(row, scrolled) {
+                                    Some(spot) => moved(spot, row, height, el),
+                                    None => el,
+                                })
+                            })
                             .collect::<Vec<_>>()
                     }),
                 )
                 .track_scroll(&self.list)
+                .with_decoration(Passing {
+                    workspace: cx.weak_entity(),
+                    theme,
+                })
                 .flex_1()
                 .min_h_0(),
             )
@@ -838,6 +877,36 @@ impl Workspace {
         (none, (!more.is_empty()).then(|| more.join(" ")))
     }
 
+    /// What is on a row, as far as it can be seen.
+    pub(super) fn face(&self, row: usize, this_year: i64) -> Option<Face> {
+        let (ix, level) = match self.tree.get(row) {
+            Some(Branch::Folder { path, level, open }) => {
+                let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+                return Some(Face {
+                    sign: Some(Sign::Folder { open: *open }),
+                    title: name.into(),
+                    day: None,
+                    left: LEFT + STEP * *level as f32,
+                    height: BRANCH,
+                    open: false,
+                });
+            }
+            Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
+            None => (*self.listed.get(row)?, None),
+        };
+        let entry = self.notes.get(ix)?;
+        Some(Face {
+            sign: level.map(|_| Sign::Note),
+            title: entry.title.clone().into(),
+            day: level
+                .is_none()
+                .then(|| dates::day(entry.modified, this_year).into()),
+            left: level.map_or(LEFT, |level| LEFT + 2. + STEP * level as f32),
+            height: height(level.is_some()),
+            open: self.current() == Some(entry.path.as_path()),
+        })
+    }
+
     fn row(
         &self,
         row: usize,
@@ -847,22 +916,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let keyboard = self.list_focus.is_focused(window);
-        let base = |id: gpui::ElementId, height: f32| {
-            div()
-                .id(id)
-                .relative()
-                .flex()
-                .items_center()
-                .w_full()
-                .h(px(height))
-                .pr(px(RIGHT))
-                .text_size(px(if height == ROW { 16. } else { 15. }))
-                .line_height(px(24.))
-                .cursor_pointer()
-                .hover(|el| el.bg(theme.hover))
-                // What the list is on shows in the page, which has the keyboard.
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        };
+        let face = self.face(row, this_year)?;
+        let el = div()
+            .id(self.rows.id(row))
+            .cursor_pointer()
+            .child(glow(theme.hover, 0., 0.))
+            // What the list is on shows in the page, which has the keyboard.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
         let ring = || {
             div()
                 .absolute()
@@ -873,85 +933,43 @@ impl Workspace {
         let (ix, level) = match self.tree.get(row) {
             Some(Branch::Folder { path, level, open }) => {
                 let (path, open) = (path.clone(), *open);
-                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
                 let on = keyboard && self.on_folder.as_ref() == Some(&path);
-                let turn = if open { &icons::DOWN } else { &icons::RIGHT };
-                return Some(
-                    base(("row", row).into(), BRANCH)
-                        .role(Role::TreeItem)
-                        .aria_label(name.clone())
-                        .aria_level(level + 1)
-                        .aria_expanded(open)
-                        .when(on, |el| el.aria_active_descendant().child(ring()))
-                        .pl(px(LEFT + STEP * *level as f32))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .justify_center()
-                                .w(px(12.))
-                                .child(icon(turn, theme.soft)),
-                        )
-                        .child(div().ml(px(8.)).child(icon(&icons::FOLDER, theme.soft)))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .ml(px(8.))
-                                .truncate()
-                                .child(SharedString::from(name)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.on_folder = None;
-                            this.turn_folder(&path, !open, cx);
-                        }))
-                        .into_any_element(),
-                );
+                let el = el
+                    .role(Role::TreeItem)
+                    .aria_label(face.title.clone())
+                    .aria_level(level + 1)
+                    .aria_expanded(open)
+                    .when(on, |el| el.aria_active_descendant().child(ring()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.on_folder = None;
+                        this.turn_folder(&path, !open, cx);
+                    }));
+                return Some(face.show(el, theme).into_any_element());
             }
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
             None => (*self.listed.get(row)?, None),
         };
         let entry = self.notes.get(ix)?;
-        let open = self.current() == Some(entry.path.as_path());
+        let open = face.open;
         let on = open && keyboard && self.folder_row().is_none();
-        let height = if level.is_some() { BRANCH } else { ROW };
-        let left = level.map_or(LEFT, |level| LEFT + 2. + STEP * level as f32);
-        let el = base(("row", row).into(), height)
-            .pl(px(left))
-            .when(open, |el| el.child(stroke(height, theme.accent)))
-            .when(level.is_some(), |el| {
-                el.child(icon(&icons::NOTE, theme.soft).mr(px(10.)))
-            })
-            .when(level.is_none(), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left(px(LEFT))
-                        .right(px(RIGHT))
-                        .h(px(1.))
-                        .bg(theme.line),
-                )
-            });
         if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
             let field = div().flex_1().h(px(24.)).child(renaming.editor.clone());
-            return Some(el.bg(theme.paper).child(field).into_any_element());
+            let el = face.frame(el, theme).bg(theme.paper);
+            return Some(el.child(field).into_any_element());
         }
-        let day = level
-            .is_none()
-            .then(|| dates::day(entry.modified, this_year));
-        let says = match (&day, entry.folder.as_str()) {
-            (Some(day), "") => day.clone(),
+        let says = match (&face.day, entry.folder.as_str()) {
+            (Some(day), "") => day.to_string(),
             (Some(day), folder) => format!("{day}, in {folder}"),
             (None, _) => String::new(),
         };
         let path = entry.path.clone();
-        Some(
-            el.role(if level.is_some() {
+        let el = el
+            .role(if level.is_some() {
                 Role::TreeItem
             } else {
                 Role::ListBoxOption
             })
-            .aria_label(entry.title.clone())
+            .aria_label(face.title.clone())
             .when_some(level, |el, level| el.aria_level(level + 1))
             .when(!says.is_empty(), |el| {
                 el.aria_description(says)
@@ -960,32 +978,84 @@ impl Workspace {
             })
             .aria_selected(open)
             .when(on, |el| el.aria_active_descendant().child(ring()))
-            // A name of only spaces would leave nothing to click but the row.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(SharedString::from(entry.title.clone())),
-            )
-            .children(day.map(|day| {
-                div()
-                    .flex_none()
-                    .ml(px(12.))
-                    .italic()
-                    .text_size(px(14.))
-                    .text_color(theme.soft)
-                    .child(SharedString::from(day))
-            }))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     this.start_renaming(path.clone(), window, cx);
                 } else if let Some(at) = this.place_in_list(&path) {
                     this.open_listed(at, true, window, cx);
                 }
-            }))
-            .into_any_element(),
-        )
+            }));
+        Some(face.show(el, theme).into_any_element())
+    }
+}
+
+/// How high a row is, in the folders or among the notes by date.
+pub(super) fn height(tree: bool) -> f32 {
+    if tree { BRANCH } else { ROW }
+}
+
+impl Face {
+    /// Everything of a row but its words.
+    fn frame<E: Styled + ParentElement>(&self, el: E, theme: Theme) -> E {
+        let mut el = el
+            .relative()
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(self.height))
+            .pl(px(self.left))
+            .pr(px(RIGHT))
+            .text_size(px(if self.height == ROW { 16. } else { 15. }))
+            .line_height(px(24.));
+        if self.open {
+            el = el.child(stroke(self.height, theme.accent));
+        }
+        match self.sign {
+            Some(Sign::Folder { open }) => {
+                let turn = if open { &icons::DOWN } else { &icons::RIGHT };
+                let turn = div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(12.))
+                    .child(icon(turn, theme.soft));
+                el.child(turn)
+                    .child(div().ml(px(8.)).child(icon(&icons::FOLDER, theme.soft)))
+            }
+            Some(Sign::Note) => el.child(icon(&icons::NOTE, theme.soft).mr(px(10.))),
+            None => el.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left(px(LEFT))
+                    .right(px(RIGHT))
+                    .h(px(1.))
+                    .bg(theme.line),
+            ),
+        }
+    }
+
+    pub(super) fn show<E: Styled + ParentElement>(self, el: E, theme: Theme) -> E {
+        let folder = matches!(self.sign, Some(Sign::Folder { .. }));
+        let el = self.frame(el, theme).child(
+            div()
+                // A name of only spaces would leave nothing to click but the row.
+                .flex_1()
+                .min_w_0()
+                .ml(px(if folder { 8. } else { 0. }))
+                .truncate()
+                .child(self.title),
+        );
+        let day = self.day.map(|day| {
+            div()
+                .flex_none()
+                .ml(px(12.))
+                .italic()
+                .text_size(px(14.))
+                .text_color(theme.soft)
+                .child(day)
+        });
+        el.children(day)
     }
 }
 
@@ -994,16 +1064,4 @@ pub(super) fn pressed(event: &ClickEvent) -> Option<Point<Pixels>> {
         ClickEvent::Mouse(event) => Some(event.down.position),
         _ => None,
     }
-}
-
-/// Marks the open note, near the window's edge.
-fn stroke(row: f32, color: Hsla) -> gpui::Div {
-    const HEIGHT: f32 = 27.;
-    div()
-        .absolute()
-        .left(px(10.))
-        .top(px(((row - HEIGHT) / 2.).round()))
-        .w(px(STROKE))
-        .h(px(HEIGHT))
-        .bg(color)
 }

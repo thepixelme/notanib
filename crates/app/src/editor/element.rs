@@ -281,6 +281,7 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> Prepaint {
         self.editor.update(cx, |editor, cx| {
+            editor.air_now = editor.air.now(window, cx);
             let shaper = Shaper::new(editor, bounds.size, window, cx);
             let view = bounds.size.height;
             editor.place_scroll(&shaper, view, window);
@@ -635,6 +636,11 @@ pub fn side_margin(width: Pixels) -> Pixels {
     (width / 12.).clamp(SIDE_MARGIN.start, SIDE_MARGIN.end)
 }
 
+/// Above the first line, that far into Focus.
+fn top_margin(quiet: f32) -> Pixels {
+    TOP_MARGIN + (QUIET_TOP_MARGIN - TOP_MARGIN) * quiet
+}
+
 impl Page {
     /// `quiet` is a window with nothing but the page.
     pub fn new(typography: &Typography, view: Size<Pixels>, quiet: bool, window: &Window) -> Self {
@@ -650,7 +656,7 @@ impl Page {
         Self {
             character,
             width: (view.width - margin * 2.).min(longest).max(character * 8.),
-            top_margin: if quiet { QUIET_TOP_MARGIN } else { TOP_MARGIN },
+            top_margin: top_margin(if quiet { 1. } else { 0. }),
         }
     }
 }
@@ -687,7 +693,7 @@ impl Shaper {
                     page.width,
                     page.character,
                     typography.line_height,
-                    page.top_margin,
+                    top_margin(editor.air_now),
                 )
             }
             Mode::Field => {
