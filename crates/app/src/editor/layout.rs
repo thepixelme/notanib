@@ -72,6 +72,9 @@ pub struct Setting {
     pub quote: usize,
     /// One of them is a box, which says why it stands out.
     pub boxed: bool,
+    /// It is a line across the page, which is drawn after its dashes where those
+    /// are shown.
+    pub ruled: bool,
     /// Space above it, next to the height of an ordinary row.
     pub lead: f32,
     /// Space below it, in the same measure. Less than none for a blank line,

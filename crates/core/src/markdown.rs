@@ -1220,6 +1220,14 @@ impl Highlights {
         }
     }
 
+    /// Whether a line across the page starts in `range`.
+    pub fn is_rule(&self, range: &Range<usize>) -> bool {
+        let first = self.rules.partition_point(|rule| rule.start < range.start);
+        self.rules
+            .get(first)
+            .is_some_and(|rule| rule.end <= range.end)
+    }
+
     /// The marks that touch `range`, inside a line of words.
     pub fn cuts_in(&self, range: Range<usize>) -> &[Cut] {
         let start = self

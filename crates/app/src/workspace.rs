@@ -127,7 +127,7 @@ const SETTLE: Duration = Duration::from_millis(250);
 const FIRST_NOTE_WITHIN: Duration = Duration::from_millis(100);
 const SIDEBAR_WIDTH: f32 = 324.;
 /// The narrowest window that has room for the list, 320 px of text and margins.
-const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 32.;
+const ROOM_FOR_LIST: f32 = SIDEBAR_WIDTH + 320. + 2. * 48.;
 /// A bar above the page, with something to know or to type.
 const BAR: f32 = 38.;
 /// The line around what has the keyboard, border_2.

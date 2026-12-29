@@ -23,6 +23,8 @@ pub(super) struct Moves {
     search: Moving,
     /// The formatting bar.
     bar: Moving,
+    /// The row it is in, which is also there while the page shows its marks.
+    foot: Moving,
     /// The page shows its marks.
     marks: Moving,
     /// The settings over the page.
@@ -57,6 +59,7 @@ pub(super) struct Now {
     pub warm: f32,
     pub search: f32,
     pub bar: f32,
+    pub foot: f32,
     pub marks: f32,
     pub screen: f32,
     pub dark: f32,
@@ -72,6 +75,7 @@ impl Default for Moves {
             warm: Moving::at(0.),
             search: Moving::at(0.),
             bar: Moving::at(0.),
+            foot: Moving::at(0.),
             marks: Moving::at(0.),
             screen: Moving::at(0.),
             dark: Moving::at(0.),
@@ -91,6 +95,7 @@ impl Workspace {
     pub(super) fn set_moving(&mut self, window: &Window, cx: &App) -> Now {
         let list = part(self.folder.is_some() && self.list_shown());
         let bar = part(self.state.format_bar && !self.quiet);
+        let foot = part((self.state.format_bar || self.state.source) && !self.quiet);
         let note = self.note.as_ref().map(|note| &note.path);
         let now = Before {
             narrow: self.narrow,
@@ -110,6 +115,7 @@ impl Workspace {
                 moves.quiet.jump(quiet);
                 moves.ribbon.jump(ribbon);
                 moves.bar.jump(bar);
+                moves.foot.jump(foot);
                 moves.marks.jump(marks);
                 moves.page.jump(1.);
                 moves.dark.jump(dark);
@@ -133,6 +139,7 @@ impl Workspace {
                 moves.list.go(list, feel, cx);
                 moves.quiet.go(quiet, motion::FOCUS, cx);
                 moves.bar.go(bar, motion::PANEL, cx);
+                moves.foot.go(foot, motion::PANEL, cx);
                 moves.marks.go(marks, motion::SWITCH, cx);
                 let feel = if before.note != now.note {
                     // Another note's ribbon, not one that was just let go.
@@ -160,6 +167,7 @@ impl Workspace {
             warm: moves.warm.now(window, cx),
             search: moves.search.now(window, cx),
             bar: moves.bar.now(window, cx),
+            foot: moves.foot.now(window, cx),
             marks: moves.marks.now(window, cx),
             screen: moves.screen.now(window, cx),
             dark: moves.dark.now(window, cx),

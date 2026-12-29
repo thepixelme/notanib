@@ -60,7 +60,7 @@ The choice is the balanced one with a little more air and a little more line. Co
 
 | | Now | Before |
 | --- | --- | --- |
-| Side margin | A twelfth of the page, between 32 and 72 at least | Between 24 and 48 |
+| Side margin | A twelfth of the page, between 48 and 72 at least | Between 24 and 48 |
 | Top margin | 32 under the top row, 62 in Focus. A note at its top stays there while the window changes | A tenth of the window's height |
 | While scrolling | A 38 px strip in the paper colour that text passes behind | The same |
 | Writing at the end | Typing keeps the caret above the bottom quarter. If you click lower and type, it stays there and the text moves up | The same |
@@ -71,7 +71,7 @@ The column is centred in the space it has. Blank lines in the file are the space
 
 ## Formatted text
 
-Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user sees. ⌘/ shows the Markdown instead.
+Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user sees. ⌘/ shows the Markdown symbols instead.
 
 ![Formatted](images/light.png)
 
@@ -90,13 +90,13 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 ### The formatting bar
 
-Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
+Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Show symbols* and *Hide symbols* switch the view: the button says what a press does, and is lit in the accent while the symbols show. It said *Markdown* until 2026-12-29, which reads like a way to turn Markdown on. While the symbols show and the bar is hidden, its row stays with *Showing Markdown symbols* and *Hide symbols*, so there is always a way out in sight. Focus hides both. A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
 
 The address of a link is changed in a strip above the text, in the same place as finding.
 
 ## Markdown on the page
 
-Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**, and since Phase 5 it is the view behind ⌘/. Every character of the file is on screen, in its order.
+Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**, and since Phase 5 it is the view behind ⌘/. Every character of the file is on screen, in its order. After the dashes of a line across the page, the line itself is drawn to the end of the column.
 
 ![Markdown](images/markdown.png)
 
@@ -226,7 +226,7 @@ A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is
 
 Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press lets the ribbon down out of the binding. It goes a twenty-fifth past its length, about 3 points, and settles. Another press draws it back, without a bounce. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
 
-It hangs 23 from the line beside the list, the same as the dates on the other side of that line, however wide the window is (the owner, 2026-12-29). Measured in the drawn window: 23 and 23. When the list is hidden it is as close to the window's edge. 12 was too close and 30 too far. While the page shows its Markdown it hangs at 16, so that it doesn't touch the marks in the margin. Where the margin is under 60 the ribbon and its gap get smaller, so that it never crowds the title.
+It hangs 23 from the line beside the list, the same as the dates on the other side of that line, at every width of the window and whether the Markdown symbols show or not (the owner, 2026-12-29). Measured in the drawn window: 23.5 and 23.5. When the list is hidden it is as close to the window's edge. 12 was too close and 30 too far. It used to hang at 16 beside the symbols, and closer in a narrow window. Now a heading's symbols hang in the margin only where they fit beside the ribbon, and in a narrow margin the ribbon gets smaller and stays 8 from the words.
 
 ## The list
 

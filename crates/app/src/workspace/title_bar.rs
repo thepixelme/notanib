@@ -19,12 +19,11 @@ const RIGHT: f32 = 18.5;
 /// From the edge of the list to the ribbon: as far as the dates in the list
 /// are from it on the other side.
 const RIBBON_LEFT: f32 = 23.;
-/// The same beside a page that shows its marks, which reach into the margin.
-const RIBBON_BESIDE_MARKS: f32 = 16.;
 /// How much of the ribbon shows on a note without a bookmark.
 const TAIL: f32 = 16.;
-/// The most of the margin it takes, so that it never crowds the title.
-const MOST_OF_MARGIN: f32 = 0.36;
+/// Between it and the words, at least. In a narrow margin it gets smaller, and
+/// its place stays, or the two gaps beside the line would differ.
+const CLEAR_OF_WORDS: f32 = 8.;
 /// Around the ribbon, where a press still reaches it.
 const REACH: f32 = 4.;
 const REACH_UNDER_TAIL: f32 = 12.;
@@ -191,9 +190,10 @@ impl Workspace {
             window,
         );
         let margin = (width - page.width) / 2.;
-        let scale = (margin / px(RIBBON_WIDTH) * MOST_OF_MARGIN).min(1.);
+        let room = margin / px(1.) - RIBBON_LEFT - CLEAR_OF_WORDS;
+        let scale = (room / RIBBON_WIDTH).min(1.);
         let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
-        let left = px(between(RIBBON_LEFT, RIBBON_BESIDE_MARKS, now.marks) * scale);
+        let left = px(RIBBON_LEFT);
         // Focus draws all of it back into the binding.
         let shown = between(TAIL * scale, high, now.ribbon) * (1. - now.quiet);
         // Without a bookmark it is only half there, unless the pointer is on it.

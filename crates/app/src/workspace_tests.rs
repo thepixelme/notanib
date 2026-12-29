@@ -1139,3 +1139,22 @@ async fn a_pasted_picture_is_kept_beside_the_notes(cx: &mut TestAppContext) {
             .contains("![Picture](Pictures/Picture.png)")
     );
 }
+
+#[gpui::test]
+async fn the_way_out_of_the_symbols_shows_without_the_bar(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a\n\n---\n")], cx);
+    desk.show("a.md", cx);
+    let foot = |cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        desk.workspace
+            .read_with(cx, |this, _| (this.state.format_bar, this.now.foot))
+    };
+    assert_eq!(foot(cx), (false, 0.));
+    cx.dispatch_action(ToggleSource);
+    assert_eq!(foot(cx), (false, 1.));
+    cx.dispatch_action(ToggleSource);
+    assert_eq!(foot(cx), (false, 0.));
+}

@@ -381,7 +381,7 @@ pub fn menus(themes: &Themes, state: &State) -> Vec<Menu> {
             MenuItem::action("Delete Table", DeleteTable),
         ]),
         Menu::new("View").items([
-            MenuItem::action("Show Markdown", ToggleSource).checked(state.source),
+            MenuItem::action("Show Markdown Symbols", ToggleSource).checked(state.source),
             MenuItem::action("Formatting Bar", ToggleFormatBar).checked(state.format_bar),
             MenuItem::action("Focus", ToggleFocus),
             MenuItem::action("Add or Remove Bookmark", ToggleBookmark),

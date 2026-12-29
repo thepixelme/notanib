@@ -704,21 +704,42 @@ impl Page<'_> {
             // It would be the next row of the table.
             return apart(&format!("{body}{text}"));
         }
-        // Three of them are a line, and under a line of words they would make it
-        // a heading instead. Whoever wants that has the menu.
-        let words = format!("{body}{text}");
-        if range.start == view.range.end && text == "-" && words.trim() == "---" {
-            let start = buffer.line_start(self.context(number));
-            if view.range.start - start < CONTEXT {
-                let before = buffer.slice(start..view.body);
-                let marks = highlight(&format!("{before}{words}"));
-                let line = view.range.start - start;
-                if marks.unders.iter().any(|under| under.line.start == line) {
-                    return apart(&words);
-                }
-            }
+        self.dashes_under_words(range, text)
+    }
+
+    /// Three dashes are a line, and under a line of words they would make it a
+    /// heading instead. Whoever wants that has the menu. The same in both
+    /// views, for nobody who types a line means a heading.
+    pub fn dashes_under_words(&self, range: &Range<usize>, text: &str) -> Option<Change> {
+        let buffer = self.buffer;
+        let number = buffer.line_of(range.start);
+        if !range.is_empty() || number == 0 || text != "-" {
+            return None;
         }
-        None
+        let view = self.line(number);
+        let words = format!("{}-", buffer.slice(view.body..view.range.end));
+        let first = buffer.line_start(self.context(number));
+        if range.start != view.range.end
+            || words.trim() != "---"
+            || view.range.start - first >= CONTEXT
+        {
+            return None;
+        }
+        let before = buffer.slice(first..view.body);
+        let marks = highlight(&format!("{before}{words}"));
+        let line = view.range.start - first;
+        if !marks.unders.iter().any(|under| under.line.start == line) {
+            return None;
+        }
+        let quotes = buffer.slice(view.range.start..view.body);
+        let ending = buffer.line_ending().as_str();
+        let quote = quotes.trim_end();
+        let mut change = Change::plain(
+            view.range.clone(),
+            &format!("{quote}{ending}{quotes}{words}"),
+        );
+        change.landed.start = change.landed.end - 1;
+        Some(change)
     }
 
     pub(crate) fn write_styled(

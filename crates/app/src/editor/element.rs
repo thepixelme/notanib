@@ -26,8 +26,9 @@ use unicode_segmentation::UnicodeSegmentation;
 // How the page is set. The writer's own choices, the fonts, the size, the line
 // height and the line length, are in config.rs.
 
-/// Beside the text, when the window is too narrow for the longest line.
-const SIDE_MARGIN: Range<Pixels> = px(32.)..px(72.);
+/// Beside the text, when the window is too narrow for the longest line. The
+/// least still holds a ribbon.
+const SIDE_MARGIN: Range<Pixels> = px(48.)..px(72.);
 /// Above the first line, and the same with nothing but the page on screen.
 const TOP_MARGIN: Pixels = px(32.);
 const QUIET_TOP_MARGIN: Pixels = px(62.);
@@ -47,8 +48,9 @@ const UNDER_TITLE: f32 = 0.55;
 const BLANK: f32 = 0.2;
 const BLANK_UNDER_HEADING: f32 = 0.45;
 const ITEM: f32 = 0.19;
-/// The least paper left beside marks that hang in the margin.
-const HANG_CLEAR: Pixels = px(4.);
+/// The least left beside marks that hang in the margin: the ribbon's place, its
+/// width and a little paper.
+const HANG_CLEAR: Pixels = px(51.);
 /// A block of code next to ordinary text, its rows as well as its letters.
 /// Inline code is not set by this: see code_scale.
 pub const BLOCK_SCALE: f32 = 0.88;
@@ -690,6 +692,29 @@ fn paint_line(
     if let Some(sign) = line.formatted.as_ref().and_then(|line| line.sign) {
         paint_sign(sign, line, origin, frame, window, cx);
     }
+    if line.setting.ruled && line.rows.len() == 1 {
+        let from = line.x_of(line.end(), 0) + frame.em * 0.6;
+        paint_rule(line, from, origin, frame, window, cx);
+    }
+}
+
+/// A line to the end of the column. A new one draws itself.
+fn paint_rule(
+    line: &Line,
+    from: Pixels,
+    origin: gpui::Point<Pixels>,
+    frame: &Frame,
+    window: &mut Window,
+    cx: &App,
+) {
+    let theme = Theme::get(cx);
+    let y = (origin.y + line.row_height / 2.).round();
+    let made = frame.drawn.filter(|(number, _)| *number == line.number);
+    let width = (frame.width - from).max(px(0.)) * made.map_or(1., |(_, part)| part);
+    let bounds = Bounds::new(point(origin.x + from, y), size(width, px(1.)));
+    // Dark enough to be seen for what it is.
+    let color = theme.edge.unwrap_or(blend(theme.paper, theme.ink, 0.38));
+    window.paint_quad(fill(bounds, color));
 }
 
 fn paint_sign(
@@ -703,15 +728,7 @@ fn paint_sign(
     let theme = Theme::get(cx);
     let bounds = frame.sign_bounds(line, origin);
     match sign {
-        Sign::Rule => {
-            let y = (origin.y + line.row_height / 2.).round();
-            let made = frame.drawn.filter(|(number, _)| *number == line.number);
-            let width = (frame.width - line.indent) * made.map_or(1., |(_, part)| part);
-            let line = Bounds::new(point(origin.x + line.indent, y), size(width, px(1.)));
-            // Dark enough to be seen for what it is.
-            let color = theme.edge.unwrap_or(blend(theme.paper, theme.ink, 0.38));
-            window.paint_quad(fill(line, color));
-        }
+        Sign::Rule => paint_rule(line, line.indent, origin, frame, window, cx),
         // It needs more than this knows. See paint_picture.
         Sign::Picture(_) => {}
         Sign::Bullet(depth) => {
@@ -940,10 +957,11 @@ impl Shaper {
         let range = editor.buffer.line_range(number);
         let text = SharedString::from(editor.buffer.slice(range.clone()).into_owned());
         let runs = self.runs(editor, range.clone());
-        let setting = self.setting_of(editor, number, &range, &text);
+        let mut setting = self.setting_of(editor, number, &range, &text);
         if self.formatted {
             return Rc::new(self.formatted(editor, number, range, text, &runs, setting, window));
         }
+        setting.ruled = self.mode == Mode::Note && editor.highlights.is_rule(&range);
         let marker = if self.mode == Mode::Note && !setting.block {
             marker_len(&text)
         } else {
@@ -1562,6 +1580,7 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
         block: false,
         quote: 0,
         boxed: false,
+        ruled: false,
         lead: 0.,
         tail: 0.,
     };

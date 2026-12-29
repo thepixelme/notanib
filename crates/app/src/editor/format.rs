@@ -144,6 +144,13 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Range<usize> {
         if !self.is_formatted() {
+            if self.mode == Mode::Note
+                && let Some(change) = self.marks().dashes_under_words(&range, text)
+            {
+                let landed = change.landed.clone();
+                self.make(change, merge, cx);
+                return landed;
+            }
             let landed = range.start..range.start + text.len();
             self.replace(range, text, merge, None, cx);
             return landed;
@@ -395,15 +402,12 @@ impl Editor {
         (rules, tables): (usize, usize),
         cx: &mut Context<Self>,
     ) {
-        if !self.is_formatted() {
-            return;
-        }
         let new = edit.range.start..edit.range.start + edit.new_len;
         let made = |range: &Range<usize>| range.start <= new.end && range.end >= new.start;
         let found = &self.highlights;
         let start = if found.rules.len() == rules + 1 {
             found.rules.iter().find(|rule| made(rule)).cloned()
-        } else if found.tables.len() == tables + 1 {
+        } else if self.is_formatted() && found.tables.len() == tables + 1 {
             let tables = found.tables.iter().map(|table| &table.range);
             tables.into_iter().find(|table| made(table)).cloned()
         } else {
