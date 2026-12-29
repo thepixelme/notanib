@@ -101,10 +101,10 @@ actions!(
         ShowTimeline,
         ShowFolders,
         ShowBookmarks,
-        NextView,
-        PreviousView,
-        ChooseView,
-        CloseViews,
+        NextItem,
+        PreviousItem,
+        ChooseItem,
+        CloseMenu,
         SearchNotes,
         OpenFound,
         CloseSearch,
@@ -273,7 +273,6 @@ pub struct Workspace {
     tree: Vec<sidebar::Branch>,
     /// The folder the keyboard is on in the list.
     on_folder: Option<String>,
-    menu: Option<sidebar::ViewMenu>,
     /// The menu of what the formatting bar has no room for, and where the
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
@@ -283,6 +282,9 @@ pub struct Workspace {
     /// Where the mouse was pressed to shut the menu.
     menu_shut: Option<gpui::Point<gpui::Pixels>>,
     search: Option<sidebar::Search>,
+    search_field: Entity<Editor>,
+    /// The view the pointer is on.
+    warm_view: Option<View>,
     /// Focus: nothing on screen but the page.
     quiet: bool,
     moves: moves::Moves,
@@ -322,7 +324,8 @@ pub struct Workspace {
     notices: There<Notice>,
     find_bars: There<organise::FindLine>,
     link_bars: There<format_bar::LinkLine>,
-    menus: There<sidebar::MenuNow>,
+    /// The cross that empties the search.
+    clears: There<()>,
     tool_menus: There<format_bar::ToolsNow>,
     finders: There<Entity<crate::finder::Finder>>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
@@ -360,7 +363,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscriptions = vec![
+        let (search_field, search_follows) = Self::search_field(window, cx);
+        let mut subscriptions = vec![
             cx.observe_window_appearance(window, |this, window, cx| this.look_again(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
@@ -379,6 +383,7 @@ impl Workspace {
                 async {}
             }),
         ];
+        subscriptions.extend(search_follows);
         let message = settings
             .as_ref()
             .err()
@@ -394,7 +399,6 @@ impl Workspace {
             held: None,
             tree: Vec::new(),
             on_folder: None,
-            menu: None,
             menu_focus: cx.focus_handle(),
             menu_shut: None,
             tools: None,
@@ -404,6 +408,8 @@ impl Workspace {
             edge_held: None,
             width_glides: false,
             search: None,
+            search_field,
+            warm_view: None,
             quiet: false,
             moves: moves::Moves::default(),
             now: moves::Now::default(),
@@ -416,7 +422,7 @@ impl Workspace {
             notices: There::default(),
             find_bars: There::default(),
             link_bars: There::default(),
-            menus: There::default(),
+            clears: There::default(),
             tool_menus: There::default(),
             finders: There::default(),
             find_bar: None,
@@ -586,8 +592,7 @@ impl Workspace {
                 this.library = Library::default();
                 this.library_read = false;
                 this.state.shown = Shown::All;
-                this.search = None;
-                this.menu = None;
+                this.drop_search(cx);
                 this.relist();
                 this.show_folder(folder, window, cx);
                 window.focus(&this.focus, cx);
@@ -1387,7 +1392,7 @@ impl Workspace {
             return;
         };
         // Where the writer is looking, or at the top.
-        if self.search.take().is_some() {
+        if self.drop_search(cx).is_some() {
             self.relist();
         }
         let folder = match (self.state.view, &self.state.shown) {
@@ -1444,7 +1449,7 @@ impl Workspace {
         });
         if self.place_in_list(&path).is_none() {
             if self.state.view == View::Folders {
-                self.search = None;
+                self.drop_search(cx);
                 self.open_folders_to(&self.folder_of(&path).unwrap_or_default());
                 self.relist();
             } else {
@@ -2230,12 +2235,12 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ShowBookmarks, _, cx| {
                 this.show_view(View::Bookmarks, cx);
             }))
-            .on_action(cx.listener(|this, _: &NextView, window, cx| this.step_menu(1, window, cx)))
+            .on_action(cx.listener(|this, _: &NextItem, window, cx| this.step_tools(1, window, cx)))
             .on_action(
-                cx.listener(|this, _: &PreviousView, window, cx| this.step_menu(-1, window, cx)),
+                cx.listener(|this, _: &PreviousItem, window, cx| this.step_tools(-1, window, cx)),
             )
-            .on_action(cx.listener(Self::choose_view))
-            .on_action(cx.listener(|this, _: &CloseViews, window, cx| {
+            .on_action(cx.listener(Self::choose_item))
+            .on_action(cx.listener(|this, _: &CloseMenu, window, cx| {
                 this.close_menu(window, cx);
             }))
             .on_action(cx.listener(Self::search_notes))

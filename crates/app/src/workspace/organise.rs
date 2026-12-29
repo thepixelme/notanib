@@ -159,7 +159,7 @@ impl Workspace {
     }
 
     pub(super) fn show_only(&mut self, shown: Shown, cx: &mut Context<Self>) {
-        self.search = None;
+        self.drop_search(cx);
         self.state.view = View::Timeline;
         self.state.shown = shown;
         self.relist();
@@ -327,7 +327,7 @@ impl Workspace {
         self.close_finder(window, cx);
         match event {
             FinderEvent::Note(path, found) => {
-                if self.search.take().is_some() {
+                if self.drop_search(cx).is_some() {
                     self.relist();
                 }
                 if self.place_in_list(path).is_none() {

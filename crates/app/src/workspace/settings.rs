@@ -99,7 +99,6 @@ impl Workspace {
         }
         self.finish_renaming(window, cx);
         self.finder = None;
-        self.menu = None;
         self.tools = None;
         self.screen = Some(Screen {
             scroll: ScrollHandle::new(),
@@ -608,6 +607,8 @@ impl Workspace {
         set: fn(&mut Self, T, &mut Window, &mut Context<Self>),
     ) -> impl IntoElement + use<T> {
         let mark = Mark::default();
+        let current = choices.iter().find(|(_, value)| *value == now);
+        let current = current.map_or("", |(name, _)| *name);
         let choices = choices.into_iter().enumerate().map(|(ix, (name, value))| {
             let chosen = now == value;
             let word = div().relative().pt(px(2.)).pb(px(2.)).child(name);
@@ -638,7 +639,7 @@ impl Workspace {
             .gap(px(4.))
             .mr(px(-10.))
             .children(choices)
-            .child(underline(mark.clone(), theme.accent, motion::MARK))
+            .child(underline(mark.clone(), current, theme.accent, motion::MARK))
     }
 
     fn font_button(

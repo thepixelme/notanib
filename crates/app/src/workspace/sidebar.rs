@@ -1,20 +1,19 @@
-//! The list of notes: one row of controls, and under it the notes by date, in
-//! their folders, or only those with a bookmark.
+//! The list of notes: the search, the three views, and under them the notes by
+//! date, in their folders, or only those with a bookmark.
 
 use super::rows::{Face, Passing, Sign, moved, stroke};
 use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
-use crate::ease::{Seen, appearing, solid};
+use crate::ease::{Mark, Seen, appearing, marks, underline};
 use crate::icons::{self, icon};
-use crate::motion::between;
-use gpui::{BoxShadow, MouseButton, Pixels, Point, deferred, hsla, point};
+use gpui::{BoxShadow, MouseButton, Pixels, Point, hsla, point, relative};
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
 /// How high the list starts under the title bar.
-const TOP: f32 = 93.;
+const TOP: f32 = 100.;
 /// Where its names and lines start and end.
 const LEFT: f32 = 22.67;
 const RIGHT: f32 = 23.;
@@ -27,24 +26,8 @@ const MOST: usize = 100;
 
 pub(super) const VIEWS: [View; 3] = [View::Timeline, View::Folders, View::Bookmarks];
 
-/// The menu under the view's name.
-pub(super) struct ViewMenu {
-    /// The one the arrow keys are on.
-    at: Option<usize>,
-    /// What had the keyboard before.
-    back: Option<FocusHandle>,
-}
-
-/// What the menu shows: the view it is on, and where the arrow keys are.
-#[derive(Clone, Copy)]
-pub(super) struct MenuNow {
-    view: View,
-    at: Option<usize>,
-}
-
-/// Looking for notes, in the row where the view's name was.
+/// Looking for notes, from when the field has the keyboard.
 pub(super) struct Search {
-    pub field: Entity<Editor>,
     /// The notes found, and where in them. None until something is typed.
     pub hits: Option<Vec<Hit>>,
     total: usize,
@@ -53,7 +36,6 @@ pub(super) struct Search {
     open_when_found: bool,
     /// The list was away, or the writer in Focus, and will be again.
     before: (bool, bool, bool),
-    _edits: Subscription,
 }
 
 type Hit = (PathBuf, Option<Range<usize>>);
@@ -190,8 +172,7 @@ impl Workspace {
     }
 
     pub(super) fn show_view(&mut self, view: View, cx: &mut Context<Self>) {
-        self.search = None;
-        self.menu = None;
+        self.drop_search(cx);
         self.on_folder = None;
         self.state.shown = Shown::All;
         self.state.view = view;
@@ -230,7 +211,7 @@ impl Workspace {
         let searching = self
             .search
             .as_ref()
-            .is_some_and(|search| search.field.focus_handle(cx).is_focused(window));
+            .is_some_and(|_| self.search_field.focus_handle(cx).is_focused(window));
         let folders = from_list && !self.tree.is_empty();
         let count = if folders {
             self.tree.len()
@@ -296,7 +277,7 @@ impl Workspace {
         let found = search.hits.iter().flatten().find(|hit| hit.0 == path);
         if let Some((_, Some(place))) = found {
             let place = place.clone();
-            self.words = search.field.read(cx).text().to_string();
+            self.words = self.search_field.read(cx).text().to_string();
             match &mut self.opening {
                 Some(opening) => opening.found = Some(place),
                 None => self.go_to_place(&place, cx),
@@ -348,54 +329,23 @@ impl Workspace {
         }
     }
 
-    // The menu of views.
-
-    pub(super) fn open_menu(&mut self, by_key: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.finish_renaming(window, cx);
-        let now = VIEWS.iter().position(|view| *view == self.state.view);
-        self.menu = Some(ViewMenu {
-            at: now.filter(|_| by_key),
-            back: window.focused(cx),
-        });
-        window.focus(&self.menu_focus.clone(), cx);
-        cx.notify();
-    }
+    // The menu of formatting.
 
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tools.take().is_some() {
             self.focus_note(window, cx);
             cx.notify();
         }
-        let Some(menu) = self.menu.take() else { return };
-        match menu.back {
-            Some(back) => window.focus(&back, cx),
-            None => self.focus_note(window, cx),
-        }
-        cx.notify();
     }
 
-    pub(super) fn step_menu(&mut self, by: isize, window: &Window, cx: &mut Context<Self>) {
-        if let Some(menu) = &mut self.menu {
-            menu.at = Some(stepped(menu.at, by, VIEWS.len()));
-            cx.notify();
-        } else {
-            self.step_tools(by, window, cx);
-        }
-    }
-
-    pub(super) fn choose_view(
+    pub(super) fn choose_item(
         &mut self,
-        _: &ChooseView,
+        _: &ChooseItem,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(at) = self.tools {
-            return self.choose_tool(at, window, cx);
-        }
-        let at = self.menu.as_ref().and_then(|menu| menu.at);
-        self.close_menu(window, cx);
-        if let Some(at) = at {
-            self.show_view(VIEWS[at], cx);
+            self.choose_tool(at, window, cx);
         }
     }
 
@@ -410,39 +360,81 @@ impl Workspace {
         if self.folder.is_none() {
             return;
         }
-        if self.search.is_none() {
-            self.finish_renaming(window, cx);
-            self.menu = None;
-            let before = (self.state.sidebar_hidden, self.list_over, self.quiet);
-            self.bring_list(cx);
-            let field = cx.new(|cx| {
-                let mut field = Editor::field("", window, cx);
-                field.set_placeholder("Search notes");
-                field.set_label("Search notes");
-                field
-            });
-            let edits = cx.subscribe(&field, |this, _, event, cx| {
+        self.finish_renaming(window, cx);
+        self.start_search(cx);
+        let field = self.search_field.clone();
+        field.update(cx, |field, cx| field.select_everything(window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// The field at the top of the list, which is always there.
+    pub(super) fn search_field(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<Editor>, [Subscription; 3]) {
+        let field = cx.new(|cx| {
+            let mut field = Editor::field("", window, cx);
+            field.set_placeholder("Search notes");
+            field.set_label("Search notes");
+            field
+        });
+        let focus = field.focus_handle(cx);
+        let follows = [
+            cx.subscribe(&field, |this, field, event, cx| {
                 if matches!(event, EditorEvent::Edited) {
+                    if field.read(cx).text().byte_len() > 0 {
+                        this.start_search(cx);
+                    }
                     this.look(cx);
                 }
-            });
-            self.search = Some(Search {
-                field,
-                hits: None,
-                total: 0,
-                looking: None,
-                open_when_found: false,
-                before,
-                _edits: edits,
-            });
-            self.read_notes(cx);
+            }),
+            cx.on_focus(&focus, window, |this, _, cx| {
+                this.start_search(cx);
+                cx.notify();
+            }),
+            cx.on_blur(&focus, window, |this, _, cx| {
+                // Left with nothing in it, and nothing to put back.
+                let layout = this.layout();
+                let over = this.search.as_ref().is_some_and(|it| it.before == layout);
+                if over && this.search_field.read(cx).text().byte_len() == 0 {
+                    this.search = None;
+                }
+                cx.notify();
+            }),
+        ];
+        (field, follows)
+    }
+
+    fn layout(&self) -> (bool, bool, bool) {
+        (self.state.sidebar_hidden, self.list_over, self.quiet)
+    }
+
+    fn start_search(&mut self, cx: &mut Context<Self>) {
+        if self.search.is_some() {
+            return;
         }
-        if let Some(search) = &self.search {
-            let field = search.field.clone();
-            field.update(cx, |field, cx| field.select_everything(window, cx));
-            window.focus(&field.focus_handle(cx), cx);
-        }
-        cx.notify();
+        let before = self.layout();
+        self.bring_list(cx);
+        self.search = Some(Search {
+            hits: None,
+            total: 0,
+            looking: None,
+            open_when_found: false,
+            before,
+        });
+        self.read_notes(cx);
+    }
+
+    /// Ends the search, if there is one, and empties its field.
+    pub(super) fn drop_search(&mut self, cx: &mut Context<Self>) -> Option<Search> {
+        let search = self.search.take()?;
+        self.search_field.update(cx, |field, cx| {
+            if field.text().byte_len() > 0 {
+                field.reload(&Rope::new(), cx);
+            }
+        });
+        Some(search)
     }
 
     /// Looks for what is typed. What was found before stays until then.
@@ -456,7 +448,7 @@ impl Workspace {
         let Some(search) = &mut self.search else {
             return;
         };
-        let query = Query::new(&search.field.read(cx).text().to_string());
+        let query = Query::new(&self.search_field.read(cx).text().to_string());
         if query.is_empty() {
             search.hits = None;
             search.looking = None;
@@ -513,7 +505,13 @@ impl Workspace {
 
     fn is_waiting(&self, cx: &App) -> bool {
         self.search.as_ref().is_some_and(|search| {
-            let typed = !search.field.read(cx).text().to_string().trim().is_empty();
+            let typed = !self
+                .search_field
+                .read(cx)
+                .text()
+                .to_string()
+                .trim()
+                .is_empty();
             typed && (search.looking.is_some() || search.hits.is_none())
         })
     }
@@ -544,7 +542,10 @@ impl Workspace {
 
     /// The view that was there before comes back.
     pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(search) = self.search.take() else {
+        if self.search_field.focus_handle(cx).is_focused(window) {
+            self.focus_note(window, cx);
+        }
+        let Some(search) = self.drop_search(cx) else {
             return;
         };
         let (hidden, over, quiet) = search.before;
@@ -554,9 +555,6 @@ impl Workspace {
         self.relist();
         if let Some(path) = self.current() {
             self.scroll_to(path, ScrollStrategy::Nearest);
-        }
-        if search.field.focus_handle(cx).is_focused(window) {
-            self.focus_note(window, cx);
         }
         cx.notify();
     }
@@ -571,11 +569,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.follow_rows(window, cx);
-        let menu = self.menu.as_ref().map(|menu| MenuNow {
-            view: self.state.view,
-            at: menu.at,
-        });
-        let menu = self.menus.follow(menu, motion::MENU, window, cx);
+        let typed = self.search_field.read(cx).text().byte_len() > 0;
+        let clear = self
+            .clears
+            .follow(typed.then_some(()), motion::HOVER, window, cx);
         let (says, more) = self.list_says(cx);
         let says = self.rows.says.follow(says, motion::SEARCH, window, cx);
         let more = self.rows.more.follow(more, motion::SEARCH, window, cx);
@@ -595,208 +592,194 @@ impl Workspace {
             .font(Typography::get(cx).text)
             .text_color(theme.ink)
             .child(
-                div().flex_none().h(px(TOP)).pt(px(36.)).child(
-                    div()
-                        .relative()
-                        .h(px(38.))
-                        .ml(px(LEFT))
-                        .mr(px(RIGHT - 1.))
-                        .children(
-                            self.top_rows(f32::from(width), theme, cx)
-                                .into_iter()
-                                .flatten(),
-                        ),
-                ),
+                div()
+                    .relative()
+                    .flex_none()
+                    .h(px(TOP))
+                    .child(self.search_row(clear, theme, window, cx))
+                    .child(self.views(f32::from(width), theme, cx)),
             )
             .child(self.list_of_notes(says, more, theme, cx))
-            .children(menu.map(|seen| self.view_menu(seen, theme, cx)))
             .into_any_element()
     }
 
-    /// The view's name, or the search, which opens out over it from its own
-    /// sign and closes to there.
-    fn top_rows(&self, width: f32, theme: Theme, cx: &mut Context<Self>) -> [Option<gpui::Div>; 2] {
-        // From the sign, as it is in the row under it, to the end.
-        const CLOSED: f32 = 60.;
-        let part = self.now.search;
-        let row = || div().absolute().top_0().flex().items_center().h_full();
-        let under = (part < 1.).then(|| {
-            let row = row().left_0().w_full();
-            let row = row.when(part > 0., |el| el.opacity(1. - part));
-            self.view_row(row, theme, cx)
+    /// The search, and a sign for a new note.
+    fn search_row(
+        &self,
+        clear: Seen<()>,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on = self.search_field.focus_handle(cx).is_focused(window);
+        let sign = icon(&icons::SEARCH, theme.soft);
+        let sign = turned("sign", on, motion::SEARCH, sign, move |el, part| {
+            el.text_color(blend(theme.soft, theme.ink, part))
         });
-        // There from the first frame, to take what is typed.
-        let over = (part > 0. || self.search.is_some()).then(|| {
-            // The border of the list is in it.
-            let whole = width - 1. - LEFT - (RIGHT - 1.);
-            let row = row()
-                .right_0()
-                .w(px(between(CLOSED, whole, part)))
-                .when(part < 1., |el| {
-                    // It covers the name, and comes and goes with its line.
-                    let strength = (part * 4.).min(1.);
-                    el.bg(theme.list).overflow_hidden().opacity(strength)
-                });
-            self.search_row(row, theme, cx)
+        // As if drawn by hand, from the sign to the end.
+        let line = div()
+            .absolute()
+            .bottom(px(-3.))
+            .left_0()
+            .h(px(1.))
+            .bg(theme.accent);
+        let line = turned("line", on, motion::SEARCH, line, |el, part| {
+            el.w(relative(part)).when(part <= 0., |el| el.invisible())
         });
-        [under, over]
-    }
-
-    fn view_row(&self, row: gpui::Div, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let name: SharedString = match (&self.state.shown, self.state.view) {
-            (shown @ (Shown::Folder(_) | Shown::Tag(_)), View::Timeline) => shown.name().into(),
-            (_, view) => view.name().into(),
-        };
-        row.justify_between()
-            .child(
-                press("view", "View", theme)
-                    .aria_label(format!("View: {name}"))
-                    .aria_expanded(self.menu.is_some())
-                    .ml(px(-8.))
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .child(swap("name", name, motion::MENU, move |name| {
-                        let name = div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(18.))
-                            .line_height(px(26.))
-                            .child(name.clone());
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .child(name)
-                            .child(icon(&icons::DOWN, theme.ink))
-                            .into_any_element()
-                    }))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        let shut = this.menu_shut.take();
-                        // The press that shut the menu doesn't open it again.
-                        if shut.is_none() || shut != pressed(event) {
-                            let by_key = matches!(event, ClickEvent::Keyboard(_));
-                            this.open_menu(by_key, window, cx);
-                        }
-                    })),
+        let clear = clear.map(|((), part, live)| {
+            let clear = press("close-search", "Close the search", theme)
+                .tooltip(tip("Close the search", "Esc".into(), theme))
+                .child(icon(&icons::CROSS, theme.ink))
+                .when(part < 1., |el| el.opacity(part))
+                .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)));
+            unless(live, clear)
+        });
+        let field = div()
+            .id("search")
+            .key_context("SearchBar")
+            .relative()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .h_full()
+            .cursor_text()
+            // Its sign and what is around the words are the field too.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    window.focus(&this.search_field.focus_handle(cx), cx);
+                    window.prevent_default();
+                }),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(
-                        press("search-notes", "Search notes", theme)
-                            .tooltip(tip("Search notes", keys::shown("\u{21e7}F"), theme))
-                            .child(icon(&icons::SEARCH, theme.ink))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.search_notes(&SearchNotes, window, cx);
-                            })),
-                    )
-                    .child(
-                        press("new-note", "New note", theme)
-                            .tooltip(tip("New note", keys::shown("N"), theme))
-                            .child(icon(&icons::PLUS, theme.accent))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_note(&NewNote, window, cx);
-                            })),
-                    ),
-            )
-    }
-
-    fn search_row(&self, row: gpui::Div, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
-        row.key_context("SearchBar")
-            .border_b_1()
-            .border_color(theme.accent)
-            .child(div().ml(px(1.)).child(icon(&icons::SEARCH, theme.ink)))
+            .child(div().flex_none().ml(px(1.)).child(sign))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .ml(px(7.5))
+                    .ml(px(8.))
                     .h(px(24.))
                     .text_size(px(16.))
                     .line_height(px(24.))
-                    .children(self.search.as_ref().map(|search| search.field.clone())),
+                    .child(self.search_field.clone()),
             )
+            // Its place is kept, so that the words don't move when it comes.
+            .child(div().flex_none().w(px(26.)).children(clear))
+            .child(line);
+        div()
+            .absolute()
+            .top(px(18.))
+            .left(px(LEFT))
+            .right(px(RIGHT - 1.))
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .child(field)
             .child(
-                press("close-search", "Close the search", theme)
-                    .tooltip(tip("Close the search", "Esc".into(), theme))
-                    .mr(px(1.5))
-                    .child(icon(&icons::CROSS, theme.ink))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
+                press("new-note", "New note", theme)
+                    .tooltip(tip("New note", keys::shown("N"), theme))
+                    .child(icon(&icons::PLUS, theme.accent))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.new_note(&NewNote, window, cx);
+                    })),
             )
     }
 
-    /// Hangs over the list, from the view's name.
-    fn view_menu(
-        &self,
-        (menu, part, live): (MenuNow, f32, bool),
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let items = VIEWS.into_iter().enumerate().map(|(ix, view)| {
-            let now = menu.view == view;
-            div()
+    /// The three views. The line under the one there is lies on the first rule
+    /// of the list, and slides along it to the next.
+    fn views(&self, width: f32, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        /// Around a word, where it can be pressed too.
+        const ROOM: f32 = 6.;
+        const HIGH: f32 = 35.;
+        let mark = Mark::default();
+        let mut chosen = SharedString::default();
+        let words = VIEWS.into_iter().enumerate().map(|(ix, view)| {
+            let now = self.state.view == view;
+            // One folder or tag on its own stands where all the notes would.
+            let name: SharedString = match &self.state.shown {
+                shown @ (Shown::Folder(_) | Shown::Tag(_)) if now && view == View::Timeline => {
+                    shown.name().into()
+                }
+                _ => view.name().into(),
+            };
+            if now {
+                chosen = name.clone();
+            }
+            let word = swap("name", name.clone(), motion::MENU, |name| {
+                div().truncate().child(name.clone()).into_any_element()
+            });
+            let word = div()
+                .relative()
+                .flex()
+                .items_center()
+                .size_full()
+                .child(word);
+            let word = word.when(now, |el| el.child(marks(&mark)));
+            let lit = now || self.warm_view == Some(view);
+            let word = turned("word", lit, motion::MARK, word, move |el, part| {
+                el.text_color(blend(theme.soft, theme.ink, part))
+            });
+            let el = div()
                 .id(("view", ix))
-                .role(Role::MenuItemRadio)
-                .aria_label(view.name())
+                .role(Role::RadioButton)
+                .aria_label(name)
                 .aria_toggled(now.into())
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(VIEWS.len())
-                .when(menu.at == Some(ix), |el| el.aria_active_descendant())
-                .flex()
-                .items_center()
-                .h(px(36.))
-                .pl(px(13.))
+                .tab_index(0)
+                .min_w_0()
+                .when(!now, |el| el.flex_none())
+                .h(px(HIGH + 2. * RING))
+                .my(px(-RING))
+                .mx(px(-ROOM - RING))
+                .px(px(ROOM))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .child(glow(theme.hover, 6., 0.).held(menu.at == Some(ix)))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(24.3))
-                        .when(now, |el| el.child(icon(&icons::CHECK, theme.ink))),
-                )
-                .child(view.name())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.close_menu(window, cx);
-                    this.show_view(view, cx);
+                .child(word)
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over {
+                        this.warm_view = Some(view);
+                    } else if this.warm_view == Some(view) {
+                        this.warm_view = None;
+                    }
+                    cx.notify();
                 }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.finish_renaming(window, cx);
+                    this.show_view(view, cx);
+                    if this.search_field.focus_handle(cx).is_focused(window) {
+                        this.focus_note(window, cx);
+                    }
+                }));
+            focus_ring(el, theme)
         });
-        let menu = div()
-            .id("views")
-            .when(live, |el| {
-                el.key_context("ViewMenu").track_focus(&self.menu_focus)
-            })
-            .role(Role::Menu)
-            .aria_label("Views")
-            .occlude()
+        let words = words.collect::<Vec<_>>();
+        let rule = div()
             .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(1.))
+            .bg(theme.line);
+        div()
+            .id("views")
+            .role(Role::RadioGroup)
+            .aria_label("Views")
+            .absolute()
+            .top(px(62.))
             .left(px(LEFT))
-            // It opens downwards, a little way.
-            .top(px(126.67 - title_bar::HEIGHT - 6. * (1. - part)))
-            .when(part < 1., |el| el.opacity(solid(part, live)))
-            .w(px(178.))
-            .px(px(5.))
-            .py(px(5.))
-            .bg(theme.paper)
-            .border_1()
-            .border_color(theme.edge.unwrap_or(theme.line))
-            .rounded(px(8.))
-            .shadow(vec![menu_shadow()])
-            .text_size(px(15.))
+            .right(px(RIGHT))
+            .h(px(HIGH))
+            .flex()
+            .justify_between()
+            .gap(px(8.))
+            // In a narrow list the words are smaller, so that all three fit.
+            .text_size(px((width * 0.051).clamp(13., 16.)))
             .line_height(px(24.))
-            .when(live, |el| {
-                el.on_mouse_down_out(cx.listener(
-                    |this, event: &gpui::MouseDownEvent, window, cx| {
-                        this.close_menu(window, cx);
-                        this.menu_shut = Some(event.position);
-                    },
-                ))
-            })
-            .children(items);
-        deferred(unless(live, menu))
+            .child(rule)
+            .children(words)
+            .child(underline(mark, chosen, theme.accent, motion::VIEW))
     }
 
     fn list_of_notes(

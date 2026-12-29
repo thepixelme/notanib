@@ -29,6 +29,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **No wordmark in the top row, in any view** (the owner, 2026-12-29), since it takes up space and attention.
 - **No control may vanish because the window is narrow** (the owner, 2026-12-29). The formatting bar used to drop most of its tools. Now *More* holds them.
 - **In Focus the formatting bar comes for a selection** (the owner, 2026-12-29), so that nobody has to know the shortcuts. Its row is kept free all the time there: laid over the text it would have covered the last lines, and making room would have moved them.
+- **Source Serif 4 for writing, Inter for controls, Source Code Pro for code, all in the app** (the owner, 2026-12-29). Static files of version 4.004 from Google Fonts. Adobe's own newest is 4.005. It replaced Georgia, which the next entry is about. GPUI knows Inter's small cut as *Inter 18pt*, and gives another font without a word when a name isn't there, so `fonts.rs` looks.
+- **Three words above the list, not a menu** (the owner, 2026-12-29), and the line under them slides. The search is always there above them. One folder or tag on its own has its name where *Timeline* was, as it had before.
 - **Georgia 20, line height 1.57, up to 93 characters** (2026-12-28), measured from the owner's design. Before it: 18, 1.65 and 68. Compared in the app with five other typefaces and two other settings. Palatino, Charter and Iowan Old Style let stacked Vietnamese accents collide, and the last two lack ơ and ư. Reasons: [DESIGN](docs/DESIGN.md#type).
 - **Five themes, Bordeaux Heritage by default, and theme files people can edit and share** (the owner, 2026-12-28). In Phase 6 the first four got new names. Their ids and files kept the old ones, so nobody's choice is lost: never rename those. This replaced "No theme picker". The format is versioned and holds only colours.
 - **Warnings can't be themed** (2026-12-28). A shared theme must never be able to hide that words aren't saved. For the same reason unreadable colours are moved, not refused: someone's theme should still work.
@@ -41,7 +43,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The caret stops blinking after ten blinks**, so a window left alone draws nothing.
 - **Notes are deleted only into the system's trash** (2026-12-28), and only once their words are in the file. A note with an open choice can't be thrown away.
 - **No search index and no search engine** (2026-12-28). Measured first: a copy of all the text with accents and case removed, kept in memory and read on several threads, answers in 1 to 25 ms over 10,000 notes. Reading the files for each search took 94 ms. Nothing is written to disk, so nothing can go stale. Think again if someone has far more than 30 MB of notes.
-- **One panel for names and words** (2026-12-28), since people don't remember which of the two they remember. Since Phase 6 ⇧⌘F searches in the list's row, as in the owner's design, and ⌘P still opens the panel.
+- **One panel for names and words** (2026-12-28), since people don't remember which of the two they remember. Since Phase 6 ⇧⌘F searches above the list, and ⌘P still opens the panel.
 - **Folders are folders, and tags are words in the text** (2026-12-28). There is no list of tags anywhere but in the notes.
 - **Where the writer was is in `state.toml`** (2026-12-28), for the last 200 notes, never in the notes.
 - **The open note keeps its place in the list until it is left** (2026-12-28), so "next note" means the same thing while you write.

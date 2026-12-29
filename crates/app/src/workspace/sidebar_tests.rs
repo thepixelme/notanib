@@ -108,23 +108,71 @@ async fn each_view_keeps_the_note_and_the_caret(cx: &mut TestAppContext) {
     assert!(desk.read(NOTES[0].0).ends_with("The garden.!"));
 }
 
+/// Where a view's word is in the window, with the list at our width.
+fn word(ix: usize) -> gpui::Point<gpui::Pixels> {
+    gpui::point(px([45., 165., 280.][ix]), px(50. + 62. + 15.))
+}
+
 #[gpui::test]
-async fn the_menu_of_views_works_from_the_keyboard(cx: &mut TestAppContext) {
+async fn a_view_is_one_press_away(cx: &mut TestAppContext) {
     let (desk, cx) = notebook(cx);
-    let open = |cx: &mut VisualTestContext| {
-        desk.workspace
-            .update_in(cx, |this, window, cx| this.open_menu(true, window, cx));
+    let none = gpui::Modifiers::none();
+    for (ix, view) in [
+        (1, View::Folders),
+        (2, View::Bookmarks),
+        (0, View::Timeline),
+    ] {
+        cx.simulate_click(word(ix), none);
         cx.run_until_parked();
-    };
-    open(cx);
-    keys("down enter", cx);
-    assert_eq!(desk.state(cx, |state| state.view), View::Folders);
-    open(cx);
-    keys("down escape", cx);
-    assert_eq!(desk.state(cx, |state| state.view), View::Folders);
+        assert_eq!(desk.state(cx, |state| state.view), view);
+    }
+    // The page kept the keyboard.
     cx.simulate_input("back ");
     desk.wait(cx);
     assert!(desk.read(NOTES[0].0).contains("back "));
+}
+
+#[gpui::test]
+async fn the_search_is_there_to_be_written_in(cx: &mut TestAppContext) {
+    let (desk, cx) = notebook(cx);
+    let none = gpui::Modifiers::none();
+    let latest = desk.rows(cx);
+    // The keyboard comes and goes only in the window in front.
+    cx.update(|window, _| window.activate_window());
+    let field = gpui::point(px(150.), px(50. + 33.));
+    let searching = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, cx| {
+            let typed = this.search_field.read(cx).text().to_string();
+            (this.search.is_some(), typed)
+        })
+    };
+    cx.simulate_click(field, none);
+    cx.simulate_input("garden");
+    cx.run_until_parked();
+    assert_eq!(desk.rows(cx).len(), 2);
+    // A view ends it, and the page has the keyboard again.
+    cx.simulate_click(word(0), none);
+    cx.run_until_parked();
+    assert_eq!(desk.rows(cx), latest);
+    assert_eq!(searching(cx), (false, String::new()));
+    cx.simulate_input("calm ");
+    desk.wait(cx);
+    assert!(desk.read(NOTES[0].0).contains("calm "));
+    // So does its cross.
+    cx.simulate_click(field, none);
+    cx.simulate_input("garden");
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(px(253.), px(50. + 33.)), none);
+    cx.run_until_parked();
+    assert_eq!(desk.rows(cx), latest);
+    assert_eq!(searching(cx), (false, String::new()));
+    // Left with nothing in it, there is nothing for Escape to end.
+    cx.simulate_click(field, none);
+    cx.run_until_parked();
+    assert!(searching(cx).0);
+    cx.simulate_click(gpui::point(px(700.), px(400.)), none);
+    cx.run_until_parked();
+    assert!(!searching(cx).0);
 }
 
 #[gpui::test]
@@ -323,6 +371,8 @@ fn everything(
     step("the search opens", cx);
     keys("escape", cx);
     step("the search closes", cx);
+    cx.simulate_mouse_move(word(1), None, gpui::Modifiers::none());
+    step("the pointer comes to a view", cx);
     let row = |y: f32| gpui::point(px(100.), px(y));
     cx.simulate_mouse_move(row(230.), None, gpui::Modifiers::none());
     step("the pointer comes", cx);
@@ -348,12 +398,6 @@ fn everything(
                 cx.notify();
             });
         };
-    update(cx, &|this, window, cx| this.open_menu(true, window, cx));
-    step("the menu opens", cx);
-    keys("down", cx);
-    step("the next in the menu", cx);
-    keys("escape", cx);
-    step("the menu closes", cx);
     keys("cmd-f", cx);
     step("the find bar opens", cx);
     keys("escape", cx);

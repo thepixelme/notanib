@@ -21,8 +21,6 @@ pub(super) struct Moves {
     ribbon: Moving,
     /// The pointer on the tail.
     warm: Moving,
-    /// The search over the view's name.
-    search: Moving,
     /// The formatting bar.
     bar: Moving,
     /// Its place under the page.
@@ -58,7 +56,6 @@ pub(super) struct Now {
     pub page: f32,
     pub ribbon: f32,
     pub warm: f32,
-    pub search: f32,
     pub bar: f32,
     pub foot: f32,
     pub screen: f32,
@@ -74,7 +71,6 @@ impl Default for Moves {
             page: Moving::at(1.),
             ribbon: Moving::at(0.),
             warm: Moving::at(0.),
-            search: Moving::at(0.),
             bar: Moving::at(0.),
             foot: Moving::at(0.),
             screen: Moving::at(0.),
@@ -167,9 +163,6 @@ impl Workspace {
                 moves.ribbon.go(ribbon, feel, cx);
             }
         }
-        moves
-            .search
-            .go(part(self.search.is_some()), motion::SEARCH, cx);
         moves.dark.go(dark, motion::COLORS, cx);
         let screen = part(self.screen.is_some());
         moves.screen.go(screen, motion::SCREEN, cx);
@@ -185,7 +178,6 @@ impl Workspace {
             page: moves.page.now(window, cx),
             ribbon: moves.ribbon.now(window, cx),
             warm: moves.warm.now(window, cx),
-            search: moves.search.now(window, cx),
             bar: moves.bar.now(window, cx),
             foot: moves.foot.now(window, cx),
             screen: moves.screen.now(window, cx),

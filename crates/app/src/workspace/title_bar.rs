@@ -270,7 +270,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.set_quiet(!self.quiet, cx);
-        self.menu = None;
         if self.finder.is_none() {
             self.focus_note(window, cx);
         }
@@ -292,10 +291,13 @@ impl Workspace {
     pub(super) fn toggle_sidebar(
         &mut self,
         _: &ToggleSidebar,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.search.take().is_some() {
+        if self.search_field.focus_handle(cx).is_focused(window) {
+            self.focus_note(window, cx);
+        }
+        if self.drop_search(cx).is_some() {
             self.relist();
         }
         if self.quiet {
@@ -305,7 +307,6 @@ impl Workspace {
         } else {
             self.state.sidebar_hidden = !self.state.sidebar_hidden;
         }
-        self.menu = None;
         self.remember();
         cx.notify();
     }

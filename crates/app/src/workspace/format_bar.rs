@@ -299,7 +299,6 @@ impl Workspace {
 
     fn open_tools(&mut self, by_key: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_renaming(window, cx);
-        self.menu = None;
         self.tools = Some(by_key.then_some(0));
         self.tools_scroll = ScrollHandle::new();
         window.focus(&self.menu_focus.clone(), cx);
@@ -530,7 +529,7 @@ impl Workspace {
         let el = div()
             .id("more-tools")
             .when(live, |el| {
-                el.key_context("ViewMenu").track_focus(&self.menu_focus)
+                el.key_context("Menu").track_focus(&self.menu_focus)
             })
             .role(Role::Menu)
             .aria_label("More formatting")

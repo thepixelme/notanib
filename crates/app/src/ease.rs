@@ -4,8 +4,8 @@
 use crate::motion::{Feel, Moving};
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, SpringAnimation, Style, Window, div, fill,
-    point, prelude::*, px, relative, size,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, SpringAnimation, Style,
+    Window, div, fill, point, prelude::*, px, relative, size,
 };
 use std::cell::Cell;
 use std::panic::Location;
@@ -176,16 +176,24 @@ pub fn marks(mark: &Mark) -> impl IntoElement + use<> {
 /// child of what holds them all.
 pub struct Underline {
     mark: Mark,
+    /// Which one it is under. While that is the same, what moves is the room
+    /// around them, and the line goes with its word at once.
+    under: SharedString,
     color: Hsla,
     feel: Feel,
 }
 
-pub fn underline(mark: Mark, color: Hsla, feel: Feel) -> Underline {
-    Underline { mark, color, feel }
+pub fn underline(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
+    Underline {
+        mark,
+        under: under.into(),
+        color,
+        feel,
+    }
 }
 
-#[derive(Clone, Copy)]
 struct Slid {
+    under: SharedString,
     left: Moving,
     width: Moving,
     strength: Moving,
@@ -483,19 +491,23 @@ impl Element for Underline {
             let mut state = state.unwrap_or_else(|| {
                 let (left, width, _) = to.unwrap_or_default();
                 Slid {
+                    under: self.under.clone(),
                     left: Moving::at(left),
                     width: Moving::at(width),
                     strength: Moving::at(if to.is_some() { 1. } else { 0. }),
                 }
             });
             if let Some((left, width, _)) = to {
-                if state.strength.now(window, cx) == 0. {
-                    // It was nowhere, so it has nowhere to come from.
+                let nowhere = state.strength.now(window, cx) == 0.;
+                let same = state.under == self.under && !state.left.is_moving();
+                if nowhere || (same && !state.width.is_moving()) {
+                    // It has nowhere to come from, or nothing was chosen.
                     state.left.jump(left);
                     state.width.jump(width);
                 }
                 state.left.go(left, self.feel, cx);
                 state.width.go(width, self.feel, cx);
+                state.under = self.under.clone();
             }
             let there = if to.is_some() { 1. } else { 0. };
             state.strength.go(there, self.feel, cx);

@@ -37,7 +37,7 @@ pub fn bind(cx: &mut App) {
     const FIND: Option<&str> = Some("FindBar > Field");
     const LINK: Option<&str> = Some("LinkBar > Field");
     const SEARCH: Option<&str> = Some("SearchBar > Field");
-    const VIEWS: Option<&str> = Some("ViewMenu");
+    const MENU: Option<&str> = Some("Menu");
     const FINDER: Option<&str> = Some("Finder > Field");
     const S: Option<&str> = Some("Settings");
     const FONTS: Option<&str> = Some("FontMenu");
@@ -144,13 +144,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("up", PreviousNote, SEARCH),
         KeyBinding::new("tab", FocusNext, SEARCH),
         KeyBinding::new("shift-tab", FocusPrevious, SEARCH),
-        KeyBinding::new("down", NextView, VIEWS),
-        KeyBinding::new("up", PreviousView, VIEWS),
-        KeyBinding::new("tab", NextView, VIEWS),
-        KeyBinding::new("shift-tab", PreviousView, VIEWS),
-        KeyBinding::new("enter", ChooseView, VIEWS),
-        KeyBinding::new("space", ChooseView, VIEWS),
-        KeyBinding::new("escape", CloseViews, VIEWS),
+        KeyBinding::new("down", NextItem, MENU),
+        KeyBinding::new("up", PreviousItem, MENU),
+        KeyBinding::new("tab", NextItem, MENU),
+        KeyBinding::new("shift-tab", PreviousItem, MENU),
+        KeyBinding::new("enter", ChooseItem, MENU),
+        KeyBinding::new("space", ChooseItem, MENU),
+        KeyBinding::new("escape", CloseMenu, MENU),
         KeyBinding::new("escape", CloseSettings, S),
         KeyBinding::new(main_key!(","), OpenSettings, S),
         KeyBinding::new(main_key!("="), ZoomIn, S),

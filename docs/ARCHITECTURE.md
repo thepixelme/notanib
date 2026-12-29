@@ -34,7 +34,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
-| `workspace/sidebar` | The list: its row, the menu of views, the three views, search, its keys |
+| `workspace/sidebar` | The list: search, the three views, its keys |
 | `workspace/moves` | How far each thing in the window has come on its way |
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
@@ -45,6 +45,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `config` | Settings and state: reading and writing both files |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
+| `fonts` | The fonts that come with the app |
 | `motion` | The spring behind everything that moves |
 | `ease` | Ready-made movement for what comes, goes, unfolds, slides or is swapped |
 | `glow` | The background that comes up under the pointer |

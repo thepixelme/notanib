@@ -307,3 +307,15 @@ Typing in a 1 MB note was measured shortly before the last change, at 0.80 befor
 | Marks in every word, with the bar | 1.97 / 2.64 | 2.07 / 2.57 |
 
 With the bar, a window that wide now has two more things in it. Dragging the edge of the list takes 0.6 to 1.1 a step in notes from 10 KB to 10 MB, and 4.2 for the slowest.
+
+## After our own fonts and the three views
+
+2026-12-29, off screen in a window of 1200, 300 keys, p50 / p99 in milliseconds for a key and its frame. Median of twelve runs for 10 KB, eight for the marks and five for 10 MB.
+
+| Note | Before | After |
+| --- | ---: | ---: |
+| 10 KB | 1.97 / 2.98 | 2.17 / 3.38 |
+| 10 MB | 2.97 / 3.73 | 3.06 / 3.80 |
+| Marks in every word | 1.94 / 2.40 | 1.96 / 2.50 |
+
+The fifth of a millisecond is the search field and the views, which are now in every frame. The start is the same, 211 before and 209 after. The fonts add 3 MB to the program.

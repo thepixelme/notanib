@@ -24,23 +24,25 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 
 ## Type
 
-Settled in Phase 3.1, 2026-12-28, by looking at the real app. In Phase 6 the owner's design set the size, the row, the line and the headings. All of it is **now**.
+Settled in Phase 3.1, 2026-12-28, by looking at the real app. In Phase 6 the owner's design set the size, the row, the line and the headings. The fonts are the owner's choice of 2026-12-29. All of it is **now**.
 
 | | Now | Before |
 | --- | --- | --- |
-| Writing | Georgia 20 (Mac, Windows), DejaVu Serif (Linux) | Georgia 18 |
+| Writing | Source Serif 4, 20 | Georgia 20, and 18 before it |
 | Line height | 1.57: 31 px | 1.65: 30 px |
 | Line length | Up to 93 average characters, 818 px at 20. Beside the list, a window of 1200 leaves less | 68, 537 px at 18 |
 | Headings | H1 1.7, H2 1.4, H3 1.15 times the text; H4 to H6 the size of text. Never bold: size and space tell them, and all but the title are italic. The letters of the first two stand a little closer. The space between rows is the same as in text. Space above, see [Markdown](#markdown-on-the-page) | 1.5, 1.25 and 1.1, all bold |
-| Code in a sentence | Menlo, sized so that its x is as tall as Georgia's: 0.88, or 15.8 px beside 18. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
+| Code in a sentence | Source Code Pro, sized so that its x is as tall as the text's. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
 | Code in a block | 0.88 of the text, letters and rows, on the list's colour with 4 px above and below | The same, with no space above and below |
-| Controls | System font 13 | The same |
+| Controls | Inter 13 | System font 13 |
 
 The writer's own font, size, line height and line length still win. There are no presets.
 
 ![Inline code, before and after](images/type/inline-code.png)
 
-**Why Georgia.** Looked at in the app beside Charter, Iowan Old Style, Palatino, Baskerville and the system's sans, with the same notes. Georgia has every Vietnamese letter in every style. Charter and Iowan lack the 24 with ơ and ư and borrow them from another font, and in those two and Palatino stacked accents run into the next letter ("buổi", "viết"). The sans is clean but has no warmth. New York can't be asked for by name in GPUI 0.3. Georgia is also on every Mac and Windows machine, and was drawn for screens. Its numerals drop below the line, which suits prose and not tables. We bundle no fonts.
+**Why Source Serif 4.** The owner wanted fonts that come with the app, and chose this one on 2026-12-29 from pictures of the app in it, Gelasio, Lora and Georgia. It was drawn for reading on screens, has every Vietnamese letter in every style, and a real italic and bold. Inter for the controls and Source Code Pro for code go with it. All three are built in, so notanib looks the same on every computer: where they are from is in [assets/fonts](../assets/fonts/README.md). A font named in the settings that isn't installed gives way to ours.
+
+**Before it, Georgia**, looked at in the app beside Charter, Iowan Old Style, Palatino, Baskerville and the system's sans. Charter and Iowan lack the 24 letters with ơ and ư and borrow them from another font, and in those two and Palatino stacked accents run into the next letter ("buổi", "viết"). The sans is clean but has no warmth. Georgia is still in the settings.
 
 **Why these measures.** The owner's design sets them. The pictures below are of Phase 3.1's choice, made by comparing. Three settings, with the same notes and window:
 
@@ -210,7 +212,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | | |
 | --- | --- |
 | Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
-| List | 324 wide until its edge is dragged, under one row of its own: the view, search and a new note |
+| List | 324 wide until its edge is dragged, under a head of 100: search and a new note, and below them the three views |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
@@ -239,13 +241,16 @@ It hangs 23 from the line beside the list, the same as the dates on the other si
 
 ## The list
 
-One list with three views, chosen from the first control of its row. Changing the view leaves the note and the caret alone.
+One list with three views. Their names are always in sight above it, and one press changes them. Changing the view leaves the note and the caret alone. The owner chose this on 2026-12-29 from mock-ups, in place of one name with a menu.
 
-- **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. One folder or tag can be shown on its own, and its name then stands in the row.
+- The three words are 16, on the first line of the list. The one there is has the ink colour, and an accent line, 2 thick, lies on the thin one under it and slides to the next.
+- In a list under 314 wide the words get smaller, down to 13 at 240, so that all three fit.
+
+- **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. One folder or tag can be shown on its own, and its name then stands in the place of *Timeline*. A press on it brings back every note.
 - **Folders.** The folders as they are on disk, opened and closed by a press or by ← and →. The folder with the newest change is first, and the notes in one go by name.
 - **Bookmarks.** The notes with a ribbon.
 
-Search takes the place of the row while it is open, and its results take the place of the notes. ↓ and ↑ go through them, Return opens one, Esc brings back the view there was. Started from Focus, it goes back to Focus.
+Search is a line to write on, always there above the views. While it has the keyboard an accent line lies under it, and a cross empties it once something is typed. Its results take the place of the notes, from every view, and choosing a view ends it. ↓ and ↑ go through them, Return opens one, Esc brings back the view there was. Started from Focus, it goes back to Focus.
 
 The open note has a stroke of the accent beside it, not a band. ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page. Home, End, Page Up and Page Down work too.
 
@@ -258,8 +263,8 @@ Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, whe
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **System, Light, Dark**, beside the word *Theme*. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
 - **Writing.** Font, text size, space between lines (Close 1.4, Normal 1.57, Open 1.8) and line length (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
-- **Fonts.** Seven first, drawn in themselves: they come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
-- **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Georgia, so no font can hide the way back.
+- **Fonts.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
+- **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
 - **Use the original settings** appears once something differs. It then offers Undo.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
@@ -324,13 +329,14 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Folders | Rows are uncovered as the ones below make room | 180 ms |
 | A note that moved | The others part and close | 200 ms |
 | A deleted note | Fades as the list closes over it | 180 ms |
-| Search | Opens from its own sign over the row | 160 ms |
+| Search | The line under it is drawn from its sign to the end, and goes back. Its cross fades in with the first letter | 160 and 100 ms |
 | The formatting bar | Rises and fades in. In Focus it only fades | 140 ms |
 | Its tools, as the window gets narrower or wider | Close up and open out, and the others move over | 100 ms |
 | The list, back to our width | Its edge glides, and the text with it | 200 ms |
 | Hover | The background comes and goes | 100 ms |
 | The stroke beside the open note | Glides to the next note, and stretches a little on the way | 200 ms |
-| Timeline, Folders, Bookmarks | The old list fades with a short step aside, and the new one comes in | 260 ms |
+| Timeline, Folders, Bookmarks | The accent line slides to the word and takes its width on the way. The old list fades with a short step aside, and the new one comes in | 260 ms |
+| Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
