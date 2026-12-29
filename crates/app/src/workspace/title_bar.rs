@@ -11,7 +11,7 @@ use gpui::{
 
 pub(super) const HEIGHT: f32 = 50.;
 /// How high a sign is to press.
-const PRESS: f32 = 30.;
+pub(super) const PRESS: f32 = 30.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;

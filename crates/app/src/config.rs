@@ -61,7 +61,7 @@ impl Pasting {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Plain => "Paste as Plain Text",
             Self::MatchStyle => "Paste and Match Style",
@@ -295,6 +295,17 @@ impl View {
     }
 }
 
+/// Where the names of the views are.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabStyle {
+    /// Along the top of the list.
+    #[default]
+    Index,
+    /// Down its side.
+    Side,
+}
+
 /// Which notes the timeline shows.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -350,6 +361,9 @@ pub struct State {
     /// x, y, width, height.
     pub window: Option<[f32; 4]>,
     pub view: View,
+    pub tab_style: TabStyle,
+    /// The writer's own order. `views` has them all.
+    pub tab_order: Vec<View>,
     /// The notes with a ribbon. Only here, never in their files.
     pub bookmarks: Vec<PathBuf>,
     /// The folders that are open in the list.
@@ -366,6 +380,22 @@ impl State {
             .ok()
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default()
+    }
+
+    /// Every view, in the order of the tabs.
+    pub fn views(&self) -> [View; 3] {
+        let all = [View::Timeline, View::Folders, View::Bookmarks];
+        let mut views = all;
+        let own = self.tab_order.iter().chain(&all).copied();
+        let mut count = 0;
+        for view in own {
+            // One that is in the file twice counts once.
+            if !views[..count].contains(&view) {
+                views[count] = view;
+                count += 1;
+            }
+        }
+        views
     }
 
     pub fn place(&self, note: &Path) -> Option<&Place> {
@@ -439,6 +469,17 @@ mod tests {
             .collect();
         assert_eq!(uncommented.lines().count(), 6);
         Settings::parse(&uncommented).unwrap();
+    }
+
+    #[test]
+    fn every_view_has_one_tab_whatever_the_file_says() {
+        use View::{Bookmarks, Folders, Timeline};
+        let views = |text: &str| toml::from_str::<State>(text).unwrap().views();
+        assert_eq!(views(""), [Timeline, Folders, Bookmarks]);
+        let text = "tab-order = [\"bookmarks\", \"bookmarks\", \"timeline\"]";
+        assert_eq!(views(text), [Bookmarks, Timeline, Folders]);
+        let text = "tab-order = [\"folders\", \"bookmarks\", \"timeline\", \"folders\"]";
+        assert_eq!(views(text), [Folders, Bookmarks, Timeline]);
     }
 
     #[test]

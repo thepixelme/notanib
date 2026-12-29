@@ -8,6 +8,8 @@ pub struct Theme {
     pub paper: Hsla,
     /// The list of notes, and blocks of code.
     pub list: Hsla,
+    /// Behind the tabs of the list: a shade deeper than the list itself.
+    pub head: Hsla,
     /// The note that is open.
     pub row: Hsla,
     /// Whatever is under the pointer.
@@ -131,6 +133,8 @@ impl Theme {
         let list = ground("list", c.list, mix(c.paper, own_ink, 0.04), None);
         let row = mix(list, own_ink, if dark { 0.1 } else { 0.07 });
         let row = ground("row", c.row, row, Some(list));
+        let head = if dark { mix(list, black, 0.5) } else { row };
+        let head = ground("head", None, head, Some(list));
         let hover = ground("hover", None, mix(list, row, 0.5), None);
         let notice = ground("notice", None, mix(c.paper, own_ink, 0.06), None);
         let selection = mix(c.paper, own_accent, if dark { 0.26 } else { 0.16 });
@@ -150,7 +154,7 @@ impl Theme {
         };
         let page = [c.paper, selection, idle];
         let quiet = [c.paper, list, selection, idle];
-        let all = [c.paper, list, row, hover, notice, selection, idle];
+        let all = [c.paper, list, head, row, hover, notice, selection, idle];
         let ink = text("ink", Some(c.ink), c.ink, &all);
         let heading = text("heading", c.heading, ink, &page);
         let soft = text("soft", c.soft, soft, &all);
@@ -188,6 +192,7 @@ impl Theme {
         let theme = Self {
             paper: c.paper.into(),
             list: list.into(),
+            head: head.into(),
             row: row.into(),
             hover: hover.into(),
             ink: ink.into(),
@@ -226,8 +231,9 @@ impl Theme {
         // Paper of a middling grey can't have 7 on it. It gets all there is.
         let goal = CLEAR.min(contrast(far, paper) - 0.01);
         let ground = |color: Hsla| nudge(color.into(), paper, |color| contrast(far, color) >= goal);
-        let [list, row, hover, notice, selection, idle] = [
+        let [list, head, row, hover, notice, selection, idle] = [
             self.list,
+            self.head,
             self.row,
             self.hover,
             self.notice,
@@ -235,7 +241,7 @@ impl Theme {
             self.selection_idle,
         ]
         .map(ground);
-        let all = [paper, list, row, hover, notice, selection, idle];
+        let all = [paper, list, head, row, hover, notice, selection, idle];
         let against = |color: Hsla, least: f32| -> Hsla {
             nudge(color.into(), far, |color| {
                 all.iter().all(|ground| contrast(color, *ground) >= least)
@@ -255,6 +261,7 @@ impl Theme {
         Self {
             paper: self.paper,
             list: list.into(),
+            head: head.into(),
             row: row.into(),
             hover: hover.into(),
             notice: notice.into(),
@@ -290,6 +297,7 @@ impl Theme {
         Self {
             paper: on_its_way(self.paper, to.paper),
             list: on_its_way(self.list, to.list),
+            head: on_its_way(self.head, to.head),
             row: on_its_way(self.row, to.row),
             hover: on_its_way(self.hover, to.hover),
             ink: on_its_way(self.ink, to.ink),
@@ -387,6 +395,7 @@ pub mod tests {
         let all = [
             t.paper,
             t.list,
+            t.head,
             t.row,
             t.hover,
             t.notice,
@@ -419,7 +428,7 @@ pub mod tests {
         }
         assert!(contrast(t.alarm.into(), t.paper.into()) > 1.75, "{what}");
         assert!(contrast(t.ribbon.into(), t.paper.into()) >= VISIBLE - 0.01);
-        for (a, b) in [(t.selection, t.paper), (t.row, t.list)] {
+        for (a, b) in [(t.selection, t.paper), (t.row, t.list), (t.head, t.list)] {
             assert!(apart(a.into(), b.into()) > 0.029, "{what}");
         }
     }

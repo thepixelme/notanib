@@ -200,7 +200,7 @@ impl Rows {
         }
     }
 
-    fn follow(&mut self, about: About, keys: Vec<u64>, height: f32, cx: &App) {
+    fn follow(&mut self, about: About, keys: Vec<u64>, height: f32, tabs: [View; 3], cx: &App) {
         self.stale = false;
         let was = self.about.replace(about.clone());
         if keys == self.keys {
@@ -213,7 +213,7 @@ impl Rows {
             return;
         };
         if was != about {
-            return self.turn_from(&was, &about, cx);
+            return self.turn_from(&was, &about, tabs, cx);
         }
         if !old.is_empty() {
             self.shift = self.shift_from(old, height);
@@ -228,9 +228,9 @@ impl Rows {
         }
     }
 
-    fn turn_from(&mut self, was: &About, about: &About, cx: &App) {
+    fn turn_from(&mut self, was: &About, about: &About, tabs: [View; 3], cx: &App) {
         const ASIDE: f32 = 14.;
-        let place = |view| sidebar::VIEWS.iter().position(|it| *it == view);
+        let place = |view| tabs.iter().position(|it| *it == view);
         let by = match place(about.view).cmp(&place(was.view)) {
             std::cmp::Ordering::Less => -ASIDE,
             std::cmp::Ordering::Equal => 0.,
@@ -562,7 +562,9 @@ impl Workspace {
             } else {
                 self.listed.iter().map(note).collect()
             };
-            self.rows.follow(about, keys, sidebar::height(tree), cx);
+            let height = sidebar::height(tree);
+            self.rows
+                .follow(about, keys, height, self.state.views(), cx);
         }
         let rows = &mut self.rows;
         rows.part = 1.;

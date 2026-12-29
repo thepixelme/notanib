@@ -6,14 +6,12 @@ use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
-use crate::ease::{Mark, Seen, appearing, marks, underline};
+use crate::ease::{Seen, appearing};
 use crate::icons::{self, icon};
 use gpui::{BoxShadow, MouseButton, Pixels, Point, hsla, point, relative};
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
-/// How high the list starts under the title bar.
-const TOP: f32 = 100.;
 /// Where its names and lines start and end.
 const LEFT: f32 = 22.67;
 const RIGHT: f32 = 23.;
@@ -23,8 +21,6 @@ const BRANCH: f32 = 39.;
 const STEP: f32 = 16.;
 /// More notes than anyone reads through. Another word finds it sooner.
 const MOST: usize = 100;
-
-pub(super) const VIEWS: [View; 3] = [View::Timeline, View::Folders, View::Bookmarks];
 
 /// Looking for notes, from when the field has the keyboard.
 pub(super) struct Search {
@@ -583,6 +579,9 @@ impl Workspace {
         let (says, more) = self.list_says(cx);
         let says = self.rows.says.follow(says, motion::SEARCH, window, cx);
         let more = self.rows.more.follow(more, motion::SEARCH, window, cx);
+        let place = self.tab_place(window, cx);
+        let along = self.tabs_along(f32::from(width), place.side, theme, window, cx);
+        let down = self.tabs_down(place.side, theme, window, cx);
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -602,11 +601,14 @@ impl Workspace {
                 div()
                     .relative()
                     .flex_none()
-                    .h(px(TOP))
-                    .child(self.search_row(clear, theme, window, cx))
-                    .child(self.views(f32::from(width), theme, cx)),
+                    .h(px(place.head))
+                    .overflow_hidden()
+                    .bg(blend(theme.head, theme.list, place.side))
+                    .child(self.search_row(clear, place, theme, window, cx))
+                    .children(along),
             )
-            .child(self.list_of_notes(says, more, theme, cx))
+            .child(self.list_of_notes(says, more, place, theme, cx))
+            .children(down)
             .into_any_element()
     }
 
@@ -614,10 +616,16 @@ impl Workspace {
     fn search_row(
         &self,
         clear: Seen<()>,
+        place: tabs::Place,
         theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        // Its signs lie on the head's ground, which is another than the list's.
+        let theme = Theme {
+            hover: blend(tabs::fold(theme), theme.hover, place.side),
+            ..theme
+        };
         let on = self.search_field.focus_handle(cx).is_focused(window);
         let sign = icon(&icons::SEARCH, theme.soft);
         let sign = turned("sign", on, motion::SEARCH, sign, move |el, part| {
@@ -633,6 +641,7 @@ impl Workspace {
         let line = turned("line", on, motion::SEARCH, line, |el, part| {
             el.w(relative(part)).when(part <= 0., |el| el.invisible())
         });
+        let cleared = clear.as_ref().is_some_and(|(.., live)| *live);
         let clear = clear.map(|((), part, live)| {
             let clear = press("close-search", "Close the search", theme)
                 .tooltip(tip("Close the search", "Esc".into(), theme))
@@ -670,13 +679,14 @@ impl Workspace {
                     .line_height(px(24.))
                     .child(self.search_field.clone()),
             )
-            // Its place is kept, so that the words don't move when it comes.
-            .child(div().flex_none().w(px(26.)).children(clear))
+            // Until it comes, the words have its place.
+            .when(cleared, |el| el.child(div().flex_none().w(px(26.))))
+            .child(div().absolute().right_0().w(px(26.)).children(clear))
             .child(line);
         div()
             .absolute()
             .top(px(18.))
-            .left(px(LEFT))
+            .left(px(LEFT + place.left))
             .right(px(RIGHT - 1.))
             .h(px(30.))
             .flex()
@@ -692,107 +702,11 @@ impl Workspace {
             )
     }
 
-    /// The three views. The line under the one there is lies on the first rule
-    /// of the list, and slides along it to the next.
-    fn views(&self, width: f32, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        /// Around a word, where it can be pressed too.
-        const ROOM: f32 = 6.;
-        const HIGH: f32 = 35.;
-        let mark = Mark::default();
-        let mut chosen = SharedString::default();
-        let words = VIEWS.into_iter().enumerate().map(|(ix, view)| {
-            let now = self.state.view == view;
-            // One folder or tag on its own stands where all the notes would.
-            let name: SharedString = match &self.state.shown {
-                shown @ (Shown::Folder(_) | Shown::Tag(_)) if now && view == View::Timeline => {
-                    shown.name().into()
-                }
-                _ => view.name().into(),
-            };
-            if now {
-                chosen = name.clone();
-            }
-            let word = swap("name", name.clone(), motion::MENU, |name| {
-                div().truncate().child(name.clone()).into_any_element()
-            });
-            let word = div()
-                .relative()
-                .flex()
-                .items_center()
-                .size_full()
-                .child(word);
-            let word = word.when(now, |el| el.child(marks(&mark)));
-            let lit = now || self.warm_view == Some(view);
-            let word = turned("word", lit, motion::MARK, word, move |el, part| {
-                el.text_color(blend(theme.soft, theme.ink, part))
-            });
-            let el = div()
-                .id(("view", ix))
-                .role(Role::RadioButton)
-                .aria_label(name)
-                .aria_toggled(now.into())
-                .aria_position_in_set(ix + 1)
-                .aria_size_of_set(VIEWS.len())
-                .tab_index(0)
-                .min_w_0()
-                .when(!now, |el| el.flex_none())
-                .h(px(HIGH + 2. * RING))
-                .my(px(-RING))
-                .mx(px(-ROOM - RING))
-                .px(px(ROOM))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .child(word)
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over {
-                        this.warm_view = Some(view);
-                    } else if this.warm_view == Some(view) {
-                        this.warm_view = None;
-                    }
-                    cx.notify();
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.finish_renaming(window, cx);
-                    this.show_view(view, cx);
-                    if this.search_field.focus_handle(cx).is_focused(window) {
-                        this.focus_note(window, cx);
-                    }
-                }));
-            focus_ring(el, theme)
-        });
-        let words = words.collect::<Vec<_>>();
-        let rule = div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .h(px(1.))
-            .bg(theme.line);
-        div()
-            .id("views")
-            .role(Role::RadioGroup)
-            .aria_label("Views")
-            .absolute()
-            .top(px(62.))
-            .left(px(LEFT))
-            .right(px(RIGHT))
-            .h(px(HIGH))
-            .flex()
-            .justify_between()
-            .gap(px(8.))
-            // In a narrow list the words are smaller, so that all three fit.
-            .text_size(px((width * 0.051).clamp(13., 16.)))
-            .line_height(px(24.))
-            .child(rule)
-            .children(words)
-            .child(underline(mark, chosen, theme.accent, motion::VIEW))
-    }
-
     fn list_of_notes(
         &self,
         says: Seen<&'static str>,
         more: Seen<String>,
+        place: tabs::Place,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -859,9 +773,14 @@ impl Workspace {
             .flex_col()
             .flex_1()
             .min_h_0()
+            .ml(px(place.left))
+            .pt(px(6. * (1. - place.side)))
             // The open note wears the ring, when there is one.
             .when(!chosen, |el| {
-                focus_ring(el, theme).mx(px(-RING)).mt(px(-RING))
+                focus_ring(el, theme)
+                    .ml(px(place.left - RING))
+                    .mr(px(-RING))
+                    .mt(px(-RING))
             })
             .children(says.map(|(says, part, live)| {
                 let el = div()

@@ -1,6 +1,7 @@
 use super::sidebar::Branch;
 use super::tests::Desk;
 use super::*;
+use crate::config::TabStyle;
 use gpui::{TestAppContext, VisualTestContext};
 use std::fs;
 use std::time::SystemTime;
@@ -110,7 +111,7 @@ async fn each_view_keeps_the_note_and_the_caret(cx: &mut TestAppContext) {
 
 /// Where a view's word is in the window, with the list at our width.
 fn word(ix: usize) -> gpui::Point<gpui::Pixels> {
-    gpui::point(px([45., 165., 280.][ix]), px(50. + 62. + 15.))
+    gpui::point(px([64., 161., 258.][ix]), px(50. + 66. + 21.))
 }
 
 #[gpui::test]
@@ -390,6 +391,10 @@ fn everything(
     step("the bookmarks", cx);
     act(ShowTimeline, cx);
     step("the timeline", cx);
+    pull(word(0), word(1), cx);
+    step("a tab in another place", cx);
+    pull(word(1), word(0), cx);
+    step("and back", cx);
     let update =
         |cx: &mut VisualTestContext,
          f: &dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
@@ -440,6 +445,10 @@ fn everything(
         this.use_appearance(Appearance::System, window, cx)
     });
     step("as the system is", cx);
+    for style in [TabStyle::Side, TabStyle::Index] {
+        update(cx, &|this, _, cx| this.use_tab_style(style, cx));
+        step("the tabs in the settings", cx);
+    }
     update(cx, &|this, window, cx| this.change_size(1., window, cx));
     step("the size", cx);
     type Change = fn(&mut Settings);
@@ -472,6 +481,14 @@ fn everything(
     step("the way to paste", cx);
     keys("escape", cx);
     step("the settings close", cx);
+    update(cx, &|this, _, cx| this.use_tab_style(TabStyle::Side, cx));
+    step("the tabs go to the side", cx);
+    act(ShowBookmarks, cx);
+    step("another tab at the side", cx);
+    act(ShowTimeline, cx);
+    step("and the first again", cx);
+    update(cx, &|this, _, cx| this.use_tab_style(TabStyle::Index, cx));
+    step("the tabs go to the top", cx);
 }
 
 #[gpui::test]
@@ -662,4 +679,89 @@ fn a_small_list_fits_a_small_window(cx: &mut TestAppContext) {
     come_to_rest(cx);
     drag(SIDEBAR_WIDTH, 300., cx);
     assert_eq!(width(&desk, cx).0, 300.);
+}
+
+/// Takes something from one place to another in a few steps.
+fn pull(
+    from: gpui::Point<gpui::Pixels>,
+    to: gpui::Point<gpui::Pixels>,
+    cx: &mut VisualTestContext,
+) {
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_down(from, left, none);
+    cx.run_until_parked();
+    for step in 1..=5 {
+        let at = from + (to - from) * (step as f32 / 5.);
+        cx.simulate_mouse_move(at, left, none);
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_up(to, left, none);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_tab_is_dragged_to_another_place(cx: &mut TestAppContext) {
+    use View::{Bookmarks, Folders, Timeline};
+    let (desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    come_to_rest(cx);
+    let now = |cx: &mut VisualTestContext| desk.state(cx, |it| (it.views(), it.view));
+    // It takes its place, and the view stays as it is.
+    pull(word(2), word(0), cx);
+    assert_eq!(now(cx), ([Bookmarks, Timeline, Folders], Timeline));
+    let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+    assert_eq!(State::load(&paths).views(), [Bookmarks, Timeline, Folders]);
+    come_to_rest(cx);
+    // A press that shakes a little is still a click.
+    let near = word(0) + gpui::point(px(2.), px(1.));
+    pull(word(0), near, cx);
+    assert_eq!(now(cx), ([Bookmarks, Timeline, Folders], Bookmarks));
+    // Far past the end is the end.
+    pull(word(0), word(2) + gpui::point(px(600.), px(300.)), cx);
+    assert_eq!(now(cx), ([Timeline, Folders, Bookmarks], Bookmarks));
+    // The same order down the side.
+    desk.workspace
+        .update(cx, |this, cx| this.use_tab_style(TabStyle::Side, cx));
+    come_to_rest(cx);
+    let side = |ix: usize| gpui::point(px(20.), px(50. + 14. + 52. + 104. * ix as f32));
+    pull(side(1), side(0), cx);
+    assert_eq!(now(cx), ([Folders, Timeline, Bookmarks], Bookmarks));
+    come_to_rest(cx);
+    cx.simulate_click(side(0), gpui::Modifiers::none());
+    assert_eq!(now(cx), ([Folders, Timeline, Bookmarks], Folders));
+    // The page kept the keyboard all along.
+    cx.simulate_input("back ");
+    assert!(desk.text(cx).contains("back "));
+}
+
+#[gpui::test]
+fn a_tab_is_moved_with_the_keyboard(cx: &mut TestAppContext) {
+    use View::{Bookmarks, Folders, Timeline};
+    let (desk, cx) = notebook(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    come_to_rest(cx);
+    let views = |cx: &mut VisualTestContext| desk.state(cx, |it| it.views());
+    let on_tab = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let on = window.context_stack().iter().any(|it| it.contains("Tabs"));
+            if !on {
+                window.focus_next(cx);
+            }
+            on
+        })
+    };
+    keys("cmd-shift-f", cx);
+    let steps = (0..10).take_while(|_| {
+        let on = on_tab(cx);
+        cx.run_until_parked();
+        !on
+    });
+    assert!(steps.count() < 10);
+    keys("alt-right", cx);
+    assert_eq!(views(cx), [Folders, Timeline, Bookmarks]);
+    // The keyboard goes with it, and stops at the end.
+    keys("alt-right alt-right alt-down", cx);
+    assert_eq!(views(cx), [Folders, Bookmarks, Timeline]);
+    keys("alt-left", cx);
+    assert_eq!(views(cx), [Folders, Timeline, Bookmarks]);
 }

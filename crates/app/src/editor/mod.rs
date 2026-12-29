@@ -19,8 +19,8 @@ use crate::config::{Pasting, Typography};
 use crate::motion::{self, Moving};
 use crate::theme::Theme;
 use crate::workspace::ShowContextMenu;
+pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
-pub use element::{Page, side_margin};
 pub use format::Styles;
 use gpui::{
     App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,

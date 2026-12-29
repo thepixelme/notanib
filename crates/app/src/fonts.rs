@@ -1,7 +1,8 @@
 //! The typefaces that come inside the app, so that it looks the same on every
 //! computer. Where they are from: assets/fonts/README.md.
 
-use gpui::{App, TextSystem, font};
+use gpui::{App, AssetSource, SharedString, TextSystem, font};
+use std::borrow::Cow;
 
 /// Notes, and the titles in the list.
 pub const WRITING: &str = "Source Serif 4";
@@ -47,6 +48,22 @@ pub fn load(cx: &App) {
     if let Err(error) = cx.text_system().add_fonts(files) {
         // The system's own take their place.
         log::error!("couldn't load the app's fonts: {error}");
+    }
+}
+
+/// What GPUI asks the app for by name. Words that lie on their side are drawn as
+/// pictures, whose fonts are the computer's own and a few GPUI looks for under
+/// fixed names. One of those names gets it ours.
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        let ours = path == "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf";
+        Ok(ours.then_some(Cow::Borrowed(FILES[0])))
+    }
+
+    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Vec::new())
     }
 }
 

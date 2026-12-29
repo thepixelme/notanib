@@ -212,7 +212,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | | |
 | --- | --- |
 | Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
-| List | 324 wide until its edge is dragged, under a head of 100: search and a new note, and below them the three views |
+| List | 324 wide until its edge is dragged, under a head of 108 with search, a new note and the three views as index tabs. With side tabs they are a strip of 36 at its left |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
@@ -252,10 +252,12 @@ It hangs 23 from the line beside the list, the same as the dates on the other si
 
 ## The list
 
-One list with three views. Their names are always in sight above it, and one press changes them. Changing the view leaves the note and the caret alone. The owner chose this on 2026-12-29 from mock-ups, in place of one name with a menu.
+One list with three views. Their names are always in sight, and one press changes them. Changing the view leaves the note and the caret alone. The owner chose this on 2026-12-29 from mock-ups, in place of one name with a menu, and then chose tabs for the names, in two styles:
 
-- The three words are 16, on the first line of the list. The one there is has the ink colour, and an accent line, 2 thick, lies on the thin one under it and slides to the next.
-- In a list under 314 wide the words get smaller, down to 13 at 240, so that all three fit.
+- **Index tabs**, the default. Three tabs across the head, like the ones in a card index. The head is a shade deeper than the list, and the chosen tab has the list's own ground and runs into it.
+- **Side tabs.** The same three down the left edge, read from below, as on the side of a notebook. The names of notes start 36 further in.
+- In a narrow list the words get smaller, so that all three fit. A long folder or tag name is cut short.
+- **Their order is the writer's.** A tab is dragged past its neighbours, which slide aside, and settles where it is let go. A press that moves less than a few points is still a press. Without a mouse: ⌥ and an arrow, on the tab that has the keyboard. Both styles share one order, kept in `state.toml`.
 
 - **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. One folder or tag can be shown on its own, and its name then stands in the place of *Timeline*. A press on it brings back every note.
 - **Folders.** The folders as they are on disk, opened and closed by a press or by ← and →. The folder with the newest change is first, and the notes in one go by name.
@@ -271,15 +273,18 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
-Its settings are parted by what they are about, under two words (the owner, 2026-12-29): **Appearance**, with all that follows, and **Editing**, which has what Paste does and is where new controls go.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are two parts: **Appearance**, and **Editing**, where more will come.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
-- **System, Light, Dark**, beside the word *Theme*. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
-- **Writing.** Font, text size, space between lines (Close 1.4, Normal 1.57, Open 1.8) and line length (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
-- **Fonts.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
+- **Light and dark.** System, Light or Dark. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
+- **Sidebar tabs.** Index tabs or Side tabs, in `state.toml` too.
+- **Font.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
+- **Text size, space between lines** (Close 1.4, Normal 1.57, Open 1.8) **and line length** (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
-- **Use the original settings** appears once something differs. It then offers Undo.
-- **Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
+- **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
+- **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
+- **A choice between two or three things that have a sign** lies in a tray, where a slip of paper slides under the chosen one. A choice between plain words has the accent line.
+- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
 ### Where the app differs from the pictures
@@ -349,10 +354,13 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The list, back to our width | Its edge glides, and the text with it | 200 ms |
 | Hover | The background comes and goes | 100 ms |
 | The stroke beside the open note | Glides to the next note, and stretches a little on the way | 200 ms |
-| Timeline, Folders, Bookmarks | The accent line slides to the word and takes its width on the way. The old list fades with a short step aside, and the new one comes in | 260 ms |
+| Timeline, Folders, Bookmarks | The tab's ground goes over to the chosen one. The old list fades with a short step aside, and the new one comes in | 260 ms |
+| A tab being dragged | It goes with the pointer. The others slide aside, and it settles into its place | 200 ms |
+| Index tabs, Side tabs | One kind closes up as the other opens, and the list moves over | 260 ms |
 | Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| Appearance, Editing | The accent line slides to the word. The old settings fade with a short step aside, and the new ones come in | 200 and 120 ms |
+| Appearance, Editing | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| Light and dark, tabs, pasting | The slip of paper slides under the chosen one | 200 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |

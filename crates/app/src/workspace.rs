@@ -38,6 +38,7 @@ mod pictures;
 mod rows;
 mod settings;
 mod sidebar;
+mod tabs;
 mod title_bar;
 
 pub use pictures::is_picture;
@@ -108,6 +109,8 @@ actions!(
         CloseMenu,
         EnterItem,
         LeaveItem,
+        MoveTabBack,
+        MoveTabOn,
         SearchNotes,
         OpenFound,
         CloseSearch,
@@ -297,6 +300,9 @@ pub struct Workspace {
     search_field: Entity<Editor>,
     /// The view the pointer is on.
     warm_view: Option<View>,
+    /// And the one of the settings' choices.
+    warm_choice: Option<(&'static str, usize)>,
+    tabs: tabs::Tabs,
     /// Focus: nothing on screen but the page.
     quiet: bool,
     moves: moves::Moves,
@@ -424,6 +430,8 @@ impl Workspace {
             search: None,
             search_field,
             warm_view: None,
+            warm_choice: None,
+            tabs: tabs::Tabs::default(),
             quiet: false,
             moves: moves::Moves::default(),
             now: moves::Now::default(),

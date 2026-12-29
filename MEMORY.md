@@ -67,8 +67,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Up to five seconds of typing lost in a crash is acceptable** (the owner, 2026-12-28).
 - **A right-click menu, kept short and easy to add to** (the owner, 2026-12-29). What is in it was approved item by item: [DESIGN](docs/DESIGN.md#the-right-click-menu). Searching the web from it was left out, since the app sends nothing out.
 - **Paste is plain text unless the writer chooses otherwise** (the owner, 2026-12-29). The other way is always in the right-click menu. Plain means the same for what was copied inside notanib.
-- **Settings are parted by what they are about** (the owner, 2026-12-29): Appearance and Editing. More controls will come to Editing.
-- **The new design of the list is on hold** (the owner, 2026-12-29). Leave the list as it is until they say so.
+- **Settings are laid out like a page of contents** (the owner, 2026-12-29), with Appearance and Editing on the left. What Paste does is called *Default Pasting* and must stay low, since more controls will come to Editing.
+- **The three views are tabs that can be dragged** (the owner, 2026-12-29): Index tabs by default, Side tabs in Settings, one order for both. This ended the hold on the list's design.
 
 ## Learned the hard way
 

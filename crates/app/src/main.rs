@@ -37,6 +37,7 @@ fn main() {
         .map(|path| std::path::absolute(&path).unwrap_or(path));
 
     gpui_platform::application()
+        .with_assets(fonts::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             fonts::load(cx);

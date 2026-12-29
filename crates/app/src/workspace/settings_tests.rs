@@ -1,5 +1,6 @@
 use super::tests::Desk;
 use super::*;
+use crate::config::TabStyle;
 use gpui::{TestAppContext, VisualTestContext};
 use std::fs;
 
@@ -103,10 +104,22 @@ async fn the_original_settings_come_back_and_can_be_undone(cx: &mut TestAppConte
         desk.workspace
             .update_in(cx, |this, window, cx| this.turn_back(window, cx));
     };
+    let tabs = |cx: &mut VisualTestContext| {
+        let state = |this: &Workspace| (this.state.tab_style, this.state.views());
+        desk.workspace.read_with(cx, |this, _| state(this))
+    };
+    desk.workspace.update(cx, |this, cx| {
+        this.use_tab_style(TabStyle::Side, cx);
+        this.state.tab_order = vec![View::Bookmarks, View::Folders];
+    });
+    let (_, order) = tabs(cx);
     turn(cx);
+    // The order of the tabs is not a setting.
+    assert_eq!(tabs(cx), (TabStyle::Index, order));
     assert_eq!(now(&desk, cx), first);
     turn(cx);
     assert_eq!(now(&desk, cx), mine);
+    assert_eq!(tabs(cx), (TabStyle::Side, order));
     let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
     assert_eq!(Settings::load(&paths).unwrap(), mine.0);
     assert_eq!(State::load(&paths).theme.as_deref(), Some("original"));

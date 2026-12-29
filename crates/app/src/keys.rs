@@ -37,6 +37,7 @@ pub fn bind(cx: &mut App) {
     const FIND: Option<&str> = Some("FindBar > Field");
     const LINK: Option<&str> = Some("LinkBar > Field");
     const SEARCH: Option<&str> = Some("SearchBar > Field");
+    const TABS: Option<&str> = Some("Tabs");
     const MENU: Option<&str> = Some("Menu");
     const FINDER: Option<&str> = Some("Finder > Field");
     const S: Option<&str> = Some("Settings");
@@ -113,6 +114,10 @@ pub fn bind(cx: &mut App) {
         // Tab types a tab in a note, so leave it as every Mac text view does.
         KeyBinding::new("ctrl-tab", FocusNext, W),
         KeyBinding::new("ctrl-shift-tab", FocusPrevious, W),
+        KeyBinding::new("alt-left", MoveTabBack, TABS),
+        KeyBinding::new("alt-up", MoveTabBack, TABS),
+        KeyBinding::new("alt-right", MoveTabOn, TABS),
+        KeyBinding::new("alt-down", MoveTabOn, TABS),
         KeyBinding::new("up", PreviousNote, LIST),
         KeyBinding::new("down", NextNote, LIST),
         KeyBinding::new("enter", OpenRow, LIST),

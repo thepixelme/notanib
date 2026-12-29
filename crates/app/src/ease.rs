@@ -2,10 +2,11 @@
 //! comes and goes, what takes another's place, and what slides to a new one.
 
 use crate::motion::{Feel, Moving};
+use crate::theme::Theme;
 use gpui::{
-    AnimationExt, AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, SpringAnimation, Style,
-    Window, div, fill, point, prelude::*, px, relative, size,
+    AnimationExt, AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Element, ElementId,
+    GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, SharedString,
+    SpringAnimation, Style, Window, div, fill, hsla, point, prelude::*, px, quad, relative, size,
 };
 use std::cell::Cell;
 use std::panic::Location;
@@ -180,22 +181,46 @@ pub fn marks(mark: &Mark) -> impl IntoElement + use<> {
         .size_full()
 }
 
-/// The line under the chosen one, which slides from one to the next. The last
-/// child of what holds them all.
+/// What the chosen one is known by.
+#[derive(Clone, Copy)]
+enum Look {
+    /// A line under it.
+    Line(Hsla),
+    /// A stroke as long and as wide as its mark, in a column.
+    Stroke(Hsla),
+    /// A slip of paper behind it, with its edge.
+    Slip(Hsla, Hsla),
+}
+
+/// What slides from one choice to the next. A line or a stroke is the last child
+/// of what holds them all, and a slip the first.
 pub struct Underline {
     mark: Mark,
     /// Which one it is under. While that is the same, what moves is the room
     /// around them, and the line goes with its word at once.
     under: SharedString,
-    color: Hsla,
+    look: Look,
     feel: Feel,
 }
 
 pub fn underline(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
+    slides(mark, under, Look::Line(color), feel)
+}
+
+pub fn beside(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
+    slides(mark, under, Look::Stroke(color), feel)
+}
+
+pub fn slip(mark: Mark, under: impl Into<SharedString>, theme: Theme, feel: Feel) -> Underline {
+    let edge = theme.edge.unwrap_or(theme.soft.opacity(0.35));
+    slides(mark, under, Look::Slip(theme.paper, edge), feel)
+}
+
+fn slides(mark: Mark, under: impl Into<SharedString>, look: Look, feel: Feel) -> Underline {
     Underline {
         mark,
         under: under.into(),
-        color,
+        look,
         feel,
     }
 }
@@ -491,13 +516,18 @@ impl Element for Underline {
         /// A spring rests within a thousandth of what it counts in.
         const UNIT: f32 = 100.;
         let Some(id) = id else { return };
+        let down = matches!(self.look, Look::Stroke(_));
         let to = self.mark.get().map(|it| {
-            let left = f32::from(it.left() - bounds.left()) / UNIT;
-            (left, f32::from(it.size.width) / UNIT, it.bottom())
+            let (start, long) = if down {
+                (it.top() - bounds.top(), it.size.height)
+            } else {
+                (it.left() - bounds.left(), it.size.width)
+            };
+            (f32::from(start) / UNIT, f32::from(long) / UNIT, it)
         });
         let (left, width, strength) = window.with_element_state(id, |state, window| {
             let mut state = state.unwrap_or_else(|| {
-                let (left, width, _) = to.unwrap_or_default();
+                let (left, width) = to.map_or((0., 0.), |(left, width, _)| (left, width));
                 Slid {
                     under: self.under.clone(),
                     left: Moving::at(left),
@@ -527,12 +557,42 @@ impl Element for Underline {
             (now, state)
         });
         if strength > 0. {
-            let bottom = to.map_or(bounds.bottom(), |(.., bottom)| bottom);
-            let line = Bounds::new(
-                point(bounds.left() + px(left * UNIT), bottom - px(2.)),
-                size(px(width * UNIT), px(2.)),
-            );
-            window.paint_quad(fill(line, self.color.opacity(strength)));
+            let mark = to.map_or(bounds, |(.., mark)| mark);
+            let (start, long) = (px(left * UNIT), px(width * UNIT));
+            let left = bounds.left() + start;
+            match self.look {
+                Look::Line(color) => {
+                    let at = point(left, mark.bottom() - px(2.));
+                    let line = Bounds::new(at, size(long, px(2.)));
+                    window.paint_quad(fill(line, color.opacity(strength)));
+                }
+                Look::Stroke(color) => {
+                    let at = point(mark.left(), bounds.top() + start);
+                    let stroke = Bounds::new(at, size(mark.size.width, long));
+                    window.paint_quad(fill(stroke, color.opacity(strength)));
+                }
+                Look::Slip(paper, edge) => {
+                    let at = point(left, mark.top());
+                    let slip = Bounds::new(at, size(long, mark.size.height));
+                    let corners = px(7.).into();
+                    let shadow = BoxShadow {
+                        color: hsla(0.07, 0.3, 0.1, 0.08 * strength),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    };
+                    window.paint_drop_shadows(slip, corners, &[shadow]);
+                    window.paint_quad(quad(
+                        slip,
+                        corners,
+                        paper.opacity(strength),
+                        px(1.),
+                        edge.opacity(strength),
+                        BorderStyle::Solid,
+                    ));
+                }
+            }
         }
     }
 }
