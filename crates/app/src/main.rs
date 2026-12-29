@@ -3,6 +3,7 @@
 #[cfg(feature = "profiler")]
 mod bench;
 mod clipboard;
+mod commands;
 mod config;
 mod contrast;
 mod dates;
@@ -14,15 +15,17 @@ mod glow;
 mod icons;
 mod keys;
 mod motion;
+mod shortcuts;
 mod theme;
 mod themes;
 mod workspace;
 
 use config::{Paths, Settings, State, Typography};
 use gpui::{
-    App, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, point, px,
-    size,
+    App, AppContext, Bounds, QuitMode, TitlebarOptions, Window, WindowBounds, WindowOptions, point,
+    px, size,
 };
+use shortcuts::Shortcuts;
 use std::path::PathBuf;
 use std::time::Instant;
 use themes::Themes;
@@ -57,11 +60,14 @@ fn main() {
                 state.zoom,
                 cx.text_system(),
             ));
+            cx.set_global(Shortcuts::load(&paths.shortcuts));
             keys::bind(cx);
             cx.on_action(|_: &keys::Quit, cx| quit(cx));
             cx.on_action(|_: &keys::Hide, cx| cx.hide());
             cx.on_action(|_: &keys::HideOthers, cx| cx.hide_other_apps());
             cx.on_action(|_: &keys::ShowAll, cx| cx.unhide_other_apps());
+            cx.on_action(|_: &keys::Minimize, cx| in_front(cx, Window::minimize_window));
+            cx.on_action(|_: &keys::EnterFullScreen, cx| in_front(cx, Window::toggle_fullscreen));
             let paste = settings.as_ref().unwrap_or(&fallback).paste;
             cx.set_global(paste);
             cx.set_menus(keys::menus(&themes, &state, paste));
@@ -119,6 +125,15 @@ fn tell_readers_about_focus() {
     // SAFETY: the class exists once a window is open, it is a kind of NSWindow,
     // and this code is part of the app itself, so it is never unloaded.
     unsafe { accesskit_macos::add_focus_forwarder_to_window_class("GPUIWindow") };
+}
+
+fn in_front(cx: &mut App, act: fn(&Window)) {
+    // The window is busy with the keys that asked for it.
+    cx.defer(move |cx| {
+        if let Some(window) = cx.active_window() {
+            let _ = window.update(cx, |_, window, _| act(window));
+        }
+    });
 }
 
 /// Closes the window the way its button does, which saves first. The app quits

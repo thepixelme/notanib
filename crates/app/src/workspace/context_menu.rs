@@ -11,7 +11,12 @@ use gpui::{KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Poin
 use notanib_core::format::Block;
 use notanib_core::markdown::Kind;
 
-const WIDE: f32 = 200.;
+/// Room for the longest name with its shortcut, which is words on other systems.
+const WIDE: f32 = if cfg!(target_os = "macos") {
+    236.
+} else {
+    290.
+};
 const ROW: f32 = 28.;
 /// The room a line between two groups takes.
 const LINE: f32 = 9.;
@@ -679,6 +684,10 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             _ => (None, false, true),
         };
         let held = at == Some(row) && !off;
+        let keys = match command {
+            Command::Do { action, .. } => shortcuts::hint(&**action, cx),
+            _ => String::new(),
+        };
         let (all, all_up) = (Rc::clone(&commands), Rc::clone(&commands));
         div()
             .id(name)
@@ -702,6 +711,10 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
                 el.child(tick.when(on, |el| el.child(icon(&icons::CHECK, theme.ink))))
             })
             .child(div().flex_1().child(name))
+            .when(!keys.is_empty(), |el| {
+                let color = if off { theme.faint } else { theme.soft };
+                el.child(div().flex_none().text_color(color).child(keys))
+            })
             .when(more, |el| el.child(icon(&icons::RIGHT, theme.soft)))
             .when(off, |el| el.text_color(theme.faint))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {

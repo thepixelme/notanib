@@ -15,6 +15,8 @@ pub(super) const PRESS: f32 = 30.;
 /// Clear of the window's own buttons.
 const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
 const RIGHT: f32 = 18.5;
+/// How far an arrow key moves the edge of the list.
+const EDGE_STEP: f32 = 20.;
 /// From the edge of the list to the ribbon: as far as the dates in the list
 /// are from it on the other side.
 const RIBBON_LEFT: f32 = 23.;
@@ -78,7 +80,7 @@ impl Workspace {
                 };
                 let el = el.opacity(loud);
                 let button = press("sidebar-button", says, theme)
-                    .tooltip(tip(says, keys::shown("\\"), theme))
+                    .tooltip(tip_for(says, ToggleSidebar, theme))
                     .child(icon(&icons::SIDEBAR, theme.ink))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_sidebar(&ToggleSidebar, window, cx);
@@ -96,7 +98,7 @@ impl Workspace {
                     .when(loud > 0., |el| {
                         el.child(
                             press("settings-button", "Settings", theme)
-                                .tooltip(tip("Settings", keys::shown(","), theme))
+                                .tooltip(tip_for("Settings", OpenSettings, theme))
                                 .child(icon(&icons::SETTINGS, theme.ink))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_settings(&OpenSettings, window, cx);
@@ -106,7 +108,7 @@ impl Workspace {
                     .when(open && loud > 0., |el| {
                         el.child(
                             press("format-button", "Formatting", theme)
-                                .tooltip(tip("Formatting", String::new(), theme))
+                                .tooltip(tip_for("Formatting", ToggleFormatBar, theme))
                                 .aria_toggled(bar_shown.into())
                                 .child("Aa")
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -115,6 +117,7 @@ impl Workspace {
                         )
                         .child(
                             press("focus-button", "Focus", theme)
+                                .tooltip(tip_for("Focus", ToggleFocus, theme))
                                 .child("Focus")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.toggle_focus(&ToggleFocus, window, cx);
@@ -124,6 +127,7 @@ impl Workspace {
             ))
             .when(done > 0. || settings, |el| {
                 let button = press("done", "Done", theme)
+                    .tooltip(tip("Done", "Esc".into(), theme))
                     // Readable whatever font the writer tries.
                     .font_family(Settings::default().font_family)
                     .child("Done")
@@ -200,7 +204,7 @@ impl Workspace {
             .aria_toggled(marked.into())
             .tab_index(0)
             .occlude()
-            .tooltip(tip("Bookmark", keys::shown("D"), theme))
+            .tooltip(tip_for("Bookmark", ToggleBookmark, theme))
             .absolute()
             // The ring's width is always there.
             .top(px(-RING))
@@ -380,8 +384,17 @@ impl Workspace {
         );
         div()
             .id("sidebar-edge")
+            .key_context("Edge")
             .role(Role::Splitter)
             .aria_label("Width of the sidebar")
+            .tab_index(0)
+            .focus_visible(|el| el.bg(Theme::get(cx).accent.opacity(0.3)))
+            .on_action(cx.listener(|this, _: &NarrowList, window, cx| {
+                this.step_edge(-EDGE_STEP, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &WidenList, window, cx| {
+                this.step_edge(EDGE_STEP, window, cx);
+            }))
             .absolute()
             .top_0()
             .h_full()
@@ -420,6 +433,16 @@ impl Workspace {
             self.state.sidebar_width = Some(width);
             cx.notify();
         }
+    }
+
+    /// The same from the keyboard.
+    fn step_edge(&mut self, by: f32, window: &Window, cx: &mut Context<Self>) {
+        let most = self.widest(window).min(*SIDEBAR_WIDTHS.end());
+        let width = (self.list_width(window) + by).clamp(*SIDEBAR_WIDTHS.start(), most);
+        self.state.sidebar_width = Some(width);
+        self.width_glides = true;
+        self.remember();
+        cx.notify();
     }
 
     fn let_go_of_edge(&mut self, cx: &mut Context<Self>) {
@@ -499,6 +522,18 @@ pub(super) fn tip(
             part: Moving::at(0.),
         })
         .into()
+    }
+}
+
+/// The same with the shortcut there is for it then.
+pub(super) fn tip_for(
+    says: &'static str,
+    action: impl Action,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        let keys = shortcuts::hint(&action, cx);
+        tip(says, keys, theme)(window, cx)
     }
 }
 

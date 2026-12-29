@@ -2,11 +2,13 @@
 //! are, and the settings themselves on a page beside it. Every choice is in use at once and written
 //! to the settings file, which nobody has to see.
 
+use super::keys_page::KeysPage;
 use super::title_bar::{PRESS, press};
 use super::*;
 use crate::config::{Pasting, TabStyle};
 use crate::ease::{Mark, beside, comes, goes, marks, slip, solid, underline};
 use crate::icons::{self, Icon, icon};
+use crate::shortcuts::Shortcuts;
 use crate::themes::{DEFAULT, Entry};
 use gpui::{
     Anchor, BoxShadow, KeyDownEvent, MouseButton, MouseDownEvent, ScrollHandle, anchored, deferred,
@@ -65,11 +67,13 @@ type Choice<T> = (&'static str, &'static Icon, T);
 pub(super) enum Kind {
     Appearance,
     Editing,
+    Shortcuts,
 }
 
-const KINDS: [Choice<Kind>; 2] = [
+const KINDS: [Choice<Kind>; 3] = [
     ("Appearance", &icons::DROP, Kind::Appearance),
     ("Editing", &icons::PENCIL, Kind::Editing),
+    ("Shortcuts", &icons::KEYS, Kind::Shortcuts),
 ];
 
 /// How the screen is parted in a window of some width.
@@ -98,13 +102,18 @@ impl Parts {
 }
 
 pub(super) struct Screen {
-    kind: Kind,
+    pub kind: Kind,
+    /// The one before it, which is where it came from.
+    from: Kind,
     /// Each kind as it comes and goes.
     kinds: [There<()>; KINDS.len()],
-    scroll: ScrollHandle,
+    pub scroll: ScrollHandle,
+    pub keys: KeysPage,
     fonts: Option<FontMenu>,
     font_menus: There<FontMenu>,
     fonts_focus: FocusHandle,
+    /// What had the keyboard before the menu of fonts.
+    before_fonts: Option<WeakFocusHandle>,
     /// What the button for the original settings says, while there is one.
     turns: There<&'static str>,
     /// What there was before going back to the original settings.
@@ -152,18 +161,30 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_screen(Kind::Appearance, window, cx);
+    }
+
+    pub(super) fn open_screen(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if self.screen.is_some() {
             return;
         }
         self.finish_renaming(window, cx);
+        self.close_menu(window, cx);
         self.finder = None;
         self.tools = None;
+        self.before_settings = self.beside_page(window, cx);
         self.screen = Some(Screen {
-            kind: Kind::Appearance,
-            kinds: [There::from_the_start(()), There::default()],
+            kind,
+            from: kind,
+            kinds: KINDS.map(|(.., one)| match one == kind {
+                true => There::from_the_start(()),
+                false => There::default(),
+            }),
             scroll: ScrollHandle::new(),
+            keys: KeysPage::new(window, cx),
             fonts: None,
             font_menus: There::default(),
+            before_fonts: None,
             turns: There::default(),
             fonts_focus: cx.focus_handle(),
             before: None,
@@ -181,11 +202,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.stop_asking(window, cx);
         if let Some(mut screen) = self.screen.take() {
             screen.fonts = None;
             self.screen_left = Some(screen);
         }
-        self.focus_note(window, cx);
+        // Back to what had the keyboard, if it is still there.
+        match self.before_settings.take().and_then(|it| it.upgrade()) {
+            Some(before) => window.focus(&before, cx),
+            None => self.focus_note(window, cx),
+        }
         cx.notify();
     }
 
@@ -241,6 +267,13 @@ impl Workspace {
 
     /// Everything as it came, or, straight after that, as it was before.
     pub(super) fn turn_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.kind == Kind::Shortcuts)
+        {
+            return self.turn_shortcuts_back(window, cx);
+        }
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -301,6 +334,7 @@ impl Workspace {
             at: at.filter(|_| by_key),
             list,
         });
+        screen.before_fonts = window.focused(cx).map(|focus| focus.downgrade());
         window.focus(&screen.fonts_focus.clone(), cx);
         cx.notify();
     }
@@ -309,7 +343,10 @@ impl Workspace {
         if let Some(screen) = &mut self.screen
             && screen.fonts.take().is_some()
         {
-            self.focus_note(window, cx);
+            match screen.before_fonts.take().and_then(|it| it.upgrade()) {
+                Some(before) => window.focus(&before, cx),
+                None => self.focus_note(window, cx),
+            }
             cx.notify();
         }
     }
@@ -381,10 +418,36 @@ impl Workspace {
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.pick_theme(&chosen.id, window, cx);
             }))
+            .on_action(cx.listener(Self::show_commands))
+            .on_action(cx.listener(Self::switch_theme))
+            .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::install_theme))
             .on_action(cx.listener(Self::show_themes))
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|_, _: &FocusNext, window, cx| {
+                window.focus_next(cx);
+                window.dispatch_action(Box::new(TellPlace), cx);
+            }))
+            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| {
+                window.focus_prev(cx);
+                window.dispatch_action(Box::new(TellPlace), cx);
+            }))
+            .on_action(cx.listener(|this, _: &TellPlace, _, cx| {
+                // What has the keyboard has just said where it is.
+                if let Some(FocusPlace(place)) = cx.try_global::<FocusPlace>() {
+                    this.reveal(*place);
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NextShortcut, _, cx| this.step_keys(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousShortcut, _, cx| this.step_keys(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextShortcuts, _, cx| this.step_keys(10, cx)))
+            .on_action(cx.listener(|this, _: &PreviousShortcuts, _, cx| this.step_keys(-10, cx)))
+            .on_action(cx.listener(|this, _: &ChangeShortcut, window, cx| {
+                this.change_chosen(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &LeaveShortcuts, window, cx| {
+                this.leave_keys(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
                 this.zoom(this.state.zoom + 1, window, cx);
             }))
@@ -425,6 +488,13 @@ impl Workspace {
         }
         let undo = "Undo";
         let turns = match &self.screen {
+            Some(screen) if screen.kind == Kind::Shortcuts => {
+                let changed = !Shortcuts::get(cx).own().is_empty();
+                match screen.keys.before {
+                    Some(_) => Some(undo),
+                    None => changed.then_some("Use the original shortcuts"),
+                }
+            }
             Some(screen) if screen.before.is_some() => Some(undo),
             Some(_) if !self.is_original() => Some("Use the original settings"),
             _ => None,
@@ -435,7 +505,7 @@ impl Workspace {
         let fonts = screen.fonts.clone();
         let fonts = screen.font_menus.follow(fonts, motion::MENU, window, cx);
         let parts = Parts::new(window.viewport_size().width.into());
-        let kind = screen.kind;
+        let (kind, from) = (screen.kind, screen.from);
         let mut shown = Vec::new();
         for ((name, _, one), there) in KINDS.into_iter().zip(&mut screen.kinds) {
             let now = (one == kind).then_some(());
@@ -448,7 +518,8 @@ impl Workspace {
             let el = self.settings_of(one, parts.width, fonts, theme, window, cx);
             let el = div().flex().flex_col().child(title(name, theme)).child(el);
             // They are one above the other, as their names are.
-            let away = if one == Kind::Appearance { -1. } else { 1. };
+            let other = if live { from } else { kind };
+            let away = if (one as u8) < (other as u8) { -1. } else { 1. };
             let strength = if live { comes(part) } else { goes(1. - part) };
             let el = el
                 .relative()
@@ -481,6 +552,7 @@ impl Workspace {
             .size_full()
             .when(part < 1., |el| el.opacity(part))
             .children(notice.take_if(|_| live))
+            .children(self.keys_ear(cx))
             .child(
                 div()
                     .flex()
@@ -677,12 +749,46 @@ impl Workspace {
             .child(sign)
             .child(word)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(cx.listener(move |this, _, window, cx| this.show_kind(one, window, cx)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.show_kind(one, window, cx);
+                // With the mouse, what comes next is typing. With the keyboard
+                // it may be the next kind.
+                let by_mouse = !matches!(event, ClickEvent::Keyboard(_));
+                match one {
+                    Kind::Shortcuts if by_mouse => this.go_to_keys(window, cx),
+                    _ if by_mouse => this.focus_note(window, cx),
+                    _ => {}
+                }
+            }))
+    }
+
+    /// Scrolls the page as far as it takes to have a thing in view.
+    pub(super) fn reveal(&self, place: gpui::Bounds<gpui::Pixels>) {
+        const CLEAR: gpui::Pixels = px(24.);
+        let Some(screen) = &self.screen else { return };
+        let view = screen.scroll.bounds();
+        // The column of kinds doesn't scroll.
+        if place.center().x < view.left() || place.bottom() < title_bar::HEIGHT.into() {
+            return;
+        }
+        let mut offset = screen.scroll.offset();
+        if place.top() < view.top() + CLEAR {
+            offset.y += view.top() + CLEAR - place.top();
+        } else if place.bottom() > view.bottom() - CLEAR {
+            offset.y -= place.bottom() - (view.bottom() - CLEAR);
+        }
+        offset.y = offset.y.clamp(-screen.scroll.max_offset().y, px(0.));
+        screen.scroll.set_offset(offset);
     }
 
     pub(super) fn show_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         self.close_fonts(window, cx);
+        self.stop_asking(window, cx);
         if let Some(screen) = &mut self.screen {
+            if screen.kind == kind {
+                return;
+            }
+            screen.from = screen.kind;
             screen.kind = kind;
             screen.scroll.set_offset(gpui::Point::default());
             cx.notify();
@@ -705,6 +811,7 @@ impl Workspace {
                 .child(self.look_rows(fonts, theme, cx))
                 .child(self.sample_page(px(width), theme, window, cx)),
             Kind::Editing => el.child(rows(theme).child(self.pasting_row(width, theme, cx))),
+            Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
         }
     }
 
@@ -883,7 +990,7 @@ impl Workspace {
             )
     }
 
-    fn pick_theme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_theme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(screen) = &mut self.screen {
             screen.before = None;
         }

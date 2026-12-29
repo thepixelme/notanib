@@ -1,6 +1,7 @@
 //! The tabs of the list: along its top or down its side, whichever the writer
 //! chose, and in the writer's own order.
 
+use super::title_bar::tip;
 use super::*;
 use crate::config::{TabStyle, View};
 use crate::icons::{self, FOOT, icon};
@@ -629,6 +630,14 @@ impl Workspace {
             .absolute()
             .rounded(px(FOOT))
             .cursor_pointer()
+            .tooltip(move |window, cx| {
+                let keys = match view {
+                    View::Timeline => shortcuts::hint(&ShowTimeline, cx),
+                    View::Folders => shortcuts::hint(&ShowFolders, cx),
+                    View::Bookmarks => shortcuts::hint(&ShowBookmarks, cx),
+                };
+                tip(view.name(), keys, theme)(window, cx)
+            })
             .child(ground)
             .child(word)
             .on_action(cx.listener(move |this, _: &MoveTabBack, _, cx| {

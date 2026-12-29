@@ -1,10 +1,13 @@
 //! The panel for getting somewhere by typing: to a note by its name or by what
-//! it says, to a folder or a tag, or to the folder a note should move to.
+//! it says, to a folder or a tag, to the folder a note should move to, to a
+//! command, or to a theme.
 
+use crate::commands::Command;
 use crate::config::{Shown, Typography};
 use crate::ease::{There, eased, turned, unfold};
 use crate::editor::{Editor, EditorEvent};
 use crate::glow::glow;
+use crate::icons::{self, icon};
 use crate::motion;
 use crate::theme::Theme;
 use gpui::{
@@ -51,6 +54,25 @@ pub enum Kind {
     Shown(Vec<(Shown, usize)>),
     /// Where to move the note with this title, of these folders.
     Move { title: String, folders: Vec<String> },
+    /// What can be done now.
+    Commands(Vec<Offer>),
+    /// The themes, and which of them is in use.
+    Themes { all: Vec<Look>, now: Option<usize> },
+}
+
+/// A command, with its name and shortcut as they are now.
+#[derive(Clone)]
+pub struct Offer {
+    pub command: &'static Command,
+    pub name: &'static str,
+    pub keys: String,
+}
+
+#[derive(Clone)]
+pub struct Look {
+    pub id: String,
+    pub name: String,
+    pub colors: Theme,
 }
 
 impl Kind {
@@ -64,6 +86,10 @@ pub enum FinderEvent {
     Note(PathBuf, Option<(String, Range<usize>)>),
     Shown(Shown),
     Move(String),
+    Do(&'static Command),
+    Theme(String),
+    /// To be seen while it is the chosen one.
+    Preview(String),
     Closed,
 }
 
@@ -72,6 +98,8 @@ enum Row {
     Shown(Shown, usize),
     Folder(String),
     NewFolder(String),
+    Command(Offer),
+    Theme(Box<Look>, bool),
 }
 
 pub struct Finder {
@@ -112,6 +140,8 @@ impl Finder {
             Kind::Notes(_) => "Find a note by its name or its words".into(),
             Kind::Shown(_) => "Show a folder or a tag".into(),
             Kind::Move { title, .. } => format!("Move \u{201c}{title}\u{201d} to\u{2026}").into(),
+            Kind::Commands(_) => "Search commands\u{2026}".into(),
+            Kind::Themes { .. } => "Choose a theme".into(),
         };
         let field = cx.new(|cx| {
             let mut field = Editor::field("", window, cx);
@@ -126,6 +156,10 @@ impl Finder {
             }
         });
         let open = open.map(|(path, text)| (path, Arc::from(text)));
+        let chosen = match &kind {
+            Kind::Themes { now, .. } => now.unwrap_or(0),
+            _ => 0,
+        };
         let mut this = Self {
             kind,
             library,
@@ -133,7 +167,7 @@ impl Finder {
             field,
             rows: Vec::new(),
             total: 0,
-            chosen: 0,
+            chosen,
             searching: None,
             choose_when_found: false,
             list: UniformListScrollHandle::new(),
@@ -212,6 +246,21 @@ impl Finder {
                 let total = rows.len();
                 self.show(rows, total, cx);
             }
+            Kind::Commands(all) => {
+                let rows = commands(all, &query).into_iter().cloned();
+                let rows = rows.map(Row::Command).collect::<Vec<_>>();
+                let total = rows.len();
+                self.show(rows, total, cx);
+            }
+            Kind::Themes { all, now } => {
+                let now = now.and_then(|now| all.get(now)).map(|look| &look.id);
+                let rows = matching(all, &query, |look| look.name.clone()).into_iter();
+                let rows =
+                    rows.map(|look| Row::Theme(Box::new(look.clone()), Some(&look.id) == now));
+                let rows = rows.collect::<Vec<_>>();
+                let total = rows.len();
+                self.show(rows, total, cx);
+            }
         }
     }
 
@@ -241,6 +290,9 @@ impl Finder {
             None => "Nothing found".to_owned(),
         };
         self.field.update(cx, |field, _| field.set_label(says));
+        if let Some(Row::Theme(look, _)) = self.rows.get(self.chosen) {
+            cx.emit(FinderEvent::Preview(look.id.clone()));
+        }
         cx.notify();
     }
 
@@ -269,6 +321,8 @@ impl Finder {
             }
             Some(Row::Shown(shown, _)) => FinderEvent::Shown(shown.clone()),
             Some(Row::Folder(folder) | Row::NewFolder(folder)) => FinderEvent::Move(folder.clone()),
+            Some(Row::Command(offer)) => FinderEvent::Do(offer.command),
+            Some(Row::Theme(look, _)) => FinderEvent::Theme(look.id.clone()),
             None => return,
         };
         cx.emit(event);
@@ -314,7 +368,26 @@ impl Finder {
                 String::new(),
                 None,
             ),
+            Row::Command(offer) => (
+                offer.name.into(),
+                Vec::new(),
+                String::new(),
+                offer.keys.clone(),
+                None,
+            ),
+            Row::Theme(look, _) => (
+                look.name.clone().into(),
+                Vec::new(),
+                String::new(),
+                String::new(),
+                None,
+            ),
         };
+        let theirs = match row {
+            Row::Theme(look, now) => Some((look.colors, *now)),
+            _ => None,
+        };
+        let is_command = matches!(row, Row::Command(_));
         let small = |text: String| {
             div()
                 .text_size(px(11.))
@@ -364,7 +437,25 @@ impl Finder {
                             .child(StyledText::new(name).with_highlights(marks)),
                     )
                     .child(small(beside).min_w_0().flex_1().truncate())
-                    .child(small(right).flex_none()),
+                    .children(theirs.map(|(colors, now)| {
+                        let dots = [colors.paper, colors.ink, colors.accent].map(|color| {
+                            let el = div().size(px(11.)).rounded_full().bg(color).border_1();
+                            el.border_color(theme.edge.unwrap_or(theme.soft.opacity(0.35)))
+                        });
+                        let tick = icon(&icons::CHECK, theme.accent);
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(5.))
+                            .when(now, |el| el.child(div().mr(px(5.)).child(tick)))
+                            .children(dots)
+                    }))
+                    .child(
+                        small(right)
+                            .flex_none()
+                            .when(is_command, |el| el.text_size(px(13.))),
+                    ),
             )
             .children(under.map(|snippet| {
                 let text = SharedString::from(snippet.text.clone());
@@ -413,6 +504,9 @@ impl Row {
             Self::Shown(shown, _) => shown.name(),
             Self::Folder(folder) => folder_name(folder),
             Self::NewFolder(folder) => format!("New folder \u{201c}{folder}\u{201d}"),
+            Self::Command(offer) if offer.keys.is_empty() => offer.name.to_owned(),
+            Self::Command(offer) => format!("{}, {}", offer.name, offer.keys),
+            Self::Theme(look, _) => look.name.clone(),
         }
     }
 }
@@ -444,6 +538,39 @@ fn matching<'a, T>(all: &'a [T], query: &Query, name: impl Fn(&T) -> String) -> 
         .collect();
     found.sort_by_key(|(later, _)| *later);
     found.into_iter().map(|(_, it)| it).collect()
+}
+
+/// The commands someone may mean, the likeliest first: by how a name starts, by
+/// how one of its words starts, by what is in it, and by what else it is known
+/// as. Every word has to be there.
+fn commands<'a>(all: &'a [Offer], query: &Query) -> Vec<&'a Offer> {
+    let wanted = fold(query.raw(), Accents::Ignored);
+    let wanted = wanted.trim();
+    if wanted.is_empty() {
+        return all.iter().collect();
+    }
+    let starts = |text: &str, word: &str| text.split(' ').any(|it| it.starts_with(word));
+    let mut found: Vec<(u8, &Offer)> = all
+        .iter()
+        .filter_map(|offer| {
+            let name = fold(offer.name, Accents::Ignored);
+            let every = |fits: &dyn Fn(&str) -> bool| wanted.split_whitespace().all(fits);
+            let rank = if name.starts_with(wanted) {
+                0
+            } else if every(&|word| starts(&name, word)) {
+                1
+            } else if every(&|word| name.contains(word)) {
+                2
+            } else if every(&|word| name.contains(word) || starts(offer.command.also, word)) {
+                3
+            } else {
+                return None;
+            };
+            Some((rank, offer))
+        })
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, offer)| offer).collect()
 }
 
 /// How long ago, in the words someone would remember it by.
@@ -586,6 +713,28 @@ mod tests {
         // A clock that was wrong when the note was written.
         let ahead = SystemTime::now() + Duration::from_secs(9000);
         assert_eq!(age(ahead), "just now");
+    }
+
+    #[test]
+    fn commands_are_found_by_what_people_call_them() {
+        let all = crate::commands::for_palette().map(|command| Offer {
+            command,
+            name: command.name(crate::config::Pasting::default()),
+            keys: String::new(),
+        });
+        let all = all.collect::<Vec<_>>();
+        let first = |query: &str| {
+            let found = commands(&all, &Query::new(query));
+            found.first().map(|offer| offer.name)
+        };
+        assert_eq!(first(""), Some("Toggle Focus Mode"));
+        assert_eq!(first("theme"), Some("Switch Theme\u{2026}"));
+        assert_eq!(first("sidebar"), Some("Toggle Sidebar"));
+        assert_eq!(first("ribbon"), Some("Toggle Bookmark"));
+        assert_eq!(first("dark"), Some("Settings\u{2026}"));
+        assert_eq!(first("BO"), Some("Bold"));
+        assert_eq!(first("focus toggle"), Some("Toggle Focus Mode"));
+        assert_eq!(first("zzz"), None);
     }
 
     #[test]

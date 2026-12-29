@@ -1,0 +1,279 @@
+//! Everything notanib can be told to do, in one table. The command palette, the
+//! shortcuts in Settings, the hints beside menus and buttons, and the shortcuts
+//! file all read it, so a new command is one more line here.
+
+use crate::config::Pasting;
+use crate::editor::*;
+use crate::keys::{EnterFullScreen, Minimize, Quit};
+use crate::workspace::*;
+use gpui::Action;
+
+/// Where a shortcut works.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// Where there is something to write in.
+    Writing,
+    /// Wherever the notes are.
+    Notes,
+    /// In Settings too.
+    Anywhere,
+}
+
+/// What has to be there for a command to do something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Needs {
+    Nothing,
+    Folder,
+    Note,
+    /// Some of it selected.
+    Words,
+    Table,
+    /// A note that was just moved to the trash.
+    Trashed,
+}
+
+pub struct Command {
+    /// What the shortcuts file calls it. These stay as they are: people have
+    /// them in their files.
+    pub id: &'static str,
+    name: &'static str,
+    /// Other words that someone may look for it by.
+    pub also: &'static str,
+    pub place: Place,
+    pub needs: Needs,
+    pub action: fn() -> Box<dyn Action>,
+    /// Ours, the first one shown. `main` is Command on a Mac, Control elsewhere.
+    pub keys: &'static [&'static str],
+    /// Every program has the same for it, so it isn't anyone's to change.
+    pub fixed: bool,
+}
+
+impl Command {
+    pub fn name(&self, pasting: Pasting) -> &'static str {
+        if self.id == "paste-other" {
+            pasting.other().name()
+        } else {
+            self.name
+        }
+    }
+}
+
+macro_rules! command {
+    ($id:literal, $name:expr, $also:literal, $place:ident, $needs:ident, $action:expr, $keys:expr) => {
+        Command {
+            id: $id,
+            name: $name,
+            also: $also,
+            place: Place::$place,
+            needs: Needs::$needs,
+            action: || Box::new($action),
+            keys: &$keys,
+            fixed: false,
+        }
+    };
+    (fixed $($rest:tt)*) => {
+        Command {
+            fixed: true,
+            ..command!($($rest)*)
+        }
+    };
+}
+
+const MAC: bool = cfg!(target_os = "macos");
+const FULL_SCREEN: [&str; 1] = [if MAC { "ctrl+main+f" } else { "f11" }];
+// Where they aren't a Mac's own, the keys that Windows and Linux know them by.
+const PALETTE: &[&str] = if MAC {
+    &["main+shift+p"]
+} else {
+    &["main+shift+p", "f1"]
+};
+const FIND_NEXT: &[&str] = if MAC { &["main+g"] } else { &["main+g", "f3"] };
+const FIND_PREVIOUS: &[&str] = if MAC {
+    &["main+shift+g"]
+} else {
+    &["main+shift+g", "shift+f3"]
+};
+const RENAME: &[&str] = if MAC {
+    &["f2", "main+shift+r"]
+} else {
+    &["f2"]
+};
+const REDO: &[&str] = if MAC {
+    &["main+shift+z"]
+} else {
+    &["main+shift+z", "ctrl+y"]
+};
+const COPY: &[&str] = if MAC {
+    &["main+c"]
+} else {
+    &["main+c", "ctrl+insert"]
+};
+const PASTE: &[&str] = if MAC {
+    &["main+v"]
+} else {
+    &["main+v", "shift+insert"]
+};
+const CUT: &[&str] = if MAC {
+    &["main+x"]
+} else {
+    &["main+x", "shift+delete"]
+};
+const REVEAL: &str = if MAC {
+    "Show in Finder"
+} else {
+    "Show in Folder"
+};
+
+#[rustfmt::skip]
+pub const GROUPS: [(&str, &[Command]); 9] = [
+    ("General", &[
+        command!("command-palette", "Command Palette", "commands", Anywhere, Nothing, ShowCommands, PALETTE),
+        command!("settings", "Settings\u{2026}", "preferences appearance light dark font editing", Anywhere, Nothing, OpenSettings, ["main+,"]),
+        command!("keyboard-shortcuts", "Keyboard Shortcuts", "keys keybindings help", Anywhere, Nothing, ShowShortcuts, ["main+alt+/"]),
+        command!("switch-theme", "Switch Theme\u{2026}", "colors colours", Anywhere, Nothing, SwitchTheme, ["main+shift+t"]),
+        command!("add-theme", "Add a Theme\u{2026}", "colors colours install", Anywhere, Nothing, InstallTheme, []),
+        command!("show-added-themes", "Show Added Themes", "folder", Anywhere, Nothing, ShowThemes, []),
+        command!("larger-text", "Larger Text", "zoom in bigger font size", Anywhere, Nothing, ZoomIn, ["main+=", "main++"]),
+        command!("smaller-text", "Smaller Text", "zoom out font size", Anywhere, Nothing, ZoomOut, ["main+-"]),
+        command!("normal-size", "Normal Size", "zoom reset font text", Anywhere, Nothing, ZoomReset, ["main+0"]),
+        command!("full-screen", "Full Screen", "window", Anywhere, Nothing, EnterFullScreen, FULL_SCREEN),
+        command!("minimize", "Minimize", "window", Anywhere, Nothing, Minimize, ["main+m"]),
+        command!(fixed "quit", "Quit notanib", "close exit", Anywhere, Nothing, Quit, ["main+q", "main+w"]),
+    ]),
+    ("View", &[
+        command!("toggle-focus", "Toggle Focus Mode", "distraction free", Notes, Folder, ToggleFocus, ["main+shift+e"]),
+        command!("toggle-sidebar", "Toggle Sidebar", "show or hide notes list", Notes, Folder, ToggleSidebar, ["main+\\"]),
+        command!("toggle-formatting-bar", "Toggle Formatting Bar", "show or hide tools", Notes, Folder, ToggleFormatBar, ["main+shift+b"]),
+        command!("toggle-markdown", "Toggle Markdown", "show source plain text", Notes, Folder, ToggleSource, ["main+/"]),
+        command!("show-timeline", "Show Timeline", "view tab dates", Notes, Folder, ShowTimeline, ["main+2"]),
+        command!("show-folders", "Show Folders", "view tab", Notes, Folder, ShowFolders, ["main+3"]),
+        command!("show-bookmarks", "Show Bookmarks", "view tab ribbon", Notes, Folder, ShowBookmarks, ["main+4"]),
+        command!("show-folder-or-tag", "Show Folder or Tag\u{2026}", "filter", Notes, Folder, ShowFolderOrTag, ["main+shift+o"]),
+        command!("go-to-notes", "Go to Notes", "list sidebar", Notes, Folder, GoToList, ["main+1"]),
+        command!("reset-sidebar-width", "Reset Sidebar Width", "size", Notes, Folder, ResetSidebar, []),
+    ]),
+    ("Notes", &[
+        command!("new-note", "New Note", "create file", Notes, Nothing, NewNote, ["main+n"]),
+        command!("open-folder", "Open Folder\u{2026}", "file", Notes, Nothing, OpenFolder, ["main+o"]),
+        command!("save", "Save", "file", Notes, Note, Save, ["main+s"]),
+        command!("save-as", "Save As\u{2026}", "file copy", Notes, Note, SaveAs, ["main+shift+s"]),
+        command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
+        command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
+        command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),
+        command!("move-to-trash", "Move to Trash", "delete remove", Notes, Note, TrashNote, ["main+shift+backspace"]),
+        command!("put-back", "Put Back from Trash", "undo delete restore", Notes, Trashed, PutBack, []),
+        command!("show-in-finder", REVEAL, "file reveal", Notes, Note, RevealNote, ["main+alt+r"]),
+        command!("previous-note", "Previous Note", "up", Notes, Note, PreviousNote, ["main+alt+up"]),
+        command!("next-note", "Next Note", "down", Notes, Note, NextNote, ["main+alt+down"]),
+    ]),
+    ("Find", &[
+        command!("find-note", "Find a Note\u{2026}", "go to open quick", Notes, Folder, FindNote, ["main+p"]),
+        command!("search-notes", "Search Notes", "find all", Notes, Folder, SearchNotes, ["main+shift+f"]),
+        command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
+        command!("find-next", "Find Next", "search", Notes, Note, FindNext, FIND_NEXT),
+        command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, FIND_PREVIOUS),
+        command!("find-selected-words", "Find Selected Words", "search selection", Notes, Words, FindSelection, ["main+e"]),
+    ]),
+    ("Edit", &[
+        command!(fixed "undo", "Undo", "", Writing, Note, Undo, ["main+z"]),
+        command!(fixed "redo", "Redo", "", Writing, Note, Redo, REDO),
+        command!(fixed "cut", "Cut", "", Writing, Words, Cut, CUT),
+        command!(fixed "copy", "Copy", "", Writing, Words, Copy, COPY),
+        command!(fixed "paste", "Paste", "", Writing, Note, Paste, PASTE),
+        command!("paste-other", "Paste and Match Style", "plain text formatting", Writing, Note, PasteOther, ["main+alt+shift+v"]),
+        command!(fixed "select-all", "Select All", "", Writing, Note, SelectAll, ["main+a"]),
+        command!("uppercase", "UPPERCASE", "change case capitals", Writing, Words, Uppercase, []),
+        command!("lowercase", "lowercase", "change case small", Writing, Words, Lowercase, []),
+        command!("capitalize", "Capitalize", "change case title", Writing, Words, Capitalize, []),
+    ]),
+    ("Format", &[
+        command!("bold", "Bold", "strong", Writing, Note, Bold, ["main+b"]),
+        command!("italic", "Italic", "emphasis", Writing, Note, Italic, ["main+i"]),
+        command!("underline", "Underline", "", Writing, Note, Underline, ["main+u"]),
+        command!("strikethrough", "Strikethrough", "", Writing, Note, Strikethrough, ["main+shift+x"]),
+        command!("highlight", "Highlight", "mark", Writing, Note, Highlight, ["main+shift+h"]),
+        command!("code", "Code", "monospace", Writing, Note, InlineCode, ["main+alt+c"]),
+        command!("superscript", "Superscript", "", Writing, Note, Superscript, []),
+        command!("subscript", "Subscript", "", Writing, Note, Subscript, []),
+        command!("link", "Link\u{2026}", "web address url", Notes, Note, EditLink, ["main+k"]),
+    ]),
+    ("Paragraph", &[
+        command!("text", "Text", "plain body paragraph", Writing, Note, PlainText, ["main+alt+0"]),
+        command!("title", "Title", "heading 1", Writing, Note, Heading1, ["main+alt+1"]),
+        command!("heading", "Heading", "heading 2", Writing, Note, Heading2, ["main+alt+2"]),
+        command!("subheading", "Subheading", "heading 3", Writing, Note, Heading3, ["main+alt+3"]),
+        command!("bulleted-list", "Bulleted List", "", Writing, Note, BulletedList, ["main+alt+l"]),
+        command!("numbered-list", "Numbered List", "", Writing, Note, NumberedList, ["main+alt+n"]),
+        command!("task-list", "Task List", "todo checkbox", Writing, Note, TaskList, ["main+alt+t"]),
+        command!("tick-task", "Tick Task", "todo checkbox done", Writing, Note, TickTask, ["main+enter"]),
+        command!("indent", "Indent", "list", Writing, Note, Indent, ["main+]"]),
+        command!("outdent", "Outdent", "list", Writing, Note, Outdent, ["main+["]),
+        command!("quote", "Quote", "", Writing, Note, Quote, ["main+'"]),
+        command!("code-block", "Code Block", "", Writing, Note, CodeBlock, ["main+alt+shift+c"]),
+        command!("note-box", "Note Box: Note", "callout", Writing, Note, NoteBox, []),
+        command!("tip-box", "Note Box: Tip", "callout", Writing, Note, TipBox, []),
+        command!("important-box", "Note Box: Important", "callout", Writing, Note, ImportantBox, []),
+        command!("warning-box", "Note Box: Warning", "callout", Writing, Note, WarningBox, []),
+        command!("caution-box", "Note Box: Caution", "callout", Writing, Note, CautionBox, []),
+    ]),
+    ("Insert", &[
+        command!("insert-line", "Insert Line", "rule divider", Writing, Note, InsertLine, []),
+        command!("insert-table", "Insert Table", "", Writing, Note, InsertTable, []),
+        command!("insert-picture", "Insert Picture\u{2026}", "image photo", Notes, Note, InsertPicture, []),
+        command!("insert-footnote", "Insert Footnote", "", Writing, Note, InsertFootnote, []),
+    ]),
+    ("Table", &[
+        command!("row-above", "Row Above", "table add insert", Writing, Table, RowAbove, []),
+        command!("row-below", "Row Below", "table add insert", Writing, Table, RowBelow, []),
+        command!("column-before", "Column Before", "table add insert", Writing, Table, ColumnBefore, []),
+        command!("column-after", "Column After", "table add insert", Writing, Table, ColumnAfter, []),
+        command!("align-left", "Align Left", "table column", Writing, Table, AlignLeft, []),
+        command!("align-center", "Align Center", "table column", Writing, Table, AlignCenter, []),
+        command!("align-right", "Align Right", "table column", Writing, Table, AlignRight, []),
+        command!("delete-row", "Delete Row", "table remove", Writing, Table, DeleteRow, []),
+        command!("delete-column", "Delete Column", "table remove", Writing, Table, DeleteColumn, []),
+        command!("delete-table", "Delete Table", "remove", Writing, Table, DeleteTable, []),
+    ]),
+];
+
+/// What the palette starts with. The others follow as they are above.
+const FIRST: [&str; 8] = [
+    "toggle-focus",
+    "toggle-sidebar",
+    "toggle-bookmark",
+    "switch-theme",
+    "show-timeline",
+    "show-folders",
+    "show-bookmarks",
+    "toggle-formatting-bar",
+];
+
+pub fn all() -> impl Iterator<Item = &'static Command> {
+    GROUPS.iter().flat_map(|(_, commands)| commands.iter())
+}
+
+pub fn named(id: &str) -> Option<&'static Command> {
+    all().find(|command| command.id == id)
+}
+
+/// In the order of the palette, without the palette itself.
+pub fn for_palette() -> impl Iterator<Item = &'static Command> {
+    let first = FIRST.into_iter().filter_map(named);
+    let rest = all().filter(|it| !FIRST.contains(&it.id) && it.id != "command-palette");
+    first.chain(rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_command_has_a_name_of_its_own() {
+        let ids: HashSet<_> = all().map(|it| it.id).collect();
+        let names: HashSet<_> = all().map(|it| it.name).collect();
+        assert_eq!((ids.len(), names.len()), (all().count(), all().count()));
+        assert_eq!(for_palette().count(), all().count() - 1);
+        assert!(FIRST.iter().all(|id| named(id).is_some()));
+    }
+}

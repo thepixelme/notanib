@@ -2,7 +2,7 @@
 //! date, in their folders, or only those with a bookmark.
 
 use super::rows::{Face, Passing, Sign, moved, stroke};
-use super::title_bar::{press, tip};
+use super::title_bar::{press, tip, tip_for};
 use super::*;
 use crate::config::View;
 use crate::dates;
@@ -694,7 +694,7 @@ impl Workspace {
             .child(field)
             .child(
                 press("new-note", "New note", theme)
-                    .tooltip(tip("New note", keys::shown("N"), theme))
+                    .tooltip(tip_for("New note", NewNote, theme))
                     .child(icon(&icons::PLUS, theme.accent))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.new_note(&NewNote, window, cx);

@@ -28,6 +28,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The way out of Focus is a sign, not words** (the owner, 2026-12-29), to keep it clean.
 - **No wordmark in the top row, in any view** (the owner, 2026-12-29), since it takes up space and attention.
 - **No control may vanish because the window is narrow** (the owner, 2026-12-29). The formatting bar used to drop most of its tools. Now *More* holds them.
+- **Keys: the owner's first, then the system's, then what Zed and VS Code share** (the owner, 2026-12-29). Both use ⌘K and ⌘B as the start of others, which writers know as link and bold, so we don't. ⇧⌘/ is the Mac's Help menu, so the shortcuts are at ⌥⌘/. [The comparison](docs/SHORTCUTS.md#how-the-keys-were-chosen).
+- **Every command is in `commands.rs` once** (2026-12-29). The panel, the shortcuts, the page in Settings and the hints read it there. A new command goes in that table, and a test fails if its keys are taken.
 - **In Focus the formatting bar comes for a selection** (the owner, 2026-12-29), so that nobody has to know the shortcuts. Its row is kept free all the time there: laid over the text it would have covered the last lines, and making room would have moved them.
 - **Source Serif 4 for writing, Inter for controls, Source Code Pro for code, all in the app** (the owner, 2026-12-29). Static files of version 4.004 from Google Fonts. Adobe's own newest is 4.005. It replaced Georgia, which the next entry is about. GPUI knows Inter's small cut as *Inter 18pt*, and gives another font without a word when a name isn't there, so `fonts.rs` looks.
 - **Three words above the list, not a menu** (the owner, 2026-12-29), and the line under them slides. The search is always there above them. One folder or tag on its own has its name where *Timeline* was, as it had before.
@@ -99,3 +101,5 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - What was shaped for the last frame is kept for the next (`Parts` in `editor/part.rs`), because a key shapes the whole view twice.
 - Random notes found what examples didn't: a caret inside "ế" written as two characters, and code made only of spaces that ran over two lines. Run `PROPTEST_CASES=40000 cargo test --release -p notanib-core format` after any change to `format.rs` or `formatted.rs`. It takes seconds.
 - **The Mac on GitHub has *Reduce motion* on** (2026-12-29), so nothing moved there and three tests failed. In tests the app no longer asks the system: a test that wants less motion says so.
+- A Mac tells GPUI the sign that comes out with Shift and not that Shift was held, except with letters: ⇧⌘/ arrives as `cmd-?`. `Keys` in `shortcuts.rs` knows this.
+- A menu shows the shortcut that was bound when it was made, so the menus are made again after a change.

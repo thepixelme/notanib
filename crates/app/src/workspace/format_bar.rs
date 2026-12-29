@@ -2,11 +2,12 @@
 //! the strip that asks where a link goes.
 
 use super::sidebar::{menu_shadow, pressed, stepped};
+use super::title_bar::{tip, tip_for};
 use super::*;
 use crate::editor::Styles;
 use crate::icons::{self, icon};
 use notanib_core::format::{Block, is_address};
-use notanib_core::markdown::Kind;
+use notanib_core::markdown::{Align, Kind};
 use notanib_core::table::TableEdit;
 
 const BAR_HEIGHT: f32 = 36.;
@@ -178,6 +179,49 @@ pub(super) struct ToolsNow {
     left: f32,
     /// How wide the bar is.
     room: f32,
+}
+
+impl Does {
+    /// The same as a command, which is what has the shortcut.
+    fn action(self) -> Box<dyn Action> {
+        use crate::editor as it;
+        match self {
+            Self::Kind(kind) => match kind {
+                Kind::Strong => Box::new(it::Bold),
+                Kind::Emphasis => Box::new(it::Italic),
+                Kind::Strike => Box::new(it::Strikethrough),
+                Kind::Link => Box::new(EditLink),
+                _ => Box::new(gpui::NoAction),
+            },
+            Self::Block(block) => match block {
+                Block::Text => Box::new(it::PlainText),
+                Block::Heading(1) => Box::new(it::Heading1),
+                Block::Heading(2) => Box::new(it::Heading2),
+                Block::Heading(3) => Box::new(it::Heading3),
+                Block::Bullets => Box::new(it::BulletedList),
+                Block::Numbers => Box::new(it::NumberedList),
+                Block::Tasks => Box::new(it::TaskList),
+                Block::Quote => Box::new(it::Quote),
+                Block::Code => Box::new(it::CodeBlock),
+                _ => Box::new(gpui::NoAction),
+            },
+            Self::Line => Box::new(it::InsertLine),
+            Self::Table => Box::new(it::InsertTable),
+            Self::Picture => Box::new(InsertPicture),
+            Self::Edit(edit) => match edit {
+                TableEdit::RowAbove => Box::new(it::RowAbove),
+                TableEdit::RowBelow => Box::new(it::RowBelow),
+                TableEdit::ColumnBefore => Box::new(it::ColumnBefore),
+                TableEdit::ColumnAfter => Box::new(it::ColumnAfter),
+                TableEdit::Align(Align::Left) => Box::new(it::AlignLeft),
+                TableEdit::Align(Align::Center) => Box::new(it::AlignCenter),
+                TableEdit::Align(Align::Right) => Box::new(it::AlignRight),
+                TableEdit::DeleteRow => Box::new(it::DeleteRow),
+                TableEdit::DeleteColumn => Box::new(it::DeleteColumn),
+                TableEdit::DeleteTable => Box::new(it::DeleteTable),
+            },
+        }
+    }
 }
 
 impl Styles {
@@ -404,6 +448,10 @@ impl Workspace {
                     let (name, label, does, _) = *tool;
                     let (on, this) = (styles.has(does), this.clone());
                     let el = self::tool(name, label, on, theme)
+                        .tooltip(move |window, cx| {
+                            let keys = shortcuts::hint(&*does.action(), cx);
+                            tip(label, keys, theme)(window, cx)
+                        })
                         .when(name == "B", |el| el.font_weight(FontWeight::BOLD))
                         .when(name == "I", |el| el.italic())
                         .when(name == "S", |el| el.line_through())
@@ -454,11 +502,11 @@ impl Workspace {
                 .into_any_element()
         });
         let source = self.state.source;
-        let view = tool("Markdown", "Show Markdown", source, theme).on_click(cx.listener(
-            move |this, _, window, cx| {
+        let view = tool("Markdown", "Show Markdown", source, theme)
+            .tooltip(tip_for("Show Markdown", ToggleSource, theme))
+            .on_click(cx.listener(move |this, _, window, cx| {
                 this.show_source(!source, window, cx);
-            },
-        ));
+            }));
         div()
             .id("format-bar")
             .role(Role::Toolbar)
@@ -483,7 +531,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         const ROW: f32 = 28.;
-        const WIDE: f32 = 176.;
+        const WIDE: f32 = if cfg!(target_os = "macos") {
+            200.
+        } else {
+            250.
+        };
         let count = menu.tools.len();
         let mut group = menu.tools.first().map(|(group, ..)| *group);
         let mut items = Vec::new();
@@ -494,6 +546,7 @@ impl Workspace {
                 items.push(line.bg(theme.line).into_any_element());
             }
             let at = menu.at == Some(ix);
+            let keys = shortcuts::hint(&*does.action(), cx);
             let item = div()
                 .id(name)
                 .role(Role::MenuItem)
@@ -518,7 +571,8 @@ impl Workspace {
                         .w(px(22.))
                         .when(on, |el| el.child(icon(&icons::CHECK, theme.ink))),
                 )
-                .child(label)
+                .child(div().flex_1().child(label))
+                .child(div().flex_none().text_color(theme.soft).child(keys))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.close_menu(window, cx);
                     this.format(does, window, cx);

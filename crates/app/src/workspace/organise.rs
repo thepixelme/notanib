@@ -1,9 +1,12 @@
 //! Finding notes and words, and moving notes about: the parts of the window
 //! that stay out of sight until they are asked for.
 
+use super::title_bar::{tip, tip_for};
 use super::*;
+use crate::commands::{self, Command, Needs, Place};
 use crate::config::{Shown, View};
-use crate::finder::{Finder, FinderEvent, Kind};
+use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
+use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
 use notanib_core::library::Hit;
 use notanib_core::trash;
@@ -32,7 +35,9 @@ pub(super) struct FindLine {
 
 pub(super) struct OpenFinder {
     pub finder: Entity<Finder>,
-    /// The keyboard was in the list, and goes back there.
+    /// What had the keyboard, and gets it back.
+    from: Option<WeakFocusHandle>,
+    /// That was the list, which has it after another note was chosen too.
     from_list: bool,
     _events: Subscription,
 }
@@ -254,18 +259,81 @@ impl Workspace {
         self.open_finder(Kind::Move { title, folders }, window, cx);
     }
 
+    /// The palette: everything that can be done now, by name.
+    pub(super) fn show_commands(
+        &mut self,
+        _: &ShowCommands,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shortcuts = Shortcuts::get(cx);
+        let styles = self.note.as_ref().map(|note| note.editor.read(cx).styles());
+        let can = |command: &&Command| match command.needs {
+            Needs::Nothing => command.id != "settings" || self.screen.is_none(),
+            Needs::Folder => self.folder.is_some(),
+            Needs::Note => self.note.is_some(),
+            Needs::Words => styles.as_ref().is_some_and(|styles| styles.selected),
+            Needs::Table => styles.as_ref().is_some_and(|styles| styles.table),
+            Needs::Trashed => self.trashed.is_some(),
+        };
+        let offer = |command: &'static Command| Offer {
+            command,
+            name: command.name(self.settings.paste),
+            keys: shortcuts.shown(command.id),
+        };
+        let offers = commands::for_palette().filter(can).map(offer).collect();
+        self.open_finder(Kind::Commands(offers), window, cx);
+    }
+
+    pub(super) fn switch_theme(
+        &mut self,
+        _: &SwitchTheme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reload_themes(window, cx);
+        let appearance = self.appearance(window);
+        let look = |entry: &crate::themes::Entry| {
+            Some(Look {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                colors: self.themes.look(entry, appearance)?,
+            })
+        };
+        let all: Vec<_> = self.themes.entries().iter().filter_map(look).collect();
+        let chosen = self.themes.chosen_id();
+        let now = all.iter().position(|look| look.id == chosen);
+        self.open_finder(Kind::Themes { all, now }, window, cx);
+    }
+
+    /// Does what was chosen in the palette, once the window is as it will be.
+    fn carry_out(&mut self, command: &Command, window: &mut Window, cx: &mut Context<Self>) {
+        if command.place != Place::Anywhere && self.screen.is_some() {
+            self.close_settings(&CloseSettings, window, cx);
+        }
+        if command.place == Place::Writing {
+            self.focus_note(window, cx);
+        }
+        self.to_do = Some((command.action)());
+        cx.notify();
+    }
+
     fn open_finder(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = &self.finder {
             let again = open.finder.read(cx).kind().is_like(&kind);
             if again {
-                return self.close_finder(window, cx);
+                return self.close_finder(true, window, cx);
             }
         }
+        self.close_menu(window, cx);
         // A name being changed is settled first, as a click elsewhere would.
         self.finish_renaming(window, cx);
-        let from_list = match &self.finder {
-            Some(open) => open.from_list,
-            None => self.list_focus.is_focused(window),
+        let (from, from_list) = match self.finder.take() {
+            Some(open) => (open.from, open.from_list),
+            None => (
+                self.beside_page(window, cx),
+                self.list_focus.is_focused(window),
+            ),
         };
         let ahead = self
             .note
@@ -281,6 +349,7 @@ impl Workspace {
         let events = cx.subscribe_in(&finder, window, Self::finder_said);
         self.finder = Some(OpenFinder {
             finder,
+            from,
             from_list,
             _events: events,
         });
@@ -306,15 +375,25 @@ impl Workspace {
         ))
     }
 
-    fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = self.finder.take() {
-            if open.from_list && self.list_shown() {
-                window.focus(&self.list_focus.clone(), cx);
-            } else {
-                self.focus_note(window, cx);
-            }
-            cx.notify();
+    /// Closes it. If nothing came of it, or something that isn't about a note,
+    /// the keyboard goes back to exactly where it was.
+    fn close_finder(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.finder.take() else {
+            return;
+        };
+        if matches!(open.finder.read(cx).kind(), Kind::Themes { .. }) {
+            // What was only looked at goes.
+            self.recolor(window, cx);
         }
+        let from = open.from.filter(|_| back).and_then(|from| from.upgrade());
+        if let Some(from) = from {
+            window.focus(&from, cx);
+        } else if open.from_list && self.list_shown() {
+            window.focus(&self.list_focus.clone(), cx);
+        } else {
+            self.focus_note(window, cx);
+        }
+        cx.notify();
     }
 
     fn finder_said(
@@ -328,7 +407,16 @@ impl Workspace {
         if matches!(event, FinderEvent::Closed) && self.context.now.is_some() {
             return;
         }
-        self.close_finder(window, cx);
+        if let FinderEvent::Preview(id) = event {
+            let look = self.themes.entry(id);
+            let look = look.and_then(|entry| self.themes.look(entry, self.appearance(window)));
+            if let Some(look) = look {
+                self.color_to(look, window, cx);
+            }
+            return;
+        }
+        let back = !matches!(event, FinderEvent::Note(..) | FinderEvent::Move(_));
+        self.close_finder(back, window, cx);
         match event {
             FinderEvent::Note(path, found) => {
                 if self.drop_search(cx).is_some() {
@@ -359,7 +447,10 @@ impl Workspace {
                 self.go_to_list(&GoToList, window, cx);
             }
             FinderEvent::Move(folder) => self.move_to(folder.clone(), window, cx),
-            FinderEvent::Closed => {}
+            FinderEvent::Do(command) => self.carry_out(command, window, cx),
+            FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
+            FinderEvent::Theme(id) => self.use_theme(id, window, cx),
+            FinderEvent::Preview(_) | FinderEvent::Closed => {}
         }
     }
 
@@ -531,16 +622,20 @@ impl Workspace {
                     .child(count),
             )
             .child(
-                button("find-previous", "Previous", theme).on_click(
-                    cx.listener(|this, _, window, cx| this.find_again(false, window, cx)),
-                ),
+                button("find-previous", "Previous", theme)
+                    .tooltip(tip_for("Previous", FindPrevious, theme))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.find_again(false, window, cx)),
+                    ),
             )
             .child(
                 button("find-next", "Next", theme)
+                    .tooltip(tip_for("Next", FindNext, theme))
                     .on_click(cx.listener(|this, _, window, cx| this.find_again(true, window, cx))),
             )
             .child(
                 button("find-done", "Done", theme)
+                    .tooltip(tip("Done", "Esc".into(), theme))
                     .on_click(cx.listener(|this, _, window, cx| this.close_find_bar(window, cx))),
             );
         bar_in("find", part, live, el)

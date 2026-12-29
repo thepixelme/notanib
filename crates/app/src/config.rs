@@ -108,26 +108,9 @@ impl Settings {
         }
     }
 
-    /// Writes them into the file. One that can't be understood is set aside under
-    /// another name, and a new one takes its place.
+    /// Writes them into the file.
     pub fn save(&self, paths: &Paths) -> io::Result<()> {
-        // It may be a link to where someone keeps their settings.
-        let path = paths.settings.canonicalize();
-        let path = path.unwrap_or_else(|_| paths.settings.clone());
-        let text = match fs::read(&path) {
-            Ok(bytes) => String::from_utf8(bytes).ok(),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(TEMPLATE.to_owned()),
-            Err(error) => return Err(error),
-        };
-        if let Some(text) = text.and_then(|text| self.written_into(&text)) {
-            return write(&path, &text);
-        }
-        let aside = (1..)
-            .map(|number| path.with_file_name(format!("settings before {number}.toml")))
-            .find(|aside| !aside.exists());
-        fs::copy(&path, aside.unwrap_or_default())?;
-        let text = self.written_into(TEMPLATE);
-        write(&path, &text.ok_or(io::ErrorKind::InvalidData)?)
+        edit_file(&paths.settings, TEMPLATE, |text| self.written_into(text))
     }
 
     /// The file's text with these settings in it, and nothing else changed.
@@ -156,13 +139,47 @@ impl Settings {
     }
 }
 
+/// Changes a file that people may keep by hand. One that can't be understood is
+/// set aside under another name, and a new one takes its place.
+pub fn edit_file(
+    path: &Path,
+    template: &str,
+    change: impl Fn(&str) -> Option<String>,
+) -> io::Result<()> {
+    // It may be a link to where someone keeps their settings.
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let text = match fs::read(&path) {
+        Ok(bytes) => String::from_utf8(bytes).ok(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(template.to_owned()),
+        Err(error) => return Err(error),
+    };
+    if let Some(text) = text.and_then(|text| change(&text)) {
+        return write(&path, &text);
+    }
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let aside = (1..)
+        .map(|number| path.with_file_name(format!("{name} before {number}.toml")))
+        .find(|aside| !aside.exists());
+    fs::copy(&path, aside.unwrap_or_default())?;
+    write(&path, &change(template).ok_or(io::ErrorKind::InvalidData)?)
+}
+
+/// Whether a line sets this.
+fn sets(line: &str, key: &str) -> bool {
+    let rest = line.trim_start().strip_prefix(key);
+    rest.is_some_and(|rest| rest.trim_start().starts_with('='))
+}
+
+/// Takes the line for a setting away.
+pub fn without_line(text: &str, key: &str) -> String {
+    let kept = text.split_inclusive('\n').filter(|line| !sets(line, key));
+    kept.collect()
+}
+
 /// Changes the line for a setting. If there is none, a new one goes under the
 /// line that explains it, or at the end.
-fn with_line(text: &str, key: &str, value: &str) -> String {
-    let is_for = |line: &str| {
-        let rest = line.trim_start().strip_prefix(key);
-        rest.is_some_and(|rest| rest.trim_start().starts_with('='))
-    };
+pub fn with_line(text: &str, key: &str, value: &str) -> String {
+    let is_for = |line: &str| sets(line, key);
     let lines: Vec<&str> = text.lines().collect();
     let explained = |line: &&str| line.strip_prefix('#').is_some_and(is_for);
     let mut new: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
@@ -426,6 +443,7 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub settings: PathBuf,
+    pub shortcuts: PathBuf,
     pub themes: PathBuf,
     pub state: PathBuf,
     pub recovery: PathBuf,
@@ -448,6 +466,7 @@ impl Paths {
     pub fn new(config: &Path, data: &Path) -> Self {
         Self {
             settings: config.join("settings.toml"),
+            shortcuts: config.join("shortcuts.toml"),
             themes: config.join("themes"),
             state: data.join("state.toml"),
             recovery: data.join("recovery"),

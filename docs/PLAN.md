@@ -150,6 +150,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] **System, Light and Dark** in Settings
 - [x] **Tabs for the list's views**, in two styles and any order, and **Settings as a page of contents**, chosen by the owner from mock-ups on 2026-12-29. [The list](DESIGN.md#the-list), [Settings](DESIGN.md#settings)
 - [x] **The rest of Markdown**, asked for by the owner on 2026-12-29: lines, underlined headings, tables, pictures, footnotes, plain addresses, HTML, character codes, note boxes. [How it works](EDITOR.md#tables), and [how it looks](DESIGN.md#formatted-text). Every kind was typed, edited and looked at in the app's own drawing, off screen
+- [x] **Keyboard mastery**, asked for by the owner on 2026-12-29: every command by name, shortcuts for the gaps, shortcuts shown in menus and tooltips, and a page in Settings to look them up and change them. [How it works](SHORTCUTS.md)
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.
 

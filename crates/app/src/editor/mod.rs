@@ -135,6 +135,7 @@ actions!(
         DeleteTable,
         Outdent,
         TickTask,
+        OpenMenu,
     ]
 );
 
@@ -1073,6 +1074,23 @@ impl Editor {
         window.dispatch_action(Box::new(ShowContextMenu { editor, position }), cx);
     }
 
+    /// The same menu from the keyboard, at the caret.
+    fn open_menu(&mut self, _: &OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_coasting();
+        let frame = self.frame.borrow().clone();
+        let place = |frame: Rc<Frame>| {
+            let caret = frame.caret_bounds(self.selection.head, self.upstream);
+            let caret = caret.filter(|caret| frame.bounds.contains(&caret.center()));
+            // With the caret out of sight, where the text starts.
+            caret.map_or(frame.bounds.origin, |caret| caret.bottom_left())
+        };
+        let Some(position) = frame.map(place) else {
+            return;
+        };
+        let editor = cx.weak_entity();
+        window.dispatch_action(Box::new(ShowContextMenu { editor, position }), cx);
+    }
+
     /// Its menu has the keyboard for a while, and the selection stays as it is.
     pub fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
         self.held = held;
@@ -1580,6 +1598,7 @@ impl Render for Editor {
             .on_action(cx.listener(Self::undo))
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::open_menu))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::paste_other))

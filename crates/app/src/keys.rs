@@ -1,13 +1,21 @@
 //! Shortcuts and menus, following each platform's own habits.
 
+use crate::commands::{self, Place};
 use crate::config::{Pasting, State, View};
 use crate::editor::*;
 use crate::finder::*;
+use crate::shortcuts::Shortcuts;
 use crate::themes::Themes;
 use crate::workspace::*;
-use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
+use gpui::{
+    App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OsAction, SystemMenuType, actions,
+};
+use std::rc::Rc;
 
-actions!(app, [Quit, Hide, HideOthers, ShowAll]);
+actions!(
+    app,
+    [Quit, Hide, HideOthers, ShowAll, Minimize, EnterFullScreen]
+);
 
 /// Command on a Mac, Control elsewhere.
 macro_rules! main_key {
@@ -20,16 +28,36 @@ macro_rules! main_key {
     };
 }
 
-/// A shortcut with the main key, as the platform writes it.
-pub fn shown(key: &str) -> String {
-    if cfg!(target_os = "macos") {
-        format!("\u{2318}{key}")
-    } else {
-        format!("Ctrl+{key}")
+/// Puts every shortcut in its place, as they are now.
+pub fn bind(cx: &mut App) {
+    let shortcuts = Shortcuts::get(cx);
+    let mut bindings = Vec::new();
+    for command in commands::all() {
+        let place = match command.place {
+            Place::Writing => "Editor",
+            Place::Notes => "Workspace",
+            Place::Anywhere => "Workspace || Settings",
+        };
+        let place = KeyBindingContextPredicate::parse(place).map(Rc::new);
+        for keys in shortcuts.keys(command.id) {
+            let keys = keys.for_gpui();
+            let place = place.as_ref().ok().cloned();
+            match KeyBinding::load(&keys, (command.action)(), place, false, None, cx) {
+                Ok(binding) => bindings.push(binding),
+                Err(error) => log::error!("shortcut {keys}: {error}"),
+            }
+        }
     }
+    cx.clear_key_bindings();
+    cx.bind_keys(bindings);
+    // After them, so that a field takes what it needs first.
+    cx.bind_keys(fixed());
+    cx.set_global(shortcuts);
 }
 
-pub fn bind(cx: &mut App) {
+/// The keys that nobody changes: getting about in the text and in lists, and
+/// what each small field and menu does with Return and Escape.
+pub fn fixed() -> Vec<KeyBinding> {
     const E: Option<&str> = Some("Editor");
     const W: Option<&str> = Some("Workspace");
     const NAME: Option<&str> = Some("Field");
@@ -39,10 +67,12 @@ pub fn bind(cx: &mut App) {
     const SEARCH: Option<&str> = Some("SearchBar > Field");
     const TABS: Option<&str> = Some("Tabs");
     const MENU: Option<&str> = Some("Menu");
+    const EDGE: Option<&str> = Some("Edge");
     const FINDER: Option<&str> = Some("Finder > Field");
     const S: Option<&str> = Some("Settings");
+    const KEYS: Option<&str> = Some("Shortcuts > Field");
     const FONTS: Option<&str> = Some("FontMenu");
-    cx.bind_keys([
+    let mut all = vec![
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
         KeyBinding::new("up", MoveUp, E),
@@ -59,55 +89,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", NewLine, E),
         KeyBinding::new("shift-enter", NewLine, E),
         KeyBinding::new("tab", Indent, E),
-        KeyBinding::new(main_key!("a"), SelectAll, E),
-        KeyBinding::new(main_key!("c"), Copy, E),
-        KeyBinding::new(main_key!("x"), Cut, E),
-        KeyBinding::new(main_key!("v"), Paste, E),
-        KeyBinding::new(main_key!("alt-shift-v"), PasteOther, E),
-        KeyBinding::new(main_key!("z"), Undo, E),
-        KeyBinding::new(main_key!("shift-z"), Redo, E),
         KeyBinding::new("shift-tab", Outdent, E),
-        KeyBinding::new(main_key!("enter"), TickTask, E),
-        KeyBinding::new(main_key!("b"), Bold, E),
-        KeyBinding::new(main_key!("i"), Italic, E),
-        KeyBinding::new(main_key!("u"), Underline, E),
-        KeyBinding::new(main_key!("shift-x"), Strikethrough, E),
-        KeyBinding::new(main_key!("shift-h"), Highlight, E),
-        KeyBinding::new(main_key!("alt-c"), InlineCode, E),
-        KeyBinding::new(main_key!("alt-0"), PlainText, E),
-        KeyBinding::new(main_key!("alt-1"), Heading1, E),
-        KeyBinding::new(main_key!("alt-2"), Heading2, E),
-        KeyBinding::new(main_key!("alt-3"), Heading3, E),
-        KeyBinding::new(main_key!("alt-l"), BulletedList, E),
-        KeyBinding::new(main_key!("alt-n"), NumberedList, E),
-        KeyBinding::new(main_key!("alt-t"), TaskList, E),
-        KeyBinding::new(main_key!("'"), Quote, E),
-        KeyBinding::new(main_key!("alt-shift-c"), CodeBlock, E),
         // After the editor's own keys, so a name takes these first.
         KeyBinding::new("shift-tab", gpui::NoAction, NAME),
         KeyBinding::new("enter", ConfirmName, NAME),
         KeyBinding::new("tab", ConfirmName, NAME),
         KeyBinding::new("escape", CancelName, NAME),
-        KeyBinding::new(main_key!("o"), OpenFolder, W),
-        KeyBinding::new(main_key!("n"), NewNote, W),
-        KeyBinding::new(main_key!("s"), Save, W),
-        KeyBinding::new(main_key!("shift-s"), SaveAs, W),
-        KeyBinding::new(main_key!("\\"), ToggleSidebar, W),
-        KeyBinding::new(main_key!("shift-e"), ToggleFocus, W),
-        KeyBinding::new(main_key!("d"), ToggleBookmark, W),
-        KeyBinding::new(main_key!("="), ZoomIn, W),
-        KeyBinding::new(main_key!("+"), ZoomIn, W),
-        KeyBinding::new(main_key!("-"), ZoomOut, W),
-        KeyBinding::new(main_key!("0"), ZoomReset, W),
-        KeyBinding::new(main_key!(","), OpenSettings, W),
-        KeyBinding::new(main_key!("/"), ToggleSource, W),
-        KeyBinding::new(main_key!("k"), EditLink, W),
-        KeyBinding::new(main_key!("alt-up"), PreviousNote, W),
-        KeyBinding::new(main_key!("alt-down"), NextNote, W),
-        KeyBinding::new(main_key!("q"), Quit, None),
-        KeyBinding::new(main_key!("w"), Quit, None),
-        KeyBinding::new("f2", RenameNote, W),
-        KeyBinding::new(main_key!("1"), GoToList, W),
         KeyBinding::new("escape", GoToPage, W),
         KeyBinding::new("tab", FocusNext, W),
         KeyBinding::new("shift-tab", FocusPrevious, W),
@@ -129,15 +116,6 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pagedown", NextNotes, LIST),
         KeyBinding::new(main_key!("backspace"), TrashNote, LIST),
         KeyBinding::new(main_key!("z"), PutBack, LIST),
-        KeyBinding::new(main_key!("shift-backspace"), TrashNote, W),
-        KeyBinding::new(main_key!("shift-m"), MoveNote, W),
-        KeyBinding::new(main_key!("shift-o"), ShowFolderOrTag, W),
-        KeyBinding::new(main_key!("shift-f"), SearchNotes, W),
-        KeyBinding::new(main_key!("p"), FindNote, W),
-        KeyBinding::new(main_key!("f"), Find, W),
-        KeyBinding::new(main_key!("e"), FindSelection, W),
-        KeyBinding::new(main_key!("g"), FindNext, W),
-        KeyBinding::new(main_key!("shift-g"), FindPrevious, W),
         // Fields of their own, so after what every field does with these.
         KeyBinding::new("enter", FindNext, FIND),
         KeyBinding::new("shift-enter", FindPrevious, FIND),
@@ -159,14 +137,20 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("right", EnterItem, MENU),
         KeyBinding::new("left", LeaveItem, MENU),
         KeyBinding::new("escape", CloseMenu, MENU),
+        KeyBinding::new("left", NarrowList, EDGE),
+        KeyBinding::new("right", WidenList, EDGE),
+        KeyBinding::new("enter", ResetSidebar, EDGE),
         KeyBinding::new("escape", CloseSettings, S),
-        KeyBinding::new(main_key!(","), OpenSettings, S),
-        KeyBinding::new(main_key!("="), ZoomIn, S),
-        KeyBinding::new(main_key!("+"), ZoomIn, S),
-        KeyBinding::new(main_key!("-"), ZoomOut, S),
-        KeyBinding::new(main_key!("0"), ZoomReset, S),
         KeyBinding::new("tab", FocusNext, S),
         KeyBinding::new("shift-tab", FocusPrevious, S),
+        KeyBinding::new("down", NextShortcut, KEYS),
+        KeyBinding::new("up", PreviousShortcut, KEYS),
+        KeyBinding::new("pagedown", NextShortcuts, KEYS),
+        KeyBinding::new("pageup", PreviousShortcuts, KEYS),
+        KeyBinding::new("enter", ChangeShortcut, KEYS),
+        KeyBinding::new("escape", LeaveShortcuts, KEYS),
+        KeyBinding::new("tab", FocusNext, KEYS),
+        KeyBinding::new("shift-tab", FocusPrevious, KEYS),
         KeyBinding::new("down", NextFont, FONTS),
         KeyBinding::new("up", PreviousFont, FONTS),
         KeyBinding::new("tab", NextFont, FONTS),
@@ -188,9 +172,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-tab", ChoosePrevious, FINDER),
         KeyBinding::new("pagedown", ChooseNextPage, FINDER),
         KeyBinding::new("pageup", ChoosePreviousPage, FINDER),
-    ]);
+    ];
     if cfg!(target_os = "macos") {
-        cx.bind_keys([
+        all.extend([
             KeyBinding::new("alt-left", MoveWordLeft, E),
             KeyBinding::new("alt-right", MoveWordRight, E),
             KeyBinding::new("alt-shift-left", SelectWordLeft, E),
@@ -246,7 +230,9 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-h", Backspace, E),
             KeyBinding::new("ctrl-d", Delete, E),
             KeyBinding::new("ctrl-k", Kill, E),
-            KeyBinding::new("cmd-shift-r", RenameNote, W),
+            // Where a Mac has it since its fifteenth version.
+            KeyBinding::new("ctrl-enter", OpenMenu, E),
+            KeyBinding::new("shift-f10", OpenMenu, E),
             KeyBinding::new("ctrl-n", ChooseNext, FINDER),
             KeyBinding::new("ctrl-p", ChoosePrevious, FINDER),
             KeyBinding::new("pagedown", ChooseNextPage, FINDER),
@@ -257,7 +243,9 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-alt-h", HideOthers, None),
         ]);
     } else {
-        cx.bind_keys([
+        all.extend([
+            KeyBinding::new("shift-f10", OpenMenu, E),
+            KeyBinding::new("menu", OpenMenu, E),
             KeyBinding::new("home", MoveToRowStart, E),
             KeyBinding::new("end", MoveToRowEnd, E),
             KeyBinding::new("shift-home", SelectToRowStart, E),
@@ -274,12 +262,9 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("ctrl-shift-end", SelectToEnd, E),
             KeyBinding::new("ctrl-backspace", DeleteWordLeft, E),
             KeyBinding::new("ctrl-delete", DeleteWordRight, E),
-            KeyBinding::new("ctrl-y", Redo, E),
-            KeyBinding::new("ctrl-insert", Copy, E),
-            KeyBinding::new("shift-insert", Paste, E),
-            KeyBinding::new("shift-delete", Cut, E),
         ]);
     }
+    all
 }
 
 pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
@@ -390,6 +375,8 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Delete Table", DeleteTable),
         ]),
         Menu::new("View").items([
+            MenuItem::action("Command Palette\u{2026}", ShowCommands),
+            MenuItem::separator(),
             MenuItem::action("Show Markdown", ToggleSource).checked(state.source),
             MenuItem::action("Formatting Bar", ToggleFormatBar).checked(state.format_bar),
             MenuItem::action("Focus", ToggleFocus),
@@ -414,7 +401,13 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Normal Size", ZoomReset),
             MenuItem::separator(),
             MenuItem::submenu(theme_menu(themes)),
+            MenuItem::separator(),
+            MenuItem::action("Full Screen", EnterFullScreen),
         ]),
+        // A Mac adds what it has for every window to a menu of this name, and a
+        // search to the last.
+        Menu::new("Window").items([MenuItem::action("Minimize", Minimize)]),
+        Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", ShowShortcuts)]),
     ]
 }
 
@@ -442,6 +435,7 @@ fn theme_menu(themes: &Themes) -> Menu {
     }
     items.extend([
         MenuItem::separator(),
+        MenuItem::action("Switch Theme\u{2026}", SwitchTheme),
         MenuItem::action("Add a Theme\u{2026}", InstallTheme),
         MenuItem::action("Show Added Themes", ShowThemes),
     ]);

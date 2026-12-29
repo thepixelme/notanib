@@ -2,11 +2,12 @@
 //! keeping what is on screen and what is on disk the same.
 
 use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
-use crate::ease::{There, solid, swap, turned, unfold, unless};
+use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::glow::glow;
 use crate::keys;
 use crate::motion;
+use crate::shortcuts;
 use crate::theme::{Theme, blend};
 use crate::themes::Themes;
 use futures::StreamExt;
@@ -14,8 +15,8 @@ use futures::channel::{mpsc, oneshot};
 use gpui::{
     Action, AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, FocusHandle,
     Focusable, FontWeight, PathPromptOptions, Render, Role, ScrollHandle, ScrollStrategy,
-    SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div,
-    prelude::*, px, uniform_list,
+    SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, WeakFocusHandle, Window,
+    actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::fold::Query;
 use notanib_core::library::Library;
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod context_menu;
 mod format_bar;
+mod keys_page;
 mod moves;
 mod organise;
 mod pictures;
@@ -114,6 +116,17 @@ actions!(
         SearchNotes,
         OpenFound,
         CloseSearch,
+        ShowCommands,
+        SwitchTheme,
+        ShowShortcuts,
+        NextShortcut,
+        PreviousShortcut,
+        NextShortcuts,
+        PreviousShortcuts,
+        ChangeShortcut,
+        LeaveShortcuts,
+        WidenList,
+        NarrowList,
     ]
 );
 
@@ -130,6 +143,13 @@ pub struct ShowContextMenu {
     pub editor: WeakEntity<Editor>,
     pub position: gpui::Point<gpui::Pixels>,
 }
+
+actions!(notanib, [TellPlace]);
+
+/// Where on the window what has the keyboard was drawn, when it was last asked.
+struct FocusPlace(gpui::Bounds<gpui::Pixels>);
+
+impl gpui::Global for FocusPlace {}
 
 /// How long after the last keystroke a note is saved.
 const SAVE_AFTER: Duration = Duration::from_secs(1);
@@ -212,6 +232,7 @@ enum About {
     Folder,
     Settings,
     Theme,
+    Shortcuts,
     Trash,
     Other,
 }
@@ -338,6 +359,10 @@ pub struct Workspace {
     screen: Option<settings::Screen>,
     /// The same on its way out, when it is only drawn.
     screen_left: Option<settings::Screen>,
+    /// What had the keyboard when it opened.
+    before_settings: Option<WeakFocusHandle>,
+    /// Chosen in the palette, and done with the next frame.
+    to_do: Option<Box<dyn Action>>,
     /// What comes above the page and goes again.
     notices: There<Notice>,
     find_bars: There<organise::FindLine>,
@@ -389,9 +414,11 @@ impl Workspace {
                     this.look_again(window, cx);
                     this.reload_settings(window, cx);
                     this.reload_themes(window, cx);
+                    this.reload_shortcuts(cx);
                     this.look_at_disk(cx);
                 } else {
                     this.close_context_menu(window, cx);
+                    this.stop_asking(window, cx);
                     this.save(cx);
                     this.keep_place(cx);
                     this.remember();
@@ -407,7 +434,11 @@ impl Workspace {
             .as_ref()
             .err()
             .map(|error| (About::Settings, settings_error(error)))
-            .or_else(|| Some((About::Theme, themes.problem()?.into())));
+            .or_else(|| Some((About::Theme, themes.problem()?.into())))
+            .or_else(|| {
+                let remark = shortcuts::Shortcuts::get(cx).remark()?.to_owned();
+                Some((About::Shortcuts, remark.into()))
+            });
         let mut this = Self {
             paths,
             settings: settings.unwrap_or_default(),
@@ -441,6 +472,8 @@ impl Workspace {
             library_read: false,
             finder: None,
             screen_left: None,
+            before_settings: None,
+            to_do: None,
             notices: There::default(),
             find_bars: There::default(),
             link_bars: There::default(),
@@ -1617,6 +1650,15 @@ impl Workspace {
         window.focus(&focus, cx);
     }
 
+    /// What has the keyboard, if it isn't the page. The page may be another one
+    /// by the time it gets the keyboard back.
+    fn beside_page(&self, window: &Window, cx: &App) -> Option<WeakFocusHandle> {
+        let now = window.focused(cx)?;
+        let note = self.note.as_ref();
+        let page = note.is_some_and(|note| note.editor.focus_handle(cx) == now);
+        (!page && now != self.focus).then(|| now.downgrade())
+    }
+
     /// The note on screen, or the one about to be.
     fn current(&self) -> Option<&Path> {
         let opening = self.opening.as_ref().map(|opening| &opening.path);
@@ -2013,6 +2055,10 @@ fn settings_error(error: &str) -> SharedString {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.set_look(window, cx);
+        if let Some(action) = self.to_do.take() {
+            // This frame is the first that can answer it.
+            window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+        }
         let theme = Theme::get(cx);
         let dirty = self.note.as_ref().is_some_and(|note| note.dirty(cx));
         window.set_window_edited(dirty);
@@ -2214,6 +2260,9 @@ impl Workspace {
             .on_action(cx.listener(Self::confirm_name))
             .on_action(cx.listener(Self::cancel_name))
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(Self::show_commands))
+            .on_action(cx.listener(Self::switch_theme))
+            .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.use_theme(&chosen.id, window, cx);
             }))
@@ -2506,9 +2555,9 @@ impl Workspace {
             Empty::Closed => ("Nothing open", "Pick a note from the list, or start one."),
         };
         let (id, label, keys) = if folder {
-            ("open", "Open a folder", keys::shown("O"))
+            ("open", "Open a folder", shortcuts::hint(&OpenFolder, cx))
         } else {
-            ("start", "New note", keys::shown("N"))
+            ("start", "New note", shortcuts::hint(&NewNote, cx))
         };
         let typography = Typography::get(cx);
         let mut view = window.viewport_size();
@@ -2580,7 +2629,17 @@ fn bar_in(id: &'static str, part: f32, live: bool, el: impl IntoElement) -> AnyE
 
 /// Room for the ring is always there, so nothing moves when it shows.
 fn focus_ring(el: gpui::Stateful<gpui::Div>, theme: Theme) -> gpui::Stateful<gpui::Div> {
-    el.border_2()
+    // Where it is, for a page that has to scroll to it.
+    let place = ease::Mark::default();
+    let marks = ease::marks(&place);
+    el.child(div().absolute().inset_0().child(marks))
+        .on_action(move |_: &TellPlace, _, cx| {
+            if let Some(place) = place.get() {
+                cx.set_global(FocusPlace(place));
+            }
+            cx.propagate();
+        })
+        .border_2()
         .border_color(gpui::transparent_black())
         .focus_visible(|el| el.border_color(theme.accent))
 }
@@ -2615,6 +2674,8 @@ mod context_menu_tests;
 #[path = "workspace/organise_tests.rs"]
 mod organise_tests;
 
+#[cfg(test)]
+mod keys_tests;
 #[cfg(test)]
 mod settings_tests;
 

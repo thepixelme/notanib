@@ -48,6 +48,8 @@ It has no telemetry and never uses the network.
 
 | | |
 | --- | --- |
+| `⇧⌘P` | Every command, found by typing its name |
+| `⌥⌘/` | Every shortcut, to look up or change |
 | `⌘/` | Show the Markdown, or the formatted text |
 | `⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⇧⌘H`, `⌥⌘C` | Bold, italic, underline, strikethrough, highlight, code |
 | `⌘K` | Make, change or remove a link. `⌘`-click opens one |
@@ -56,6 +58,7 @@ It has no telemetry and never uses the network.
 | `⌘'`, `⌥⇧⌘C` | Quote, block of code |
 | `⌘↩` | Tick a task |
 | `Tab`, `⇧Tab` | Move a list item in, out. In a table, next and previous cell |
+| `⌘]`, `⌘[` | Move a list item in, out |
 | `⌘N` | New note |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
@@ -71,11 +74,17 @@ It has no telemetry and never uses the network.
 | `⇧⌘M` | Move to a folder, or a new one |
 | `⇧⌘⌫`, or `⌘⌫` in the list | Move to the trash. `⌘Z` in the list puts it back |
 | `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
+| `⌥⌘R` | Show the file in the Finder |
 | `⌘1`, `Esc` | Go to the list, back to the page |
+| `⌘2`, `⌘3`, `⌘4` | Timeline, Folders, Bookmarks |
 | `←`, `→` in the list | Close, open a folder |
 | `⌥←`, `⌥→` on a tab | Move the tab. A mouse can drag it |
 | `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
-| `⌘\` | Show or hide the list |
+| `⌘\`, `⇧⌘B` | Show or hide the list, the formatting bar |
+| `←`, `→` on the edge of the list | Make it narrower, wider |
+| `⌃↩` (Mac), `⇧F10` | The right-click menu, at the caret |
+| `⇧⌘T` | Switch the theme |
+| `⌃⌘F`, `⌘M` | Full screen (`F11` on Windows and Linux), minimize |
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⇧⌥⌘V` | Paste the other way: with its style, or as plain text |
 | `⌘,` | Settings |
@@ -86,7 +95,7 @@ A right-click in the text opens a menu for what is under the pointer: cut, copy 
 
 Pasting brings in only the words. *Paste and Match Style*, in that menu and in Edit, keeps headings, bold, lists and links too, in your note's own fonts. Settings can make that the usual way.
 
-The gear at the top of the window opens Settings. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does. Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
+The gear at the top of the window opens Settings. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

@@ -217,6 +217,10 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
 
+**Every command, by name** (2026-12-29). ⇧⌘P opens the same panel as ⌘P, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. ⇧⌘T opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
+
+**The keyboard comes back** to where it was when a panel, a menu or Settings closes. Esc goes one step back at a time. The edge of the list can be moved with the arrow keys, and ⌃↩ opens the menu at the caret. In Settings, Tab scrolls to what it reaches.
+
 The menu bar holds every general command. A pointer that rests on a sign is told what it is, and its shortcut.
 
 ### The right-click menu
@@ -281,6 +285,7 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Font.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
 - **Text size, space between lines** (Close 1.4, Normal 1.57, Open 1.8) **and line length** (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
+- **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
 - **A choice between two or three things that have a sign** lies in a tray, where a slip of paper slides under the chosen one. A choice between plain words has the accent line.
