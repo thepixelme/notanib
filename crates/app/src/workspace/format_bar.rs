@@ -5,9 +5,12 @@ use super::*;
 use crate::editor::Styles;
 use notanib_core::format::{Block, is_address};
 use notanib_core::markdown::Kind;
+use notanib_core::table::TableEdit;
 
 /// Narrower than this, the line has only what is used most. The menu has all.
 const ROOM_FOR_ALL: f32 = 720.;
+/// And with this much it has what can be put into a note too.
+const ROOM_FOR_MORE: f32 = 890.;
 const BAR_HEIGHT: f32 = 36.;
 
 /// Asks where a link goes, above the note.
@@ -31,7 +34,46 @@ pub(super) struct LinkLine {
 enum Does {
     Block(Block),
     Kind(Kind),
+    Line,
+    Table,
+    Picture,
+    Edit(TableEdit),
 }
+
+/// In a table there are no headings or lists, but there are rows and columns.
+const IN_TABLE: [(&str, &str, Does, bool); 4] = [
+    (
+        "Add row",
+        "Add a row below",
+        Does::Edit(TableEdit::RowBelow),
+        true,
+    ),
+    (
+        "Add column",
+        "Add a column after",
+        Does::Edit(TableEdit::ColumnAfter),
+        true,
+    ),
+    (
+        "Delete row",
+        "Delete row",
+        Does::Edit(TableEdit::DeleteRow),
+        false,
+    ),
+    (
+        "Delete column",
+        "Delete column",
+        Does::Edit(TableEdit::DeleteColumn),
+        false,
+    ),
+];
+
+/// Things that are put into a note.
+const MORE: [(&str, &str, Does, bool); 3] = [
+    ("Line", "Insert a line", Does::Line, false),
+    ("Table", "Insert a table", Does::Table, false),
+    ("Picture", "Insert a picture", Does::Picture, false),
+];
 
 /// The button's name, what a screen reader calls it, what it does, and whether
 /// a narrow window has it.
@@ -74,6 +116,7 @@ impl Styles {
             Does::Block(Block::Quote) => self.quote,
             Does::Block(Block::Text) => self.block == Block::Text && !self.quote,
             Does::Block(block) => self.block == block,
+            _ => false,
         }
     }
 }
@@ -124,6 +167,12 @@ impl Workspace {
             Does::Block(block) => note
                 .editor
                 .update(cx, |editor, cx| editor.set_block(block, cx)),
+            Does::Line => note.editor.update(cx, |editor, cx| editor.insert_line(cx)),
+            Does::Table => note.editor.update(cx, |editor, cx| editor.insert_table(cx)),
+            Does::Picture => self.insert_picture(&InsertPicture, window, cx),
+            Does::Edit(edit) => note
+                .editor
+                .update(cx, |editor, cx| editor.edit_table(edit, cx)),
         }
         cx.notify();
     }
@@ -145,23 +194,37 @@ impl Workspace {
         } else {
             0.
         };
-        let all = window.viewport_size().width >= px(ROOM_FOR_ALL + list);
-        let groups = BUTTONS.iter().enumerate().map(|(ix, group)| {
-            let shown = group.iter().filter(|(.., often)| all || *often);
-            div()
-                .flex()
-                .flex_none()
-                .when(ix > 0, |el| el.ml(px(if all { 12. } else { 4. })))
-                .children(shown.map(|(name, label, does, _)| {
-                    let on = styles.has(*does);
-                    tool(name, label, on, theme)
-                        .when(*name == "B", |el| el.font_weight(FontWeight::BOLD))
-                        .when(*name == "I", |el| el.italic())
-                        .when(*name == "S", |el| el.line_through())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.format(*does, window, cx);
-                        }))
-                }))
+        let room = window.viewport_size().width - px(list);
+        let (all, more) = (room >= px(ROOM_FOR_ALL), room >= px(ROOM_FOR_MORE));
+        let this = cx.weak_entity();
+        let in_table = styles.table;
+        let groups = swap("tools", in_table, motion::HOVER, move |in_table| {
+            let groups: Vec<&[_]> = if *in_table {
+                vec![BUTTONS[1], &IN_TABLE]
+            } else if more {
+                BUTTONS.into_iter().chain([&MORE[..]]).collect()
+            } else {
+                BUTTONS.to_vec()
+            };
+            let groups = groups.into_iter().enumerate().map(|(ix, group)| {
+                let shown = group.iter().filter(|(.., often)| all || *often);
+                div()
+                    .flex()
+                    .flex_none()
+                    .when(ix > 0, |el| el.ml(px(if all { 12. } else { 4. })))
+                    .children(shown.map(|(name, label, does, _)| {
+                        let (on, this) = (styles.has(*does), this.clone());
+                        tool(name, label, on, theme)
+                            .when(*name == "B", |el| el.font_weight(FontWeight::BOLD))
+                            .when(*name == "I", |el| el.italic())
+                            .when(*name == "S", |el| el.line_through())
+                            .on_click(move |_, window, cx| {
+                                this.update(cx, |this, cx| this.format(*does, window, cx))
+                                    .ok();
+                            })
+                    }))
+            });
+            div().flex().children(groups).into_any_element()
         });
         let source = self.state.source;
         let view = tool("Markdown", "Show Markdown", source, theme).on_click(cx.listener(
@@ -180,7 +243,7 @@ impl Workspace {
             .h(px(BAR_HEIGHT))
             .px(px(14.))
             .overflow_hidden()
-            .child(div().flex().children(groups))
+            .child(groups)
             .child(view);
         // It rises from the window's foot, and the page makes room as it does.
         Some(

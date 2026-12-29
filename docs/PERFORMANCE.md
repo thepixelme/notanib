@@ -271,3 +271,15 @@ In a short note that is 0.2 ms more for a key, and 0.4 for the slowest in a hund
 **At rest** no frame is asked for. A test sets off every movement, counts frames until nothing asks for another, and fails if it goes on.
 
 **Not measured:** movement on a real display, at 60 or 120 Hz, and the processor at rest in a real window since this change.
+
+## After the rest of Markdown
+
+2026-12-29, against the build just before it, in turns, 5 runs each:
+
+| | Before | After |
+| --- | --- | --- |
+| Typing, 10 KB | 1.92 / 2.86 | 2.02 / 3.05 |
+| Typing, 10 MB | 2.64 / 3.57 | 2.80 / 3.69 |
+| Typing, dense | 2.19 / 2.85 | 1.99 / 2.57 |
+
+Typing in a 1 MB note was measured shortly before the last change, at 0.80 before and 0.68 after. Reading a whole note again takes about a fifth to a half longer in long notes, 32 ms instead of 26 for 10 MB. It happens in the background there. **Not measured:** a note with a very long table or many large pictures.

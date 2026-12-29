@@ -646,7 +646,7 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
             self.let_go(cx);
-            self.path_changed(window);
+            self.path_changed(window, cx);
             let next = next.min(self.listed.len().saturating_sub(1));
             match self.listed.get(next).map(|ix| self.notes[*ix].path.clone()) {
                 Some(path) => self.go_to(&path, on_page, window, cx),

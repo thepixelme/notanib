@@ -10,6 +10,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -21,7 +22,14 @@ const TIGHTEST: usize = 400;
 /// The parts of the last frame, so that the next doesn't set again what is still
 /// there. Between two frames mostly one line changes, or none.
 #[derive(Default)]
-pub struct Parts(RefCell<HashMap<SharedString, Vec<Kept>>>);
+pub struct Parts {
+    kept: RefCell<HashMap<SharedString, Vec<Kept>>>,
+    /// The edges of the columns of each table, by what it says and how it is set.
+    tables: RefCell<HashMap<u64, Edges>>,
+}
+
+/// Where the columns are, and whether that was asked for since the last frame.
+type Edges = (Rc<[Pixels]>, bool);
 
 struct Kept {
     runs: Vec<TextRun>,
@@ -49,7 +57,7 @@ impl Parts {
         if text.len() > Self::LONGEST {
             return Rc::new(Part::shape(text, runs, sizes, wrap, window));
         }
-        let mut parts = self.0.borrow_mut();
+        let mut parts = self.kept.borrow_mut();
         let kept = parts.get_mut(&text).and_then(|kept| {
             kept.iter_mut()
                 .find(|kept| kept.wrap == wrap && kept.sizes == *sizes && kept.runs == runs)
@@ -74,10 +82,23 @@ impl Parts {
 
     /// Lets go of what the frame now shaped had no use for.
     pub fn end_frame(&self) {
-        self.0.borrow_mut().retain(|_, kept| {
+        self.kept.borrow_mut().retain(|_, kept| {
             kept.retain_mut(|kept| std::mem::take(&mut kept.used));
             !kept.is_empty()
         });
+        self.tables
+            .borrow_mut()
+            .retain(|_, (_, used)| std::mem::take(used));
+    }
+
+    pub fn table(&self, key: u64, measure: impl FnOnce() -> Rc<[Pixels]>) -> Rc<[Pixels]> {
+        if let Some((edges, used)) = self.tables.borrow_mut().get_mut(&key) {
+            *used = true;
+            return edges.clone();
+        }
+        let edges = measure();
+        self.tables.borrow_mut().insert(key, (edges.clone(), true));
+        edges
     }
 }
 
@@ -89,7 +110,23 @@ pub struct Sizes {
     pub code_family: SharedString,
     /// How much closer together the letters stand than the font has them.
     pub tight: Pixels,
+    /// What is small and stands above the line, or below it.
+    pub small: Vec<(Range<usize>, Shift)>,
+    /// Each row is moved on its own, so it is drawn on its own.
+    pub apart: bool,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shift {
+    Raised,
+    Lowered,
+}
+
+/// Raised and lowered letters next to the others: their size, and how far up
+/// they go.
+const SMALL: f32 = 0.68;
+const RAISED: f32 = 0.36;
+const LOWERED: f32 = -0.14;
 
 impl Sizes {
     fn of(&self, run: &TextRun) -> Pixels {
@@ -97,6 +134,17 @@ impl Sizes {
             self.code
         } else {
             self.words
+        }
+    }
+
+    /// The size of the text at a place, and how far up it stands.
+    fn at(&self, at: usize, run: &TextRun) -> (Pixels, Pixels) {
+        let size = self.of(run);
+        let small = self.small.iter().find(|(range, _)| range.contains(&at));
+        match small {
+            Some((_, Shift::Raised)) => (size * SMALL, size * RAISED),
+            Some((_, Shift::Lowered)) => (size * SMALL, size * LOWERED),
+            None => (size, px(0.)),
         }
     }
 }
@@ -115,7 +163,16 @@ enum Drawing {
     /// All of one size. GPUI wraps and draws it.
     Even(WrappedLine),
     /// Pieces of several sizes, each with its row and its place in it.
-    Mixed(Vec<(usize, Pixels, ShapedLine)>),
+    Mixed(Vec<Piece>),
+}
+
+#[derive(Clone)]
+struct Piece {
+    row: usize,
+    x: Pixels,
+    /// How far up from the line it stands.
+    up: Pixels,
+    line: ShapedLine,
 }
 
 impl Part {
@@ -127,7 +184,7 @@ impl Part {
         window: &Window,
     ) -> Self {
         let tight = sizes.tight > px(0.) && text.len() <= TIGHTEST;
-        if tight
+        if (tight || sizes.apart || !sizes.small.is_empty())
             && let Some(part) = Self::tight(&text, runs, sizes, wrap, window)
                 .or_else(|| Self::mixed(&text, runs, sizes, wrap, window))
         {
@@ -168,7 +225,7 @@ impl Part {
         window: &Window,
     ) -> Option<Self> {
         let size = sizes.of(runs.first()?);
-        if runs.iter().any(|run| sizes.of(run) != size) {
+        if !sizes.small.is_empty() || runs.iter().any(|run| sizes.of(run) != size) {
             return None;
         }
         let mut line = window
@@ -184,7 +241,12 @@ impl Part {
             text: text.clone(),
             layout: Arc::clone(&line),
             breaks: Vec::new(),
-            drawing: Drawing::Mixed(vec![(0, px(0.), line)]),
+            drawing: Drawing::Mixed(vec![Piece {
+                row: 0,
+                x: px(0.),
+                up: px(0.),
+                line,
+            }]),
         })
     }
 
@@ -209,12 +271,21 @@ impl Part {
         };
         let mut lines = Vec::new();
         let mut at = 0;
-        for runs in runs.chunk_by(|a, b| sizes.of(a) == sizes.of(b)) {
+        let mut start = 0;
+        let placed: Vec<_> = runs
+            .iter()
+            .map(|run| {
+                let place = sizes.at(start, run);
+                start += run.len;
+                (run.clone(), place)
+            })
+            .collect();
+        for placed in placed.chunk_by(|a, b| a.1 == b.1) {
+            let (size, up) = placed[0].1;
+            let runs: Vec<TextRun> = placed.iter().map(|(run, _)| run.clone()).collect();
             let end = at + runs.iter().map(|run| run.len).sum::<usize>();
             let piece = SharedString::from(text[at..end].to_owned());
-            let mut line = window
-                .text_system()
-                .shape_line(piece, sizes.of(&runs[0]), runs, None);
+            let mut line = window.text_system().shape_line(piece, size, &runs, None);
             if tight > px(0.) {
                 tighten(&mut line, tight);
             }
@@ -225,7 +296,7 @@ impl Part {
             }
             let left = layout.width;
             layout.width += line.width();
-            lines.push((left, line));
+            lines.push((left, up, line));
             at = end;
         }
         let glyphs = layout.runs.iter().flat_map(|run| run.glyphs.iter());
@@ -247,12 +318,14 @@ impl Part {
         })
     }
 
-    /// Draws every row, with each piece's letters standing on `baseline`.
+    /// Draws every row, with each piece's letters standing on `baseline`, and as
+    /// far to the right as `shifts` says.
     pub fn paint(
         &self,
         origin: Point<Pixels>,
         row_height: Pixels,
         baseline: Pixels,
+        shifts: &[Pixels],
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -262,12 +335,15 @@ impl Part {
         };
         let result = match &self.drawing {
             Drawing::Even(line) => {
-                let origin = origin + point(px(0.), shift(line.ascent(), line.descent()));
+                let right = shifts.first().copied().unwrap_or_default();
+                let origin = origin + point(right, shift(line.ascent(), line.descent()));
                 line.paint(origin, row_height, TextAlign::Left, None, window, cx)
             }
-            Drawing::Mixed(pieces) => pieces.iter().try_for_each(|(row, x, line)| {
-                let y = row_height * *row as f32 + shift(line.ascent, line.descent);
-                let origin = origin + point(*x, y);
+            Drawing::Mixed(pieces) => pieces.iter().try_for_each(|piece| {
+                let Piece { row, x, up, line } = piece;
+                let y = row_height * *row as f32 + shift(line.ascent, line.descent) - *up;
+                let right = shifts.get(*row).copied().unwrap_or_default();
+                let origin = origin + point(*x + right, y);
                 line.paint(origin, row_height, TextAlign::Left, None, window, cx)
             }),
         };
@@ -413,29 +489,28 @@ fn last_break(row: &str, run: &TextRun, window: &Window) -> Option<usize> {
 }
 
 /// Cuts pieces that reach over the end of a row, and places each in its row.
-fn cut(
-    lines: &[(Pixels, ShapedLine)],
-    breaks: &[(usize, Pixels)],
-) -> Vec<(usize, Pixels, ShapedLine)> {
+fn cut(lines: &[(Pixels, Pixels, ShapedLine)], breaks: &[(usize, Pixels)]) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let (mut row, mut start) = (0, 0);
     let mut left = px(0.);
-    for (x, line) in lines {
+    for (x, up, line) in lines {
+        let up = *up;
         let mut cursor = line.cursor();
         while let Some((ix, along)) = breaks.get(row).copied()
             && ix < start + line.len()
         {
-            let at = *x + cursor.x_offset() - left;
-            let piece = cursor.take_until(ix - start);
-            if piece.len() > 0 {
-                pieces.push((row, at, piece));
+            let x = *x + cursor.x_offset() - left;
+            let line = cursor.take_until(ix - start);
+            if line.len() > 0 {
+                pieces.push(Piece { row, x, up, line });
             }
             row += 1;
             left = along;
         }
-        let at = *x + cursor.x_offset() - left;
-        pieces.push((row, at, cursor.take_until(line.len())));
+        let x = *x + cursor.x_offset() - left;
         start += line.len();
+        let line = cursor.take_until(line.len());
+        pieces.push(Piece { row, x, up, line });
     }
     pieces
 }
@@ -480,6 +555,8 @@ mod tests {
                         code: px(code),
                         code_family: "Code".into(),
                         tight: px(0.),
+                        small: Vec::new(),
+                        apart: false,
                     };
                     let text = SharedString::from(text);
                     Part::shape(text, &runs, &sizes, Some(px(wrap as f32 + 0.5)), window)
@@ -496,11 +573,11 @@ mod tests {
                 // Nothing is lost in the cutting, and nothing overlaps.
                 let drawn: String = pieces
                     .iter()
-                    .map(|(_, _, line)| line.text.as_ref())
+                    .map(|piece| piece.line.text.as_ref())
                     .collect();
                 assert_eq!(drawn, text);
                 let mut end = (0, px(0.));
-                for (row, x, line) in pieces {
+                for Piece { row, x, line, .. } in pieces {
                     let start = if *row > end.0 { px(0.) } else { end.1 };
                     assert!((*x - start).abs() < px(0.01), "{text:?} at {wrap}");
                     end = (*row, *x + line.width());
@@ -527,6 +604,8 @@ mod tests {
             code: px(17.),
             code_family: "Code".into(),
             tight: px(0.),
+            small: Vec::new(),
+            apart: false,
         };
         let parts = Parts::default();
         cx.update(|window, _| {
@@ -549,9 +628,9 @@ mod tests {
             parts.end_frame();
             assert!(Rc::ptr_eq(&first, &shape("some words", 0., 20., 300.)));
             parts.end_frame();
-            assert_eq!(parts.0.borrow().len(), 1);
+            assert_eq!(parts.kept.borrow().len(), 1);
             parts.end_frame();
-            assert!(parts.0.borrow().is_empty());
+            assert!(parts.kept.borrow().is_empty());
         });
     }
 
@@ -572,6 +651,8 @@ mod tests {
                 code: px(30.),
                 code_family: "Code".into(),
                 tight: px(1.5),
+                small: Vec::new(),
+                apart: false,
             };
             let (quick, sure, loose) = cx.update(|window, _| {
                 let (text, runs) = (SharedString::from(text), std::slice::from_ref(&run));

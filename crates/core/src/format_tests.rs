@@ -1,21 +1,31 @@
 use super::*;
-use crate::markdown::Highlights;
+use crate::markdown::{Align, Highlights};
+use crate::table::TableEdit;
 use crate::{Merge, Selection};
 use proptest::prelude::*;
 
 /// A note as the formatted view edits it. `|` is the caret, or `<` and `>`
 /// around the selection, as `‹` and `›` where the text has its own.
-struct Desk {
-    buffer: Buffer,
-    marks: Highlights,
-    selection: Selection,
+pub(crate) struct Desk {
+    pub buffer: Buffer,
+    pub marks: Highlights,
+    pub selection: Selection,
     style: Option<Vec<Kind>>,
+    /// The caret is `¦`, for there are bars in the text.
+    bars: bool,
 }
 
 impl Desk {
-    fn new(shown: &str) -> Self {
-        let (text, selection) = if let Some(at) = shown.find('|') {
-            (shown.replacen('|', "", 1), Selection::caret(at))
+    pub(crate) fn new(shown: &str) -> Self {
+        let bars = shown.contains('¦');
+        let caret = shown
+            .find(if bars { '¦' } else { '|' })
+            .filter(|_| !shown.contains('‹'));
+        let (text, selection) = if let Some(at) = caret {
+            (
+                shown.replacen(if bars { '¦' } else { '|' }, "", 1),
+                Selection::caret(at),
+            )
         } else {
             let anchor = shown.find('‹').unwrap();
             let text = shown.replacen('‹', "", 1);
@@ -27,17 +37,18 @@ impl Desk {
             buffer: Buffer::new(Rope::from(text)),
             selection,
             style: None,
+            bars,
         }
     }
 
-    fn page(&self) -> Page<'_> {
+    pub(crate) fn page(&self) -> Page<'_> {
         Page {
             buffer: &self.buffer,
             marks: &self.marks,
         }
     }
 
-    fn make(&mut self, change: Change) {
+    pub(crate) fn make(&mut self, change: Change) {
         self.buffer.replace(
             change.range,
             &change.text,
@@ -50,11 +61,11 @@ impl Desk {
         self.marks = highlight(&self.buffer.rope().to_string());
     }
 
-    fn shown(&self) -> String {
+    pub(crate) fn shown(&self) -> String {
         let mut text = self.buffer.rope().to_string();
         let range = self.selection.range();
         if range.is_empty() {
-            text.insert(range.start, '|');
+            text.insert(range.start, if self.bars { '¦' } else { '|' });
         } else {
             text.insert(range.end, '›');
             text.insert(range.start, '‹');
@@ -63,7 +74,7 @@ impl Desk {
     }
 
     /// Types letter by letter, as a person does.
-    fn typed(mut self, text: &str) -> Self {
+    pub(crate) fn typed(mut self, text: &str) -> Self {
         for letter in text.chars() {
             let range = self.selection.range();
             let change = if letter == '\n' {
@@ -78,7 +89,7 @@ impl Desk {
         self
     }
 
-    fn backspace(mut self) -> Self {
+    pub(crate) fn backspace(mut self) -> Self {
         let at = self.selection.head;
         let range = self.selection.range();
         let special = range
@@ -115,7 +126,7 @@ impl Desk {
         self
     }
 
-    fn block(mut self, block: Block) -> Self {
+    pub(crate) fn block(mut self, block: Block) -> Self {
         let change = self.page().set_block(self.selection, block);
         self.make(change);
         self
@@ -325,14 +336,10 @@ fn a_task_is_ticked_in_place() {
     assert_eq!(Desk::new("- a|").page().tick(0, Selection::caret(0)), None);
 }
 
-fn note() -> impl Strategy<Value = String> {
-    "([a-c ế]|\\*\\*|\\*|`|~~|\\[a\\]\\(b\\)|\\\\\\*|\n|\r\n|\n- |\n  - |\n1\\. |\n- \\[ \\] |\n> |\n# |\n```\n|\n\n---\n|  ){0,24}"
-}
-
 proptest! {
     /// Read as letters and written back, a note is the same to the byte.
     #[test]
-    fn letters_are_written_back_as_they_were(text in note()) {
+    fn letters_are_written_back_as_they_were(text in crate::markdown::any_note()) {
         let marks = highlight(&text);
         let buffer = Buffer::new(Rope::from(text.as_str()));
         let page = Page { buffer: &buffer, marks: &marks };
@@ -344,12 +351,12 @@ proptest! {
     /// letters that were in the way are gone.
     #[test]
     fn everything_is_undone_in_one_step(
-        text in note(), a in 0usize..80, b in 0usize..80, what in 0usize..22,
+        text in crate::markdown::any_note(), a in 0usize..80, b in 0usize..80, what in 0usize..41,
     ) {
         let buffer = Buffer::new(Rope::from(text.as_str()));
         let selection = Selection { anchor: buffer.snap(a), head: buffer.snap(b) };
         let mut desk = Desk {
-            marks: highlight(&text), buffer, selection, style: None,
+            marks: highlight(&text), buffer, selection, style: None, bars: false,
         };
         let page = desk.page();
         let range = selection.range();
@@ -371,6 +378,21 @@ proptest! {
             18 => Some(page.write(range.clone(), "", None)),
             19 => Some(page.write(range.clone(), " ", None)),
             20 => Some(page.write(range.clone(), "x", Some(&[Kind::Strong]))),
+            21 => Some(page.insert_rule(selection)),
+            22 => Some(page.insert_table(selection, 2, 2)),
+            23 => page.insert_footnote(selection),
+            24 => Some(page.insert_picture(selection, "a", "b c.png")),
+            25 => Some(page.set_block(selection, Block::Box(BoxKind::Tip))),
+            26 => page.edit_table(selection, TableEdit::RowAbove),
+            27 => page.edit_table(selection, TableEdit::RowBelow),
+            28 => page.edit_table(selection, TableEdit::ColumnBefore),
+            29 => page.edit_table(selection, TableEdit::ColumnAfter),
+            30 => page.edit_table(selection, TableEdit::Align(Align::Center)),
+            31 => page.edit_table(selection, TableEdit::DeleteRow),
+            32 => page.edit_table(selection, TableEdit::DeleteColumn),
+            33 => page.edit_table(selection, TableEdit::DeleteTable),
+            34 => Some(page.write(range.clone(), "a\n|b", None)),
+            35 => Some(page.write(range.clone(), "-", None)),
             _ => Some(page.write(range.clone(), "ế", None)),
         };
         if let Some(change) = change {
@@ -393,7 +415,7 @@ proptest! {
         let buffer = Buffer::new(Rope::from(words.as_str()));
         let selection = Selection { anchor: buffer.snap(a), head: buffer.snap(b) };
         if selection.is_empty() { return Ok(()) }
-        let mut desk = Desk { marks: highlight(&words), buffer, selection, style: None };
+        let mut desk = Desk { marks: highlight(&words), buffer, selection, style: None, bars: false };
         let Some(change) = desk.page().toggle(selection, kind) else { return Ok(()) };
         desk.make(change);
         prop_assert_eq!(desk.page().shown(0), words.clone());
@@ -414,4 +436,54 @@ proptest! {
         prop_assert_eq!(after.trim(), after.trim_matches(['*', '`', ' ']));
         prop_assert!(after.len() <= before.len() + new.len());
     }
+}
+
+#[test]
+fn three_dashes_are_a_line_wherever_they_are_typed() {
+    assert_eq!(typed("|", "---"), "---|");
+    assert_eq!(typed("words|", "\n---"), "words\n\n---|");
+    assert_eq!(typed("> words|", "\n---"), "> words\n>\n> ---|");
+    assert_eq!(typed("words|", "\n---\nmore"), "words\n\n---\nmore|");
+    // The other line under words is only ever meant.
+    assert_eq!(typed("words|", "\n==="), "words\n===|");
+    // Nothing above it to be a heading.
+    assert_eq!(typed("# a|", "\n---"), "# a\n---|");
+    let desk = Desk::new("a|").typed("\n---");
+    assert_eq!(desk.page().line(2).kind, LineKind::Rule);
+}
+
+#[test]
+fn a_heading_with_a_line_under_it_is_one_thing() {
+    assert_eq!(typed("One| two\n===\nb", "\n"), "One\n===\n| two\nb");
+    assert_eq!(typed("One|\n---\nb", "\nx"), "One\n---\nx|\nb");
+    let block = |from: &str, block| Desk::new(from).block(block).shown();
+    assert_eq!(block("One|\n===\nb", Block::Text), "One|\nb");
+    assert_eq!(block("One|\n---\nb", Block::Heading(3)), "### One|\nb");
+    assert_eq!(Desk::new("|One\n===\nb").backspace().shown(), "|One\nb");
+    // Without its last letter, nothing is left of it.
+    assert_eq!(Desk::new("O|\n===\nb").backspace().shown(), "|\nb");
+}
+
+#[test]
+fn a_box_is_put_on_and_taken_off() {
+    let set = |from: &str, kind| Desk::new(from).block(Block::Box(kind)).shown();
+    assert_eq!(set("a|", BoxKind::Note), "> [!NOTE]\n> a|");
+    assert_eq!(set("> a|", BoxKind::Tip), "> [!TIP]\n> a|");
+    assert_eq!(
+        set("> [!TIP]\n> a|", BoxKind::Warning),
+        "> [!WARNING]\n> a|"
+    );
+    assert_eq!(set("> [!TIP]\n> a|\n> b", BoxKind::Tip), "a|\nb");
+}
+
+#[test]
+fn a_sign_goes_whole() {
+    assert_eq!(Desk::new("a &copy;|b").backspace().shown(), "a |b");
+    assert_eq!(typed("a &copy;|b", "x"), "a &copy;x|b");
+    assert_eq!(
+        Desk::new("a[^1]|\n\n[^1]: b").backspace().shown(),
+        "a|\n\n[^1]: b"
+    );
+    assert_eq!(Desk::new("a <b>b|</b>").backspace().shown(), "a |");
+    assert_eq!(typed("<u>a|</u> b", "c"), "<u>ac|</u> b");
 }

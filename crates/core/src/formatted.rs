@@ -2,7 +2,7 @@
 //! where the caret may stand in what is left.
 //!
 //! Nothing here changes the text. A mark is left out only if the parser says it
-//! is one. Tables, images, HTML and anything half typed stay as written.
+//! is one. Blocks of HTML and anything half typed stay as written.
 //!
 //! Beside a mark that isn't shown, one place on the page is two in the file.
 //! The caret takes the one before, so that writing goes on as the letter to the
@@ -10,7 +10,7 @@
 
 use crate::buffer::Buffer;
 use crate::fold::Query;
-use crate::markdown::{self, Cut, Highlights, Role, Style};
+use crate::markdown::{self, BoxKind, Cell, Cut, Highlights, Role, Style};
 use crop::Rope;
 use std::ops::Range;
 
@@ -24,6 +24,8 @@ pub enum Mark {
     Number(u64),
     /// And whether it is done.
     Task(bool),
+    /// A footnote, and its number.
+    Note(usize),
 }
 
 impl Mark {
@@ -43,6 +45,15 @@ pub enum LineKind {
     /// The line that opens a block of code, and the language it names.
     Opening(Range<usize>),
     Closing,
+    /// The line under a heading or under the first row of a table. What it says
+    /// is shown above it.
+    Under,
+    /// The line that makes a quote a box, and of which kind.
+    Title(BoxKind),
+    /// Nothing but the picture with this number.
+    Picture(usize),
+    /// Cells of the table with this number, and which of its rows it is.
+    Row(usize, usize),
 }
 
 /// A line of the note as the formatted view shows it. Every range counts from
@@ -64,34 +75,103 @@ pub struct LineView {
     pub quote: usize,
     /// Marks among the words. In order, and never overlapping.
     pub cuts: Vec<Cut>,
+    /// The cells of a row.
+    pub cells: Vec<Cell>,
+    /// For a heading with a line under it: that line, and the break before it.
+    pub under: Option<Range<usize>>,
+    /// The kind of box it is in.
+    pub boxed: Option<BoxKind>,
 }
 
 impl LineView {
     /// It has no words, so there is nothing in it to stand among.
     pub fn is_whole(&self) -> bool {
-        !matches!(self.kind, LineKind::Words | LineKind::Code)
+        !matches!(
+            self.kind,
+            LineKind::Words | LineKind::Code | LineKind::Row(..)
+        )
     }
 
-    /// What isn't shown, in order.
-    pub fn hidden(&self) -> impl Iterator<Item = Range<usize>> + '_ {
-        let whole = self.is_whole().then(|| self.range.clone());
-        let lead = (!self.is_whole() && !self.lead.is_empty()).then(|| self.lead.clone());
-        let cuts = self.cuts.iter().map(|cut| cut.range.clone());
+    /// The caret goes over it and never onto it, unless the note ends there.
+    pub fn is_passed(&self) -> bool {
+        self.leads() || self.follows()
+    }
+
+    /// It belongs to the line after it.
+    pub fn leads(&self) -> bool {
+        matches!(self.kind, LineKind::Opening(_) | LineKind::Title(_))
+    }
+
+    /// It belongs to the line before it.
+    pub fn follows(&self) -> bool {
+        matches!(self.kind, LineKind::Closing | LineKind::Under)
+    }
+
+    /// The caret stands beside it.
+    pub fn is_thing(&self) -> bool {
+        matches!(self.kind, LineKind::Rule | LineKind::Picture(_))
+    }
+
+    /// What isn't shown as it is, in order.
+    pub fn hidden(&self) -> impl Iterator<Item = Gone> + '_ {
+        let whole = self.is_whole().then(|| Gone::plain(self.range.clone()));
+        let lead = !self.is_whole() && !self.lead.is_empty();
+        let lead = lead.then(|| Gone::plain(self.lead.clone()));
+        let cuts = self.cuts.iter().map(|cut| Gone {
+            range: cut.range.clone(),
+            show: cut.show().to_owned(),
+            style: cut.style(),
+        });
         whole.into_iter().chain(lead).chain(cuts)
     }
 
     pub fn map(&self) -> Hidden {
+        let lead = if self.is_whole() {
+            0
+        } else {
+            self.lead.end - self.range.start
+        };
+        Hidden::new(lead, self.hidden(), self.range.start)
+    }
+
+    /// The same for one cell of a row, as if it were all there is in the line.
+    pub fn cell_map(&self, cell: &Cell) -> Hidden {
+        let before = Gone::plain(self.range.start..cell.start);
+        let after = Gone::plain(cell.room..self.range.end);
+        let inside = self
+            .hidden()
+            .filter(|gone| gone.range.start >= cell.start && gone.range.end <= cell.room);
+        let all = [before]
+            .into_iter()
+            .chain(inside)
+            .chain([after])
+            .filter(|gone| !gone.range.is_empty());
         let start = self.range.start;
-        Hidden {
-            lead: if self.is_whole() {
-                0
-            } else {
-                self.lead.end - start
-            },
-            ranges: self
-                .hidden()
-                .map(|hidden| hidden.start - start..hidden.end - start)
-                .collect(),
+        Hidden::new(cell.start - start, all, start)
+    }
+
+    /// The cell a place is in, or the next one.
+    pub fn cell_at(&self, at: usize) -> Option<usize> {
+        let cell = self.cells.iter().position(|cell| at <= cell.room);
+        cell.or(self.cells.len().checked_sub(1))
+    }
+}
+
+/// Part of a line that isn't shown as it is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    pub range: Range<usize>,
+    /// What is there instead. Mostly nothing.
+    pub show: String,
+    pub style: Style,
+}
+
+impl Gone {
+    fn plain(range: Range<usize>) -> Self {
+        Self {
+            range,
+            show: String::new(),
+            style: Style::PLAIN,
         }
     }
 }
@@ -103,20 +183,39 @@ pub struct Hidden {
     /// What comes before the words.
     lead: usize,
     /// All of it, in order.
-    ranges: Vec<Range<usize>>,
+    gone: Vec<Gone>,
 }
 
 impl Hidden {
-    pub fn ranges(&self) -> &[Range<usize>] {
-        &self.ranges
+    fn new(lead: usize, gone: impl Iterator<Item = Gone>, start: usize) -> Self {
+        Self {
+            lead,
+            gone: gone
+                .map(|gone| Gone {
+                    range: gone.range.start - start..gone.range.end - start,
+                    ..gone
+                })
+                .collect(),
+        }
+    }
+
+    pub fn gone(&self) -> &[Gone] {
+        &self.gone
     }
 
     /// Where a place in the file is on the page.
     pub fn on_page(&self, at: usize) -> usize {
-        let before = self.ranges.iter().take_while(|hidden| hidden.start < at);
-        at - before
-            .map(|hidden| hidden.end.min(at) - hidden.start)
-            .sum::<usize>()
+        let mut page = at;
+        for Gone { range, show, .. } in &self.gone {
+            if range.start >= at {
+                break;
+            }
+            page -= range.end.min(at) - range.start;
+            if range.end <= at {
+                page += show.len();
+            }
+        }
+        page
     }
 
     /// Where a place on the page is in the file. Beside a mark, before it.
@@ -133,11 +232,19 @@ impl Hidden {
 
     fn find(&self, at: usize, passes: impl Fn(&Range<usize>, usize) -> bool) -> usize {
         let mut at = at;
-        for hidden in &self.ranges {
-            if !passes(hidden, at) {
+        for Gone { range, show, .. } in &self.gone {
+            if show.is_empty() {
+                if !passes(range, at) {
+                    break;
+                }
+                at += range.len();
+            } else if at >= range.start + show.len() {
+                at = at - show.len() + range.len();
+            } else {
+                // In the middle of a sign there is no place.
+                at = at.min(range.start);
                 break;
             }
-            at += hidden.len();
         }
         at
     }
@@ -146,9 +253,10 @@ impl Hidden {
     pub fn show(&self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         let mut at = 0;
-        for hidden in &self.ranges {
-            out += &text[at..hidden.start.max(at)];
-            at = hidden.end;
+        for Gone { range, show, .. } in &self.gone {
+            out += &text[at..range.start.max(at)];
+            out += show;
+            at = range.end;
         }
         out + &text[at..]
     }
@@ -208,6 +316,13 @@ impl Page<'_> {
         if view.quote == 0 && spans.iter().any(|span| span.style.has(Style::QUOTE)) {
             view.quote = 1;
         }
+        let boxes = &self.marks.boxes;
+        let boxed = boxes.partition_point(|it| it.line.start <= start);
+        if let Some(it) = boxed.checked_sub(1).map(|ix| &boxes[ix])
+            && start <= it.range.end
+        {
+            view.boxed = Some(it.kind);
+        }
         view.lead.end = start + quotes;
         view.body = start + quotes;
         view.mark_at = start + quotes + blank(quotes);
@@ -220,6 +335,18 @@ impl Page<'_> {
         {
             view.kind = LineKind::Rule;
             view.lead = start..start;
+            return view;
+        }
+        if let Some(kind) = self.special(&view, text) {
+            view.kind = kind;
+            if view.is_whole() {
+                view.lead = start..start;
+                return view;
+            }
+            let (first, cuts) = self.row_cuts(&view, text);
+            view.lead.end = first;
+            view.cuts = cuts.0;
+            view.cells = cuts.1;
             return view;
         }
         if block {
@@ -249,15 +376,47 @@ impl Page<'_> {
                 .item_at(start + at)
                 .map_or(1, |item| self.marks.items[item].depth);
             view.lead.end = start + at + len;
+        } else if let Some(note) = self.note_at(start + at)
+            && note.range.start == start + at
+            && note.words <= range.end
+        {
+            view.mark = Mark::Note(note.number);
+            view.depth = 1;
+            view.lead.end = note.words;
         } else if at < text.len() || at > quotes {
             view.depth = self
                 .marks
                 .item_at(start)
                 .map_or(0, |item| self.marks.items[item].depth);
+            let words = at < text.len();
+            view.depth += usize::from(words && self.note_at(start + at).is_some());
             if view.depth > 0 {
                 // Its place in the item is shown by where it stands.
                 view.lead.end = start + at;
             }
+        }
+        if let Some(under) = self.under(start + at)
+            && at < text.len()
+        {
+            if view.mark == Mark::None {
+                view.mark = Mark::Heading(under.level);
+                view.lead.end = start + at;
+            }
+            let line = self.buffer.line_of(under.line.start.min(self.buffer.len()));
+            let above = self.buffer.line_range(line.saturating_sub(1)).end;
+            view.under = Some(above.min(under.line.end)..under.line.end);
+        }
+        if view.mark == Mark::None
+            && let Some(picture) = self.picture(start + at)
+            && !block
+            && text[self.marks.pictures[picture].range.end.min(range.end) - start..]
+                .trim()
+                .is_empty()
+            && self.marks.pictures[picture].range.end <= range.end
+        {
+            view.kind = LineKind::Picture(picture);
+            view.lead = start..start;
+            return view;
         }
         // Only if nothing else has been made of it: a heading or an item can
         // end with a mark that isn't a pair's.
@@ -276,18 +435,119 @@ impl Page<'_> {
             .cloned()
             .collect();
         if let Mark::Heading(_) = view.mark
+            && view.under.is_none()
             && let Some(span) = spans.last()
             && span.style.has(Style::SYNTAX.with(Style::HEADING))
             && span.range.start > first
             && let Some(cut) = closing_hashes(text, range.start)
             && span.range.start <= cut.start
         {
-            view.cuts.push(Cut {
-                range: cut,
-                role: Role::Escape,
-            });
+            view.cuts.push(Cut::new(cut, Role::Alone));
         }
         view
+    }
+
+    /// What a line is, if it is one of those that aren't told from their own
+    /// words: the line under something, the title of a box, a row.
+    fn special(&self, view: &LineView, text: &str) -> Option<LineKind> {
+        let start = view.range.start;
+        let marks = self.marks;
+        let under = marks.unders.partition_point(|it| it.line.start < start);
+        let lines_up = |line: &Range<usize>| line.start == start && line.end <= view.range.end;
+        // Right after an edit, what a line belongs to may be gone.
+        let (first, last) = (start == 0, view.range.end == self.buffer.len());
+        if marks.unders.get(under).is_some_and(|it| lines_up(&it.line)) && !first {
+            return Some(LineKind::Under);
+        }
+        let title = marks.boxes.partition_point(|it| it.line.start < start);
+        // One with nothing in it yet has no line to write on, so it stays.
+        if let Some(title) = marks.boxes.get(title)
+            && lines_up(&title.line)
+            && title.range.end > view.range.end
+            && !last
+        {
+            return Some(LineKind::Title(title.kind));
+        }
+        let table = marks
+            .tables
+            .partition_point(|it| it.range.start <= view.range.end);
+        let table = table.checked_sub(1)?;
+        let found = &marks.tables[table];
+        if lines_up(&found.under) && !first {
+            return Some(LineKind::Under);
+        }
+        let row = found.rows.partition_point(|row| row.range.start < start);
+        let row_found = found.rows.get(row)?;
+        let mut at = view.body;
+        let fits = row_found.range.start >= view.body
+            && row_found.range.end <= view.range.end
+            && !row_found.cells.is_empty()
+            // Moved along with an edit, they can be anywhere until the note is
+            // read again.
+            && row_found.cells.iter().all(|cell| {
+                let places = [cell.start, cell.words, cell.room];
+                places.iter().all(|place| {
+                    let ok = *place >= at
+                        && *place <= view.range.end
+                        && text.is_char_boundary(*place - start);
+                    at = *place;
+                    ok
+                })
+            });
+        fits.then_some(LineKind::Row(table, row))
+    }
+
+    /// Where the first cell of a row starts, the marks in the row, and the cells.
+    fn row_cuts(&self, view: &LineView, text: &str) -> (usize, (Vec<Cut>, Vec<Cell>)) {
+        let LineKind::Row(table, row) = view.kind else {
+            return (view.body, Default::default());
+        };
+        let cells = self.marks.tables[table].rows[row].cells.clone();
+        let start = view.range.start;
+        let inside = self.marks.cuts_in(view.range.clone());
+        let mut cuts = Vec::new();
+        for (ix, cell) in cells.iter().enumerate() {
+            let own = inside
+                .iter()
+                .filter(|cut| cut.range.start >= cell.start && cut.range.end <= cell.words)
+                .filter(|cut| {
+                    text.is_char_boundary(cut.range.start - start)
+                        && text.is_char_boundary(cut.range.end - start)
+                });
+            cuts.extend(own.cloned());
+            let next = cells.get(ix + 1).map(|next| next.start);
+            let bar = cell.room..next.unwrap_or(view.range.end);
+            if !bar.is_empty() {
+                let cut = Cut::new(bar, Role::Bar);
+                // Words in two cells aren't one word.
+                cuts.push(match next {
+                    Some(_) => cut.showing(" ".into(), Style::PLAIN),
+                    None => cut,
+                });
+            }
+        }
+        (cells[0].start, (cuts, cells))
+    }
+
+    fn note_at(&self, at: usize) -> Option<&'_ markdown::Note> {
+        let notes = &self.marks.notes;
+        let before = notes.partition_point(|note| note.range.start <= at);
+        let note = notes.get(before.checked_sub(1)?)?;
+        (at < note.range.end || at == note.range.start).then_some(note)
+    }
+
+    pub(crate) fn under(&self, at: usize) -> Option<&'_ markdown::Under> {
+        let unders = &self.marks.unders;
+        let before = unders.partition_point(|under| under.heading.start <= at);
+        let under = unders.get(before.checked_sub(1)?)?;
+        (at < under.line.start && under.line.end <= self.buffer.len()).then_some(under)
+    }
+
+    fn picture(&self, at: usize) -> Option<usize> {
+        let pictures = &self.marks.pictures;
+        let ix = pictures.partition_point(|picture| picture.range.start < at);
+        let here = pictures.get(ix)?;
+        (here.range.start == at && !here.range.is_empty()).then_some(ix)
     }
 
     /// The length of a list's mark with what follows it, and what it is.
@@ -314,7 +574,9 @@ impl Page<'_> {
             None => written,
         });
         let mut mark = number.map_or(Mark::Bullet, Mark::Number);
-        let task = item.and_then(|item| item.task);
+        // Right after an edit its box may be gone.
+        let boxed = text.as_bytes()[end..].get(2) == Some(&b']');
+        let task = item.and_then(|item| item.task).filter(|_| boxed);
         if task.is_some() || rest == "[ ]" && empty {
             mark = Mark::Task(task.unwrap_or(false));
             end += 3;
@@ -373,22 +635,28 @@ impl Page<'_> {
     pub fn settle(&self, at: usize) -> usize {
         let number = self.buffer.line_of(at);
         let view = self.line(number);
-        match view.kind {
-            LineKind::Rule => view.range.end,
-            LineKind::Opening(_) => self.first(number + 1),
-            LineKind::Closing if number + 1 == self.buffer.line_count() => view.range.end,
-            LineKind::Closing => self.buffer.line_range(number - 1).end,
-            LineKind::Words | LineKind::Code => settle_in(&view, at),
+        if view.is_thing() || view.follows() && number + 1 == self.buffer.line_count() {
+            view.range.end
+        } else if view.leads() {
+            self.first(number + 1)
+        } else if view.follows() {
+            let above = self.line(number - 1);
+            settle_in(&above, above.range.end)
+        } else {
+            settle_in(&view, at)
         }
     }
 
     /// The first place in a line that has words, or the one after it.
     fn first(&self, number: usize) -> usize {
         let view = self.line(number);
-        if view.is_whole() {
+        if view.leads() && number + 1 < self.buffer.line_count() {
+            // Code can be the first thing in a box.
+            self.first(number + 1)
+        } else if view.is_whole() {
             view.range.end
         } else {
-            view.lead.end
+            settle_in(&view, view.lead.end)
         }
     }
 
@@ -396,21 +664,33 @@ impl Page<'_> {
         let mut number = self.buffer.line_of(at);
         let view = self.line(number);
         let mut from = at.max(view.lead.end);
-        for cut in &view.cuts {
-            if (cut.range.start..cut.range.end).contains(&from) {
-                from = cut.range.end;
+        for cut in view.cuts.iter().filter(|cut| cut.role != Role::Bar) {
+            if !(cut.range.start..cut.range.end).contains(&from) {
+                continue;
+            }
+            if cut.is_solid() {
+                return settle_in(&view, cut.range.end);
+            }
+            from = cut.range.end;
+        }
+        let mut end = view.range.end;
+        if let Some(cell) = view.cell_at(from) {
+            end = view.cells[cell].words;
+            if from >= end
+                && let Some(next) = view.cells.get(cell + 1)
+            {
+                return settle_in(&view, next.start);
             }
         }
-        if !view.is_whole() && from < view.range.end {
+        if !view.is_whole() && from < end {
             return settle_in(&view, self.buffer.next_grapheme(from));
         }
         while number + 1 < self.buffer.line_count() {
             number += 1;
             let last = number + 1 == self.buffer.line_count();
-            match self.line(number).kind {
-                LineKind::Opening(_) => {}
-                LineKind::Closing if !last => {}
-                _ => return self.first(number),
+            let view = self.line(number);
+            if !view.leads() && (last || !view.follows()) {
+                return self.first(number);
             }
         }
         at
@@ -420,21 +700,34 @@ impl Page<'_> {
         let mut number = self.buffer.line_of(at);
         let view = self.line(number);
         let mut from = at;
-        for cut in view.cuts.iter().rev() {
-            if from > cut.range.start && from <= cut.range.end {
-                from = cut.range.start;
+        for cut in view.cuts.iter().rev().filter(|cut| cut.role != Role::Bar) {
+            if from <= cut.range.start || from > cut.range.end {
+                continue;
+            }
+            if cut.is_solid() {
+                return settle_in(&view, cut.range.start);
+            }
+            from = cut.range.start;
+        }
+        let mut start = view.lead.end;
+        if let Some(cell) = view.cell_at(from) {
+            start = view.cells[cell].start;
+            if from <= start
+                && let Some(before) = cell.checked_sub(1)
+            {
+                return settle_in(&view, view.cells[before].words);
             }
         }
-        if !view.is_whole() && from > view.lead.end {
+        if !view.is_whole() && from > start {
             return settle_in(&view, self.buffer.previous_grapheme(from));
         }
         while number > 0 {
             number -= 1;
             let view = self.line(number);
-            match view.kind {
-                LineKind::Opening(_) | LineKind::Closing => {}
-                LineKind::Rule => return view.range.end,
-                LineKind::Words | LineKind::Code => return settle_in(&view, view.range.end),
+            if view.is_thing() {
+                return view.range.end;
+            } else if !view.is_passed() {
+                return settle_in(&view, view.range.end);
             }
         }
         at
@@ -496,17 +789,17 @@ impl Page<'_> {
         let lines = self.buffer.line_of(range.start)..=self.buffer.line_of(range.end);
         lines.into_iter().any(|number| {
             let view = self.line(number);
-            let touches =
-                |hidden: Range<usize>| hidden.start < range.end && hidden.end > range.start;
-            view.hidden().any(touches)
+            view.hidden()
+                .any(|gone| gone.range.start < range.end && gone.range.end > range.start)
         })
     }
 
     /// Whether all of a place is hidden, such as words in a link's address.
     pub fn hides(&self, range: &Range<usize>) -> bool {
         let view = self.line_at(range.start);
-        view.hidden()
-            .any(|hidden| hidden.start <= range.start && range.end <= hidden.end)
+        view.hidden().any(|gone| {
+            gone.show.is_empty() && gone.range.start <= range.start && range.end <= gone.range.end
+        })
     }
 
     /// Everywhere something is in the words as they are shown, marks or not.
@@ -531,18 +824,21 @@ impl Page<'_> {
         let lines = self.buffer.line_of(range.start)..=self.buffer.line_of(range.end);
         for number in lines {
             let view = self.line(number);
-            if matches!(view.kind, LineKind::Opening(_) | LineKind::Closing) {
+            if view.is_passed() {
                 continue;
             }
             let shown = range.start.max(view.range.start)..range.end.min(view.range.end);
             let mut at = shown.start;
-            if view.kind == LineKind::Words {
+            if matches!(view.kind, LineKind::Words | LineKind::Row(..)) {
                 if at < view.lead.end && !view.mark.is_list() {
                     at = view.lead.end.min(shown.end);
                 }
                 for cut in &view.cuts {
                     if cut.range.end > at && cut.range.start < shown.end {
                         out += &self.buffer.slice(at..cut.range.start.max(at));
+                        // A table goes into other programs as one.
+                        let bar = cut.role == Role::Bar && !cut.show().is_empty();
+                        out += if bar { "\t" } else { cut.show() };
                         at = cut.range.end.min(shown.end);
                     }
                 }
@@ -564,7 +860,7 @@ impl Page<'_> {
 }
 
 /// The marks in a piece of a note, for showing only its words. In order.
-pub fn marks_in(text: &str) -> Vec<Range<usize>> {
+pub fn marks_in(text: &str) -> Vec<Gone> {
     let buffer = Buffer::new(Rope::from(text));
     let marks = markdown::highlight(text);
     let page = Page {
@@ -577,9 +873,13 @@ pub fn marks_in(text: &str) -> Vec<Range<usize>> {
 }
 
 fn settle_in(view: &LineView, at: usize) -> usize {
-    let mut at = at.max(view.lead.end);
-    for cut in view.cuts.iter().rev() {
-        if at > cut.range.start && at <= cut.range.end {
+    let mut at = at.min(view.range.end).max(view.lead.end);
+    if let Some(cell) = view.cell_at(at) {
+        at = at.clamp(view.cells[cell].start, view.cells[cell].words);
+    }
+    for cut in view.cuts.iter().rev().filter(|cut| cut.role != Role::Bar) {
+        let inside = at > cut.range.start && at < cut.range.end;
+        if inside || at == cut.range.end && !cut.is_solid() && !cut.range.is_empty() {
             at = cut.range.start;
         }
     }
@@ -672,16 +972,19 @@ mod tests {
                 "snake_case 2 * 3 * 4 #tag **open",
                 "snake_case 2 * 3 * 4 #tag **open",
             ),
-            (
-                "[](https://a.b) ![alt *x*](a.png)",
-                "[](https://a.b) ![alt *x*](a.png)",
-            ),
+            ("[](https://a.b) ![alt *x*](a.png)", "[](https://a.b) alt x"),
             ("**bold **", "**bold **"),
             ("#", "#"),
             ("# ", ""),
             ("-", "-"),
             ("- ", ""),
-            ("a [x] [^1] <b>c</b> &amp;", "a [x] [^1] <b>c</b> &amp;"),
+            ("a [x] [^1] <b>c &bad; <br", "a [x] [^1] <b>c &bad; <br"),
+            // What stands for something else.
+            ("a &amp; b &copy;&#8212;", "a & b ©—"),
+            ("<b>c</b> <U>d</U> H<sub>2</sub>O", "c d H2O"),
+            ("<a href=\"https://a.b\">c</a> <!-- d -->", "c <!-- d -->"),
+            ("a<br>b", "a↵b"),
+            ("https://a.b/c_d_e, a@b.co", "https://a.b/c_d_e, a@b.co"),
         ] {
             assert_eq!(shown(text), [words], "{text:?}");
         }
@@ -731,8 +1034,64 @@ mod tests {
         assert_eq!(shown("```\n```"), ["```", "```"]);
         assert_eq!(shown("```\nopen"), ["```", "open"]);
         assert_eq!(shown("> ```\n> a\n> ```"), ["", "a", ""]);
-        assert_eq!(shown("| a | *b* |\n|---|---|\n| c | d |")[0], "| a | *b* |");
+        // Two rules, and the words between them are words.
+        assert_eq!(shown("a\n\n---\n*b*\n\n---\nc")[3], "b");
+        assert_eq!(shown("---\n*a*\n\n---\nb")[1], "a");
         assert_eq!(shown("---\ntitle: *x*\n---")[1], "title: *x*");
+    }
+
+    #[test]
+    fn lines_that_belong_to_others_are_passed_over() {
+        let text = "One *two*\n===\nb";
+        let note = Note::new(text);
+        assert_eq!(note.shown(), ["One two", "", "b"]);
+        assert_eq!(mark(text, 0).0, Mark::Heading(1));
+        assert_eq!(note.page().line(1).kind, LineKind::Under);
+        assert_eq!(note.page().next(8), 14);
+        assert_eq!(note.page().previous(14), 8);
+
+        let text = "> [!tip]\n> a\n\n> [!NOTE]";
+        let note = Note::new(text);
+        assert_eq!(note.shown(), ["", "a", "", "[!NOTE]"]);
+        assert_eq!(note.page().line(0).kind, LineKind::Title(BoxKind::Tip));
+        assert_eq!(note.page().line(1).boxed, Some(BoxKind::Tip));
+        assert_eq!(note.page().settle(0), 11);
+
+        let text = "a[^x]\n\n[^x]: note\n    more\n[id]: https://a.b\n[b][id] [id][]";
+        let note = Note::new(text);
+        assert_eq!(note.shown()[0], "a1");
+        assert_eq!(note.shown()[2], "note");
+        assert_eq!(mark(text, 2), (Mark::Note(1), 1, 0));
+        let text = "[b][id] [id][] [id]\n\n[id]: https://a.b";
+        assert_eq!(shown(text), ["b id id", "", "id https://a.b"]);
+
+        let text = "a\\\nb  \nc\\";
+        assert_eq!(shown(text), ["a", "b  ", "c\\"]);
+    }
+
+    #[test]
+    fn a_picture_alone_is_one_place() {
+        let text = "a\n\n![b](c.png)\n\nd ![e](f.png)";
+        let note = Note::new(text);
+        assert_eq!(note.page().line(2).kind, LineKind::Picture(0));
+        assert_eq!(note.shown()[4], "d e");
+        assert_eq!(note.stops(), [0, 1, 2, 14, 15, 16, 17, 18, text.len()]);
+    }
+
+    #[test]
+    fn a_row_shows_its_cells() {
+        let text = "| a | *b* |\n|---|:-:|\n| c \\| d |\n";
+        let note = Note::new(text);
+        assert_eq!(note.shown(), ["a b", "", "c | d", ""]);
+        // a, its end, b, its end. The line under them is passed.
+        assert_eq!(note.stops()[..5], [2, 3, 6, 8, 24]);
+        let view = note.page().line(0);
+        assert_eq!(view.kind, LineKind::Row(0, 0));
+        let cell = view.cell_map(&view.cells[1]);
+        assert_eq!(cell.show("| a | *b* |"), "b");
+        assert_eq!(note.page().plain(0..text.len()), "a\tb\nc | d\n");
+        // Without bars around it, and in a quote.
+        assert_eq!(shown("> a|b\n> -|-\n> c|")[0], "a b");
     }
 
     #[test]
@@ -790,7 +1149,7 @@ mod tests {
         /// settling leaves alone, and every one can be reached.
         #[test]
         fn the_caret_reaches_every_place_both_ways(
-            text in "([a-c ế]|\\*\\*|\\*|`|~~|\\[a\\]\\(b\\)|\\\\|\n|\n- |\n1\\. |\n> |\n# |\n```\n|\n\n---\n|  ){0,24}"
+            text in crate::markdown::any_note()
         ) {
             let note = Note::new(&text);
             let page = note.page();
@@ -812,22 +1171,53 @@ mod tests {
                 }
             }
             for line in 0..note.0.line_count() {
-                let mut end = 0;
                 let view = page.line(line);
                 let map = view.map();
                 let shown = page.shown(line);
                 for (at, _) in shown.char_indices().chain([(shown.len(), ' ')]) {
+                    // In the middle of a sign there is no place.
+                    if map.on_page(map.in_file(at)) < at && map.gone().iter().any(|gone| gone.show.len() > 1) {
+                        continue;
+                    }
                     prop_assert_eq!(map.on_page(map.in_file(at)), at);
                     prop_assert_eq!(map.on_page(map.letter(at)), at);
-                    if !view.is_whole() {
+                    // The spaces in a cell after its words are for typing on.
+                    let cell = view.cell_at(view.range.start + map.in_file(at));
+                    let room = cell.is_some_and(|cell| {
+                        view.range.start + map.in_file(at) > view.cells[cell].words
+                    });
+                    if !view.is_whole() && !room {
                         let at = view.range.start + map.in_file(at);
                         prop_assert_eq!(page.settle(at), at);
                     }
                 }
+                let mut end = 0;
                 for hidden in view.hidden() {
-                    prop_assert!(hidden.start >= end && hidden.end >= hidden.start);
-                    end = hidden.end;
+                    prop_assert!(hidden.range.start >= end && hidden.range.end >= hidden.range.start);
+                    end = hidden.range.end;
                 }
+            }
+        }
+
+        /// Between an edit and the next reading of the note, everything has moved
+        /// and some of it is wrong. It can still be asked about.
+        #[test]
+        fn a_page_can_be_drawn_right_after_an_edit(
+            text in crate::markdown::any_note(), a in 0usize..90, b in 0usize..90, new in "[a|\n-]{0,3}",
+        ) {
+            let mut note = Note::new(&text);
+            let (a, b) = (note.0.snap(a.min(b)), note.0.snap(a.max(b)));
+            note.1.apply(&crate::Edit { range: a..b, new_len: new.len() });
+            let mut changed = text.clone();
+            changed.replace_range(a..b, &new);
+            note.0 = Buffer::new(Rope::from(changed.as_str()));
+            note.shown();
+            let page = note.page();
+            for at in (0..=changed.len()).filter(|at| changed.is_char_boundary(*at)) {
+                let place = page.settle(at);
+                prop_assert!(changed.is_char_boundary(place), "{:?} at {}", changed, at);
+                page.next(place);
+                page.previous(place);
             }
         }
     }

@@ -1,7 +1,8 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
-use super::layout::{Formatted, Line, Setting, Sign};
-use super::part::{Parts, Sizes};
+use super::layout::{Cell, Formatted, Grid, Line, Setting, Sign};
+use super::part::{Parts, Shift, Sizes};
+use super::picture::{self, Look};
 use super::{Editor, Mode};
 use crate::config::Typography;
 use crate::motion;
@@ -13,10 +14,11 @@ use gpui::{
     PaintQuad, PathBuilder, Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle,
     Style, TextRun, UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
 };
-use notanib_core::formatted::{LineKind, Mark};
+use notanib_core::formatted::{Gone, Hidden, LineKind, LineView, Mark};
 use notanib_core::markdown;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -63,6 +65,18 @@ const LIST_GAP: f32 = 0.5;
 /// The lines around a block of code when they have nothing to say, next to a
 /// row of it.
 const FENCE: f32 = 0.45;
+/// In a table: around the words of a cell, and the least a column takes, next to
+/// the size of the words.
+const CELL_EDGE: Size<Pixels> = size(px(12.), px(6.));
+const COLUMN: f32 = 4.;
+/// The columns of a longer table are as wide as its first rows need.
+const MEASURED: usize = 60;
+/// Above and below a picture, and the most of the window's height it takes.
+const PICTURE_EDGE: Pixels = px(6.);
+const PICTURE_CORNER: Pixels = px(4.);
+const PICTURE_HEIGHT: f32 = 0.75;
+/// The tallest box around the name of a picture that isn't shown, next to a row.
+const PICTURE_NAME: f32 = 1.7;
 /// Ordinary words, for measuring how wide a character is.
 const SAMPLE: &str = "the rain had stopped by the time we came to the old house on the hill";
 /// The caret next to the letters.
@@ -92,21 +106,24 @@ pub struct Frame {
     bar: f32,
     /// The line whose box is changing, and how far it has.
     ticked: Option<(usize, f32)>,
+    /// The line across the page or the table that was just made, by its line, and
+    /// how far it is drawn.
+    drawn: Option<(usize, f32)>,
     /// How a screen reader knows each row: its line's place above, and its own.
     pub nodes: RefCell<HashMap<accesskit::NodeId, (usize, usize)>>,
 }
 
 impl Frame {
     /// The line and row nearest to a point in the window.
-    fn row_at(&self, y: Pixels) -> Option<(&Rc<Line>, usize)> {
+    fn row_at(&self, position: gpui::Point<Pixels>) -> Option<(&Rc<Line>, usize)> {
+        let y = position.y;
         let (top, line) = self
             .lines
             .iter()
             .rev()
             .find(|(top, _)| *top <= y)
             .or(self.lines.first())?;
-        let row = ((y - *top - line.lead).max(px(0.)) / line.row_height) as usize;
-        Some((line, row.min(line.rows.len() - 1)))
+        Some((line, line.row_at(position.x - self.left, y - *top)))
     }
 
     pub fn offset_at(&self, position: gpui::Point<Pixels>) -> Option<(usize, bool)> {
@@ -123,13 +140,20 @@ impl Frame {
         {
             return Some((line.end(), false));
         }
-        let (line, row) = self.row_at(position.y)?;
+        let (line, row) = self.row_at(position)?;
         Some(line.offset_at(row, position.x - self.left))
     }
 
     pub fn character_at(&self, position: gpui::Point<Pixels>) -> Option<usize> {
-        let (line, row) = self.row_at(position.y)?;
+        let (line, row) = self.row_at(position)?;
         Some(line.character_at(row, position.x - self.left))
+    }
+
+    /// The line whose marks are at a point, before its words.
+    pub fn marks_at(&self, position: gpui::Point<Pixels>) -> Option<usize> {
+        let (line, _) = self.row_at(position)?;
+        let marked = line.formatted.is_some() && line.marker.is_some();
+        (marked && position.x < self.left + line.indent).then_some(line.number)
     }
 
     /// Where in the text a screen reader's position is.
@@ -146,7 +170,7 @@ impl Frame {
             .nth(at.character_index)
             .map_or(text.len(), |(ix, _)| ix);
         let offset = line.offset_after(into, row);
-        let upstream = into == text.len() && row + 1 < line.rows.len();
+        let upstream = into == text.len() && !line.rows[row].ends;
         debug_assert!(offset <= line.start + range.end);
         Some((offset, upstream))
     }
@@ -214,6 +238,10 @@ impl Frame {
         let height = (self.caret_height * line.setting.scale).min(caret.size.height);
         caret.origin.y += (caret.size.height - height) / 2.;
         let row = line.row_of(offset, upstream);
+        if let Some(Sign::Picture(_)) = line.formatted.as_ref().and_then(|line| line.sign) {
+            // It has a line around it instead.
+            return None;
+        }
         let after = line.x_of(offset, row) > px(0.) && offset == line.end();
         // Between two letters it stands in the middle. After the last one it
         // has the room to stand clear of it.
@@ -242,6 +270,10 @@ pub struct Prepaint {
     hitbox: Hitbox,
     boxes: Vec<Hitbox>,
     selection: Vec<Bounds<Pixels>>,
+    /// Words with a colour behind them.
+    lit: Vec<Bounds<Pixels>>,
+    /// The caret, or the selection, is at this picture.
+    chosen: Option<usize>,
     /// Words that were looked for, and whether they are the selected ones.
     found: Vec<(Vec<Bounds<Pixels>>, bool)>,
     caret: Option<Bounds<Pixels>>,
@@ -288,6 +320,7 @@ impl Element for EditorElement {
         self.editor.update(cx, |editor, cx| {
             editor.air_now = editor.air.now(window, cx);
             editor.follow_tick(window, cx);
+            editor.follow_pictures(window, cx);
             let bar = editor.scrollbar_shown || editor.grab.is_some();
             editor.bar.go(if bar { 1. } else { 0. }, motion::HOVER, cx);
             editor.bar_now = editor.bar.now(window, cx);
@@ -328,6 +361,7 @@ impl Element for EditorElement {
                 nodes: RefCell::default(),
                 bar: editor.bar_now,
                 ticked: editor.ticked.as_ref().map(|it| (it.line, it.now)),
+                drawn: editor.drawn.as_ref().map(|it| (it.line, it.now)),
             });
 
             let found = found_bounds(editor, &frame);
@@ -348,6 +382,11 @@ impl Element for EditorElement {
                 .then(|| shaper.placeholder(&editor.placeholder, cx, window))
                 .flatten();
             editor.parts.end_frame();
+            editor.read_pictures(window, cx);
+            let lit = lit_bounds(editor, &frame);
+            let chosen = editor
+                .is_formatted()
+                .then(|| editor.buffer.line_of(editor.selection.head));
             *editor.frame.borrow_mut() = Some(frame.clone());
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
             let boxes = frame
@@ -361,6 +400,8 @@ impl Element for EditorElement {
                 boxes,
                 frame,
                 selection,
+                lit,
+                chosen,
                 found,
                 caret,
                 placeholder,
@@ -414,6 +455,8 @@ impl Element for EditorElement {
             let deepest = frame.lines.iter().map(|(_, line)| line.setting.quote);
             for level in 0..deepest.max().unwrap_or(0) {
                 let quote = move |line: &Line| line.setting.quote > level;
+                let boxed = move |line: &Line| quote(line) && line.setting.boxed && level == 0;
+                let boxes: Vec<_> = stretches(&frame.lines, boxed).collect();
                 for (top, bottom) in stretches(&frame.lines, quote) {
                     let left = frame.left + QUOTE_GAP * (level as f32 - 1.);
                     let line = Bounds::from_corners(
@@ -423,6 +466,18 @@ impl Element for EditorElement {
                     let color = theme.edge.unwrap_or(theme.row);
                     window.paint_quad(fill(line, color).corner_radii(QUOTE_LINE / 2.));
                 }
+                for (top, bottom) in boxes {
+                    let left = frame.left - QUOTE_GAP;
+                    let line = Bounds::from_corners(
+                        point(left, top + QUOTE_GAP / 4.),
+                        point(left + QUOTE_LINE, bottom - QUOTE_GAP / 4.),
+                    );
+                    window.paint_quad(fill(line, theme.accent).corner_radii(QUOTE_LINE / 2.));
+                }
+            }
+            paint_grids(frame, theme, window);
+            for bounds in &prepaint.lit {
+                window.paint_quad(fill(*bounds, theme.accent.opacity(0.18)).corner_radii(px(3.)));
             }
             for bounds in prepaint.found.iter().flat_map(|(bounds, _)| bounds) {
                 window.paint_quad(fill(*bounds, theme.selection).corner_radii(px(2.)));
@@ -455,6 +510,11 @@ impl Element for EditorElement {
                 paint_line(line, origin, frame, window, cx);
             }
             for (top, line) in &frame.lines {
+                if line.formatted.is_some() {
+                    let chosen = active && prepaint.chosen == Some(line.number);
+                    let origin = point(frame.left, *top + line.lead);
+                    paint_picture(&self.editor, line, origin, chosen, window, cx);
+                }
                 paint_line(line, point(frame.left, *top), frame, window, cx);
             }
             if let Some(caret) = prepaint.caret {
@@ -488,6 +548,111 @@ fn stretches(
         })
 }
 
+/// The lines around the cells of every table on screen.
+fn paint_grids(frame: &Frame, theme: Theme, window: &mut Window) {
+    let table = |line: &Line| line.grid.as_ref().map(|grid| grid.table);
+    for lines in frame.lines.chunk_by(|a, b| table(&a.1) == table(&b.1)) {
+        let (first, last) = (&lines[0], &lines[lines.len() - 1]);
+        let Some(grid) = &first.1.grid else { continue };
+        let (Some(left), Some(right)) = (grid.edges.first(), grid.edges.last()) else {
+            continue;
+        };
+        // A new one comes up out of the paper.
+        let made = frame
+            .drawn
+            .filter(|(number, _)| (first.1.number..=last.1.number).contains(number));
+        let part = made.map_or(1., |(_, part)| part);
+        let edge = theme.edge.unwrap_or(theme.line).opacity(part);
+        let (left, right) = ((frame.left + *left).round(), (frame.left + *right).round());
+        let bottom = last.0 + last.1.height();
+        let around = Bounds::from_corners(point(left, first.0), point(right, bottom));
+        let head = lines
+            .iter()
+            .find(|(_, line)| line.grid.as_ref().is_some_and(|grid| grid.row == Some(0)));
+        if let Some((top, line)) = head {
+            let ground =
+                Bounds::from_corners(point(left, *top), point(right, *top + line.height()));
+            let mut corners = gpui::Corners::all(px(0.));
+            corners.top_left = CODE_CORNER;
+            corners.top_right = CODE_CORNER;
+            if lines.len() < 3 {
+                corners.bottom_left = CODE_CORNER;
+                corners.bottom_right = CODE_CORNER;
+            }
+            window.paint_quad(fill(ground, theme.list.opacity(part)).corner_radii(corners));
+        }
+        let rows = lines.iter().skip(1);
+        for (top, _) in
+            rows.filter(|(_, line)| line.grid.as_ref().is_some_and(|grid| grid.row.is_some()))
+        {
+            let line = Bounds::new(point(left, top.round()), size(right - left, px(1.)));
+            window.paint_quad(fill(line, edge));
+        }
+        for x in &grid.edges[1..grid.edges.len() - 1] {
+            let line = Bounds::new(
+                point((frame.left + *x).round(), around.top()),
+                size(px(1.), around.size.height),
+            );
+            window.paint_quad(fill(line, edge));
+        }
+        window.paint_quad(
+            fill(around, gpui::transparent_black())
+                .corner_radii(CODE_CORNER)
+                .border_widths(px(1.))
+                .border_color(edge),
+        );
+    }
+}
+
+/// The picture a line consists of, if it does. Its name, if it can't be shown.
+fn paint_picture(
+    editor: &Entity<Editor>,
+    line: &Line,
+    origin: gpui::Point<Pixels>,
+    chosen: bool,
+    window: &mut Window,
+    cx: &App,
+) {
+    let Some(Sign::Picture(size)) = line.formatted.as_ref().and_then(|line| line.sign) else {
+        return;
+    };
+    let theme = Theme::get(cx);
+    let editor = editor.read(cx);
+    let image = editor
+        .picture_on(line.number)
+        .and_then(|picture| editor.pictures.image(&picture.address));
+    let bounds = Bounds::new(point(origin.x + line.indent, origin.y), size);
+    if let Some((image, shows)) = image {
+        let corners = gpui::Corners::all(PICTURE_CORNER);
+        // While it opens, its foot is still covered. It is never squeezed.
+        let own = image.size(0);
+        let tall = own.height.0 as f32 / own.width.0.max(1) as f32;
+        let whole = gpui::size(size.width, (size.width * tall).max(size.height));
+        let whole = Bounds::new(bounds.origin, whole);
+        let shown = gpui::ContentMask { bounds };
+        let painted = window.with_content_mask(Some(shown), |window| {
+            window.paint_image(whole, whole, corners, image, 0, false)
+        });
+        if let Err(error) = painted {
+            log::error!("couldn't draw a picture: {error}");
+        }
+        if shows < 1. {
+            window.paint_quad(fill(bounds, theme.paper.opacity(1. - shows)));
+        }
+    } else {
+        let edge = theme.edge.unwrap_or(theme.line);
+        window.paint_quad(outlined(bounds, theme.list, CODE_CORNER, Some(edge)));
+    }
+    if chosen {
+        window.paint_quad(
+            fill(bounds.dilate(px(3.)), gpui::transparent_black())
+                .corner_radii(PICTURE_CORNER + px(3.))
+                .border_widths(px(2.))
+                .border_color(theme.accent),
+        );
+    }
+}
+
 fn outlined(bounds: Bounds<Pixels>, color: Hsla, corner: Pixels, edge: Option<Hsla>) -> PaintQuad {
     let ground = fill(bounds, color).corner_radii(corner);
     match edge {
@@ -510,10 +675,18 @@ fn paint_line(
     let baseline = height / 2. + frame.rise * line.setting.scale;
     if let Some(marker) = &line.marker {
         let marks = point(origin.x + line.marker_x, origin.y);
-        marker.paint(marks, height, baseline, window, cx);
+        marker.paint(marks, height, baseline, &[], window, cx);
     }
-    let words = point(origin.x + line.indent, origin.y);
-    line.words.paint(words, height, baseline, window, cx);
+    for (ix, cell) in line.cells.iter().enumerate() {
+        let words = point(origin.x + cell.left, origin.y);
+        let shifts = line.shifts(ix);
+        cell.words
+            .paint(words, height, baseline, &shifts, window, cx);
+    }
+    if line.cells.is_empty() {
+        let words = point(origin.x + line.indent, origin.y);
+        line.words.paint(words, height, baseline, &[], window, cx);
+    }
     if let Some(sign) = line.formatted.as_ref().and_then(|line| line.sign) {
         paint_sign(sign, line, origin, frame, window, cx);
     }
@@ -532,9 +705,15 @@ fn paint_sign(
     match sign {
         Sign::Rule => {
             let y = (origin.y + line.row_height / 2.).round();
-            let line = Bounds::new(point(origin.x, y), size(frame.width, px(1.)));
-            window.paint_quad(fill(line, theme.line));
+            let made = frame.drawn.filter(|(number, _)| *number == line.number);
+            let width = (frame.width - line.indent) * made.map_or(1., |(_, part)| part);
+            let line = Bounds::new(point(origin.x + line.indent, y), size(width, px(1.)));
+            // Dark enough to be seen for what it is.
+            let color = theme.edge.unwrap_or(blend(theme.paper, theme.ink, 0.38));
+            window.paint_quad(fill(line, color));
         }
+        // It needs more than this knows. See paint_picture.
+        Sign::Picture(_) => {}
         Sign::Bullet(depth) => {
             let side = frame.em * 0.27;
             let baseline = line.row_height / 2. + frame.rise * line.setting.scale;
@@ -690,6 +869,8 @@ pub struct Shaper {
     pub width: Pixels,
     character: Pixels,
     pub line_height: Pixels,
+    /// Of the window, for a picture.
+    tallest: Pixels,
     pub top_margin: Pixels,
     /// See Frame.
     rise: Pixels,
@@ -741,6 +922,7 @@ impl Shaper {
             width,
             character,
             line_height,
+            tallest: (view.height * PICTURE_HEIGHT).max(line_height * 3.),
             top_margin,
             rise,
             code_scale,
@@ -844,21 +1026,35 @@ impl Shaper {
     ) -> Line {
         let view = editor.marks().line_of_text(range.clone(), &text);
         let hidden = view.map();
-        let mut runs = without(runs, hidden.ranges());
-        let words = SharedString::from(hidden.show(&text));
         setting.quote = view.quote;
+        setting.boxed = view.boxed.is_some();
+        let mut runs = self.shown_runs(runs, &hidden);
+        if setting.boxed {
+            // It is there to be read, not a voice from elsewhere.
+            for run in runs.iter_mut().filter(|run| run.color == self.theme.soft) {
+                if run.font.family != self.typography.code.family {
+                    run.color = self.theme.ink;
+                }
+            }
+        }
+        if let LineKind::Row(table, row) = view.kind {
+            return self.row(editor, &view, (table, row), text, setting, window);
+        }
+        let words = SharedString::from(hidden.show(&text));
 
         let em = self.typography.size;
         let quotes = QUOTE_GAP * view.quote.saturating_sub(1) as f32;
         // Deep in a narrow window, words need the room more.
         let indent = (quotes + em * LIST_STEP * view.depth as f32).min(self.width / 2.);
-        let sizes = self.sizes(&setting);
+        let mut sizes = self.sizes(&setting);
+        sizes.small = small_parts(editor, &range, &hidden);
+        let plain = self.sizes(&setting);
         let small = |text: String, run: TextRun| {
             let run = TextRun {
                 len: text.len(),
                 ..run
             };
-            self.parts.shape(text.into(), &[run], &sizes, None, window)
+            self.parts.shape(text.into(), &[run], &plain, None, window)
         };
         let soft = self.run(0, markdown::Style::PLAIN, self.theme.soft);
         let mut marker = None;
@@ -871,11 +1067,18 @@ impl Shaper {
                 sign = Some(Sign::Bullet(view.depth));
                 spoken = Some("\u{2022} ".into());
             }
-            Mark::Number(count) => {
-                let part = small(format!("{count}."), soft);
+            Mark::Number(_) | Mark::Note(_) => {
+                let count = match view.mark {
+                    Mark::Number(count) => count,
+                    Mark::Note(count) => count as u64,
+                    _ => 0,
+                };
+                let part = small(format!("{count}."), soft.clone());
                 let x = indent - em * LIST_GAP - part.layout.width;
                 marker = Some((part, x));
-                spoken = Some(format!("{count}. ").into());
+                let note = matches!(view.mark, Mark::Note(_));
+                let what = if note { "Footnote " } else { "" };
+                spoken = Some(format!("{what}{count}. ").into());
             }
             Mark::Task(done) => {
                 sign = Some(Sign::Task(done));
@@ -889,8 +1092,10 @@ impl Shaper {
                 }
             }
         }
+        let mut around = self.around(&setting);
+        let mut grid = None;
         match &view.kind {
-            LineKind::Words | LineKind::Code => {}
+            LineKind::Words | LineKind::Code | LineKind::Row(..) => {}
             LineKind::Rule => {
                 sign = Some(Sign::Rule);
                 spoken = Some("Divider".into());
@@ -902,16 +1107,64 @@ impl Shaper {
                 spoken = Some(format!("Code, {name}").into());
             }
             LineKind::Opening(_) | LineKind::Closing => height = (height * FENCE).round(),
+            LineKind::Title(kind) => {
+                let run = self.run(0, markdown::Style::PLAIN, self.theme.accent);
+                marker = Some((small(kind.name().to_owned(), run), quotes));
+                spoken = Some(kind.name().into());
+            }
+            // What it says is shown above it, so it takes no room. At the end of
+            // a note it is where the caret can go on.
+            LineKind::Under if number + 1 < editor.buffer.line_count() => {
+                around = (px(0.), around.1.max(px(0.)) - height);
+                grid = self.grid_under(editor, &range, window);
+            }
+            LineKind::Under => {
+                height = self.line_height;
+                around.0 = px(0.);
+            }
+            LineKind::Picture(ix) => {
+                let picture = &editor.highlights.pictures[*ix];
+                let own = self.line_height * PICTURE_NAME;
+                let (look, open) = editor.pictures.look(&picture.address);
+                let room = size(self.width - indent, self.tallest);
+                let name = match picture.words.trim() {
+                    "" => picture.address.rsplit('/').next().unwrap_or_default(),
+                    words => words,
+                };
+                let told = match &look {
+                    Look::Here(_) | Look::Coming(_) => None,
+                    Look::Missing => Some("This picture can\u{2019}t be found"),
+                    Look::OnTheWeb if cfg!(target_os = "macos") => {
+                        Some("On the web, \u{2318}-click to open")
+                    }
+                    Look::OnTheWeb => Some("On the web, Ctrl-click to open"),
+                };
+                spoken = Some(format!("Picture, {name}").into());
+                let shown = if let Look::Here(size) | Look::Coming(Some(size)) = look {
+                    let full = picture::fit(size, room);
+                    let small = own.min(full.height);
+                    gpui::size(full.width, small + (full.height - small) * open)
+                } else {
+                    let told = told.map(|told| format!("{name}  \u{b7}  {told}"));
+                    let part = small(told.unwrap_or_default(), soft);
+                    let width = part.layout.width + CELL_EDGE.width * 2.;
+                    marker = Some((part, indent + CELL_EDGE.width));
+                    size(width.min(room.width), own)
+                };
+                sign = Some(Sign::Picture(shown));
+                height = shown.height;
+                around = (PICTURE_EDGE, PICTURE_EDGE);
+            }
         }
         let wrap = Some(self.width - indent);
         let words = self.parts.shape(words, &runs, &sizes, wrap, window);
-        Line::formatted(
+        let line = Line::formatted(
             number,
             range.start,
             text,
             setting,
             height,
-            self.around(&setting),
+            around,
             marker,
             indent,
             words,
@@ -921,7 +1174,182 @@ impl Shaper {
                 sign,
                 spoken,
             },
-        )
+        );
+        Line { grid, ..line }
+    }
+
+    /// What is left of some runs, with the signs that are shown instead.
+    fn shown_runs(&self, runs: &[TextRun], hidden: &Hidden) -> Vec<TextRun> {
+        without(runs, hidden.gone(), |gone| {
+            self.run(gone.show.len(), gone.style, self.color(gone.style))
+        })
+    }
+
+    // Tables.
+
+    /// A line of a table: its cells beside each other, each wrapped in its own
+    /// column.
+    fn row(
+        &self,
+        editor: &Editor,
+        view: &LineView,
+        (table, row): (usize, usize),
+        text: SharedString,
+        setting: Setting,
+        window: &Window,
+    ) -> Line {
+        let edges = self.columns(editor, table, view, window);
+        let runs = self.runs(editor, view.range.clone());
+        let aligns = &editor.highlights.tables[table].aligns;
+        let mut cells = Vec::with_capacity(view.cells.len());
+        for (ix, cell) in view.cells.iter().enumerate() {
+            let cell = with_caret(editor, cell);
+            let align = aligns.get(ix).copied().unwrap_or_default();
+            let left = edges[ix] + CELL_EDGE.width;
+            let right = (edges[ix + 1] - CELL_EDGE.width).max(left + px(1.));
+            let (words, hidden) = self.cell(
+                editor,
+                view,
+                &cell,
+                &text,
+                &runs,
+                align,
+                Some(right - left),
+                window,
+            );
+            let start = view.range.start;
+            cells.push(Cell {
+                words,
+                hidden,
+                range: cell.start - start..cell.room - start,
+                left,
+                right,
+                align,
+            });
+        }
+        let spoken = (row == 0).then(|| "Table: ".into());
+        let line = Line::formatted(
+            editor.buffer.line_of(view.range.start),
+            view.range.start,
+            text,
+            setting,
+            self.row_height(&setting),
+            (CELL_EDGE.height, CELL_EDGE.height),
+            None,
+            edges[0] + CELL_EDGE.width,
+            cells[0].words.clone(),
+            self.width,
+            Formatted {
+                hidden: view.map(),
+                sign: None,
+                spoken,
+            },
+        );
+        let row = Some(row);
+        line.with_cells(cells, Grid { table, edges, row })
+    }
+
+    /// The words of one cell.
+    #[expect(clippy::too_many_arguments)]
+    fn cell(
+        &self,
+        editor: &Editor,
+        view: &LineView,
+        cell: &markdown::Cell,
+        text: &str,
+        runs: &[TextRun],
+        align: markdown::Align,
+        wrap: Option<Pixels>,
+        window: &Window,
+    ) -> (Rc<super::part::Part>, Hidden) {
+        let hidden = view.cell_map(cell);
+        let runs = self.shown_runs(runs, &hidden);
+        let mut sizes = self.sizes(&setting([].into_iter()));
+        sizes.small = small_parts(editor, &view.range, &hidden);
+        sizes.apart = align != markdown::Align::Left && wrap.is_some();
+        let words = SharedString::from(hidden.show(text));
+        (self.parts.shape(words, &runs, &sizes, wrap, window), hidden)
+    }
+
+    /// The left edge of a table and the right one of each column: as wide as
+    /// their words, unless the page isn't. Then the widest give way.
+    fn columns(
+        &self,
+        editor: &Editor,
+        table: usize,
+        view: &LineView,
+        window: &Window,
+    ) -> Rc<[Pixels]> {
+        let found = &editor.highlights.tables[table];
+        let rows = &found.rows[..found.rows.len().min(MEASURED)];
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+            return Rc::new([]);
+        };
+        let start = editor.buffer.snap(first.range.start);
+        let end = editor.buffer.snap(last.range.end).max(start);
+        let mut key = DefaultHasher::new();
+        editor.buffer.slice(start..end).hash(&mut key);
+        // Right after an edit the cells have only moved along with it.
+        rows.iter()
+            .flat_map(|row| &row.cells)
+            .for_each(|cell| (cell.start - start.min(cell.start), cell.words).hash(&mut key));
+        let head = editor.selection.head;
+        (start..=end).contains(&head).then_some(head).hash(&mut key);
+        for size in [self.width, self.typography.size, self.line_height] {
+            f32::from(size).to_bits().hash(&mut key);
+        }
+        for font in [&self.typography.text, &self.typography.code] {
+            font.family.hash(&mut key);
+        }
+        editor.marked.is_some().hash(&mut key);
+        view.quote.hash(&mut key);
+        let quotes = QUOTE_GAP * view.quote.saturating_sub(1) as f32;
+        self.parts.table(key.finish(), || {
+            let least = (self.typography.size * COLUMN).round() + CELL_EDGE.width * 2.;
+            let mut widths = vec![least; found.aligns.len()];
+            for row in rows {
+                let number = editor.buffer.line_of(editor.buffer.snap(row.range.start));
+                let range = editor.buffer.line_range(number);
+                let text = editor.buffer.slice(range.clone());
+                let view = editor.marks().line_of_text(range.clone(), &text);
+                let runs = self.runs(editor, range);
+                for (ix, cell) in view.cells.iter().enumerate() {
+                    let cell = with_caret(editor, cell);
+                    let align = markdown::Align::Left;
+                    let (words, _) =
+                        self.cell(editor, &view, &cell, &text, &runs, align, None, window);
+                    let width = words.layout.width.ceil() + px(1.) + CELL_EDGE.width * 2.;
+                    if ix == widths.len() {
+                        // More cells than columns: they are in the note, so they
+                        // are on the page.
+                        widths.push(least);
+                    }
+                    widths[ix] = widths[ix].max(width);
+                }
+            }
+            // Rows further down can have more cells than any measured here.
+            let most = found.rows.iter().map(|row| row.cells.len()).max();
+            widths.resize(widths.len().max(most.unwrap_or(0)), least);
+            share(&mut widths, self.width - quotes);
+            let mut edge = quotes;
+            let edges = widths.iter().map(|width| {
+                edge += *width;
+                edge.round()
+            });
+            [quotes].into_iter().chain(edges).collect()
+        })
+    }
+
+    /// The line under the first row of a table is part of what is around it.
+    fn grid_under(&self, editor: &Editor, line: &Range<usize>, window: &Window) -> Option<Grid> {
+        let tables = &editor.highlights.tables;
+        let table = tables.iter().position(|it| it.under.start == line.start)?;
+        let view = editor.marks().line(editor.buffer.line_of(line.start));
+        Some(Grid {
+            table,
+            edges: self.columns(editor, table, &view, window),
+            row: None,
+        })
     }
 
     fn sizes(&self, setting: &Setting) -> Sizes {
@@ -938,6 +1366,8 @@ impl Shaper {
                 .iter()
                 .find(|(scale, _)| *scale == setting.scale)
                 .map_or(px(0.), |(_, tight)| words * *tight),
+            small: Vec::new(),
+            apart: false,
         }
     }
 
@@ -1054,12 +1484,20 @@ impl Shaper {
             font,
             color,
             background_color: None,
-            // Colour alone doesn't say it's a link.
-            underline: (style.has(S::LINK) && words).then_some(UnderlineStyle {
-                thickness: px(1.),
-                color: Some(color.opacity(0.5)),
-                wavy: false,
-            }),
+            // Colour alone doesn't say it's a link. A raised number does.
+            underline: if style.has(S::LINK) && !style.has(S::RAISED) && words {
+                Some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(color.opacity(0.5)),
+                    wavy: false,
+                })
+            } else {
+                (style.has(S::UNDERLINE) && words).then_some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: None,
+                    wavy: false,
+                })
+            },
             strikethrough: (style.has(S::STRIKE) && words).then_some(StrikethroughStyle {
                 thickness: px(1.),
                 color: None,
@@ -1123,6 +1561,7 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
         scale: 1.,
         block: false,
         quote: 0,
+        boxed: false,
         lead: 0.,
         tail: 0.,
     };
@@ -1208,21 +1647,92 @@ fn split(runs: &[TextRun], at: usize) -> (Vec<TextRun>, Vec<TextRun>) {
     (before, after)
 }
 
-/// The runs that are left when some of a line isn't shown.
-fn without(runs: &[TextRun], hidden: &[Range<usize>]) -> Vec<TextRun> {
+/// Divides what room there is among columns that want more. Those that want no
+/// more than an even share get what they want.
+fn share(widths: &mut [Pixels], room: Pixels) {
+    let sum = |widths: &[Pixels]| widths.iter().fold(px(0.), |sum, width| sum + *width);
+    if sum(widths) <= room {
+        return;
+    }
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    order.sort_by(|a, b| f32::from(widths[*a]).total_cmp(&widths[*b].into()));
+    let mut left = room;
+    for (done, ix) in order.iter().enumerate() {
+        let even = left / (widths.len() - done) as f32;
+        widths[*ix] = widths[*ix].min(even);
+        left -= widths[*ix];
+    }
+}
+
+/// A cell with the spaces after its words up to the caret, if it is among them:
+/// they were just typed. The others only line up the bars in the file.
+fn with_caret(editor: &Editor, cell: &markdown::Cell) -> markdown::Cell {
+    let head = editor.selection.head;
+    let among = (cell.words..=cell.room).contains(&head);
+    markdown::Cell {
+        room: if among { head } else { cell.words },
+        ..*cell
+    }
+}
+
+/// Which parts of what is shown of a line are raised or lowered.
+fn small_parts(
+    editor: &Editor,
+    line: &Range<usize>,
+    hidden: &Hidden,
+) -> Vec<(Range<usize>, Shift)> {
+    use markdown::Style as S;
+    let spans = editor.highlights.in_range(line.clone()).iter();
+    let spans = spans.filter(|span| !span.style.has(S::SYNTAX));
+    let small = spans.filter_map(|span| {
+        let shift = if span.style.has(S::RAISED) {
+            Shift::Raised
+        } else if span.style.has(S::LOWERED) {
+            Shift::Lowered
+        } else {
+            return None;
+        };
+        let place = |at: usize| hidden.on_page(at.clamp(line.start, line.end) - line.start);
+        let range = place(span.range.start)..place(span.range.end);
+        (!range.is_empty()).then_some((range, shift))
+    });
+    small.collect()
+}
+
+/// The runs that are left when some of a line isn't shown, and those of what is
+/// there instead.
+fn without(runs: &[TextRun], hidden: &[Gone], sign: impl Fn(&Gone) -> TextRun) -> Vec<TextRun> {
     let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
     let mut hidden = hidden.iter().peekable();
     let mut start = 0;
     for run in runs {
         let end = start + run.len;
-        let mut len = run.len;
-        while let Some(range) = hidden.peek() {
-            len -= range.end.min(end).saturating_sub(range.start.max(start));
-            if range.end > end {
+        let mut len = 0;
+        let mut at = start;
+        while let Some(gone) = hidden.peek().filter(|gone| gone.range.start < end) {
+            len += gone.range.start.saturating_sub(at);
+            at = at.max(gone.range.end.min(end));
+            if gone.range.end > end {
                 break;
+            }
+            if !gone.show.is_empty() {
+                if len > 0 {
+                    out.push(TextRun { len, ..run.clone() });
+                }
+                len = 0;
+                // In the look of the words around it, unless it has its own.
+                out.push(if gone.style == markdown::Style::PLAIN {
+                    TextRun {
+                        len: gone.show.len(),
+                        ..run.clone()
+                    }
+                } else {
+                    sign(gone)
+                });
             }
             hidden.next();
         }
+        len += end - at;
         if len > 0 {
             out.push(TextRun { len, ..run.clone() });
         }
@@ -1266,6 +1776,37 @@ fn underline(
     out
 }
 
+/// The ground behind highlighted words.
+fn lit_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
+    use markdown::Style as S;
+    let (Some((_, first)), Some((_, last))) = (frame.lines.first(), frame.lines.last()) else {
+        return Vec::new();
+    };
+    let spans = editor.highlights.in_range(first.start..last.end());
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for span in spans {
+        if !span.style.has(S::HIGHLIGHT) || span.style.has(S::SYNTAX) {
+            continue;
+        }
+        match ranges.last_mut() {
+            Some(before) if before.end == span.range.start => before.end = span.range.end,
+            _ => ranges.push(span.range.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    for range in ranges {
+        for mut bounds in bounds_of(&range, frame) {
+            // Not the whole row, or two rows would run together.
+            let inset = (bounds.size.height - frame.caret_height * 1.12) / 2.;
+            let inset = inset.max(px(0.));
+            bounds.origin.y += inset;
+            bounds.size.height -= inset * 2.;
+            out.push(bounds);
+        }
+    }
+    out
+}
+
 fn found_bounds(editor: &Editor, frame: &Frame) -> Vec<(Vec<Bounds<Pixels>>, bool)> {
     let (Some(find), Some((_, first)), Some((_, last))) =
         (&editor.finding, frame.lines.first(), frame.lines.last())
@@ -1298,6 +1839,10 @@ fn bounds_of(range: &Range<usize>, frame: &Frame) -> Vec<Bounds<Pixels>> {
             let Some(span) = line.span_in_row(range, row) else {
                 continue;
             };
+            // The line under a heading or in a table takes no room.
+            if line.height() <= px(0.) {
+                continue;
+            }
             let last = row + 1 == line.rows.len();
             // Show that the line break itself is selected.
             let end = if last && range.end > line.end() {

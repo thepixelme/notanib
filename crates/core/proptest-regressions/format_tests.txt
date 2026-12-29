@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 8cce1fdaa7fda6d42d770da1c7ac26bab690ec17e6dccd6f14af80a4baf9d21c # shrinks to text = "\n- `  \n  `"
+cc db855735f1399c3dbcbde681badd7bee0e77324e6d8bf4d77aa16501a1cef8f5 # shrinks to text = "\r\n\n```\n\n\n[a]: b\n\n\n[^1]: \n- [ ] \n\n[^1]: \n\n[a]: b\nế\n  - \n```\n", a = 0, b = 3, what = 21
+cc b07ef84dd7b837976891c5acb6d7ad3a0f277ad53e29b5c288afdc231379df79 # shrinks to text = "[b][a]*\n> \n- [ ] \n\n| a | b |\n|---|--:|\n| c | \n", a = 46, b = 39, what = 19

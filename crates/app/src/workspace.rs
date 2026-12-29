@@ -31,10 +31,13 @@ use std::time::{Duration, Instant, SystemTime};
 mod format_bar;
 mod moves;
 mod organise;
+mod pictures;
 mod rows;
 mod settings;
 mod sidebar;
 mod title_bar;
+
+pub use pictures::is_picture;
 
 actions!(
     notanib,
@@ -91,6 +94,7 @@ actions!(
         CloseBranch,
         ToggleFocus,
         ToggleBookmark,
+        InsertPicture,
         ShowTimeline,
         ShowFolders,
         ShowBookmarks,
@@ -789,6 +793,7 @@ impl Workspace {
                 this.schedule_save(cx);
             }
             EditorEvent::Found | EditorEvent::Styled => cx.notify(),
+            EditorEvent::Pictures(pictures) => this.take_pictures(pictures.clone(), cx),
         });
         if let Some(place) = &found {
             editor.update(cx, |editor, _| editor.go_to_place(place));
@@ -820,12 +825,19 @@ impl Workspace {
         self.sort();
         self.relist();
         self.scroll_to(path, ScrollStrategy::Nearest);
-        self.path_changed(window);
+        self.path_changed(window, cx);
         cx.notify();
     }
 
-    fn path_changed(&mut self, window: &mut Window) {
+    fn path_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.note.as_ref().map(|note| note.path.clone());
+        if let Some(note) = &self.note {
+            // Its pictures are beside it.
+            let folder = note.path.parent().map(Path::to_owned);
+            let root = self.folder.clone();
+            note.editor
+                .update(cx, |editor, cx| editor.set_folder(folder, root, cx));
+        }
         match &path {
             Some(path) => window.set_window_title(&store::title(path)),
             None => window.set_window_title("notanib"),
@@ -1077,7 +1089,7 @@ impl Workspace {
                         if let Some(note) = this.open_file(&file) {
                             note.path = path;
                             this.now_saved(version, cx);
-                            this.path_changed(window);
+                            this.path_changed(window, cx);
                         }
                         this.scan(cx);
                     }
@@ -1318,7 +1330,7 @@ impl Workspace {
                             note.path = copy.path().to_owned();
                             note.file = Arc::new(Mutex::new(copy));
                             this.now_saved(version, cx);
-                            this.path_changed(window);
+                            this.path_changed(window, cx);
                         }
                         this.scan(cx);
                     }
@@ -1335,7 +1347,7 @@ impl Workspace {
         if let Some(note) = self.note.take() {
             recovery::clear(&self.paths.recovery, &note.path);
         }
-        self.path_changed(window);
+        self.path_changed(window, cx);
         self.focus_note(window, cx);
         cx.notify();
     }
@@ -1516,7 +1528,7 @@ impl Workspace {
                             && let Some(note) = this.open_file(file)
                         {
                             note.path = renamed;
-                            this.path_changed(window);
+                            this.path_changed(window, cx);
                         }
                         this.remember();
                         this.scan(cx);
@@ -2171,6 +2183,7 @@ impl Workspace {
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_focus))
             .on_action(cx.listener(Self::toggle_bookmark))
+            .on_action(cx.listener(Self::insert_picture))
             .on_action(cx.listener(|this, _: &ShowTimeline, _, cx| {
                 this.show_view(View::Timeline, cx);
             }))

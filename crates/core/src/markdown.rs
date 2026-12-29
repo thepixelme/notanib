@@ -7,12 +7,16 @@
 //! [`crate::formatted`].
 
 use crate::buffer::Edit;
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag,
+    TagEnd,
+};
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// A set of styles that apply to the same bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Style(u16);
+pub struct Style(u32);
 
 impl Style {
     pub const PLAIN: Self = Self(0);
@@ -30,6 +34,13 @@ impl Style {
     pub const LEVEL_1: Self = Self(1 << 9);
     pub const LEVEL_2: Self = Self(1 << 10);
     pub const LEVEL_3: Self = Self(1 << 11);
+    pub const UNDERLINE: Self = Self(1 << 12);
+    pub const HIGHLIGHT: Self = Self(1 << 13);
+    /// Small, above the line or below it.
+    pub const RAISED: Self = Self(1 << 14);
+    pub const LOWERED: Self = Self(1 << 15);
+    /// The first row of a table.
+    pub const COLUMN: Self = Self(1 << 16);
 
     pub fn has(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -54,6 +65,13 @@ pub enum Kind {
     Strike,
     Code,
     Link,
+    // Markdown has these only as HTML.
+    Underline,
+    Highlight,
+    Raised,
+    Lowered,
+    /// A key to press, or code that can have other styles in it.
+    Keys,
 }
 
 /// Two marks with words between them. There always are some, or nothing would
@@ -74,6 +92,13 @@ pub enum Role {
     Close(usize),
     /// The backslash before a mark that means nothing.
     Escape,
+    /// Part of no pair: a backslash that ends a line, or what is around the
+    /// name of a link kept at the foot of the note.
+    Alone,
+    /// Something else is shown in its place, as one letter would be.
+    Sign,
+    /// What is between two cells of a table, or beside the outer ones.
+    Bar,
 }
 
 /// A mark inside a line of words.
@@ -81,6 +106,161 @@ pub enum Role {
 pub struct Cut {
     pub range: Range<usize>,
     pub role: Role,
+    /// What a sign looks like. A long note has a great many cuts, all of them
+    /// moved along at every key, so the few that are signs don't widen the rest.
+    sign: Option<Box<(String, Style)>>,
+}
+
+impl Cut {
+    pub fn new(range: Range<usize>, role: Role) -> Self {
+        Self {
+            range,
+            role,
+            sign: None,
+        }
+    }
+
+    fn sign(range: Range<usize>, show: String, style: Style) -> Self {
+        Self::new(range, Role::Sign).showing(show, style)
+    }
+
+    pub(crate) fn showing(self, show: String, style: Style) -> Self {
+        let sign = Some(Box::new((show, style)));
+        Self { sign, ..self }
+    }
+
+    /// What is on the page in its place, which is mostly nothing.
+    pub fn show(&self) -> &str {
+        self.sign.as_ref().map_or("", |sign| &sign.0)
+    }
+
+    pub fn style(&self) -> Style {
+        self.sign.as_ref().map_or(Style::PLAIN, |sign| sign.1)
+    }
+
+    /// Whether its two ends are two places on the page. The ends of a hidden
+    /// mark are one.
+    pub fn is_solid(&self) -> bool {
+        matches!(self.role, Role::Sign | Role::Bar)
+    }
+}
+
+/// A heading with a line of `===` or `---` under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Under {
+    /// The heading, from its first word.
+    pub heading: Range<usize>,
+    pub level: u8,
+    /// The line under it, from where that line starts.
+    pub line: Range<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// What is between two bars of a table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cell {
+    pub start: usize,
+    /// Where its words end.
+    pub words: usize,
+    /// How far the caret can go on while spaces are typed after them.
+    pub room: usize,
+}
+
+/// A line of a table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub range: Range<usize>,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table {
+    /// From its first bar or word to the end of its last line.
+    pub range: Range<usize>,
+    pub aligns: Vec<Align>,
+    /// The line that makes it a table, from where that line starts.
+    pub under: Range<usize>,
+    /// The first has the names of the columns.
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub range: Range<usize>,
+    /// The words for someone who can't see it.
+    pub words: String,
+    pub address: String,
+}
+
+/// A footnote itself, at the foot of a note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub range: Range<usize>,
+    pub name: String,
+    /// Its place among the footnotes, whatever its name.
+    pub number: usize,
+    /// Where its words start.
+    pub words: usize,
+}
+
+/// The number in the text that a footnote belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub range: Range<usize>,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxKind {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+impl BoxKind {
+    pub const ALL: [Self; 5] = [
+        Self::Note,
+        Self::Tip,
+        Self::Important,
+        Self::Warning,
+        Self::Caution,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Important => "Important",
+            Self::Warning => "Warning",
+            Self::Caution => "Caution",
+        }
+    }
+}
+
+/// A quote that starts with `[!NOTE]` or one of its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteBox {
+    pub range: Range<usize>,
+    pub kind: BoxKind,
+    /// The line that says so, from where that line starts.
+    pub line: Range<usize>,
+}
+
+/// Somewhere to go: an address in the text without any marks, or that of a link
+/// kept at the foot of the note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Address {
+    pub range: Range<usize>,
+    pub to: String,
 }
 
 /// The lines around a block of code. The last is missing if nothing closes it.
@@ -114,6 +294,15 @@ pub struct Highlights {
     pub fences: Vec<Fence>,
     pub items: Vec<Item>,
     pub rules: Vec<Range<usize>>,
+    pub unders: Vec<Under>,
+    pub tables: Vec<Table>,
+    pub pictures: Vec<Picture>,
+    pub notes: Vec<Note>,
+    pub references: Vec<Reference>,
+    pub boxes: Vec<NoteBox>,
+    pub addresses: Vec<Address>,
+    /// The lines at the foot of the note that say where links go.
+    pub definitions: Vec<Range<usize>>,
 }
 
 pub fn options() -> Options {
@@ -121,10 +310,10 @@ pub fn options() -> Options {
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_GFM
 }
 
-/// Finds the styles in a note. They are Markdown's, but for three things that
+/// Finds the styles in a note. They are Markdown's, but for four things that
 /// would change the page around someone still typing them:
 ///
 /// - `#` alone is not a heading until there is a space after it.
@@ -132,13 +321,17 @@ pub fn options() -> Options {
 ///   a list starts. Three do.
 /// - A block of code that is never closed ends at the first blank line, not at
 ///   the end of the note.
+/// - What some programs write between two lines of `---` is told from words only
+///   at the very start of a note. Anywhere else they are two lines.
 pub fn highlight(text: &str) -> Highlights {
     let mut painter = Painter {
         found: Highlights::default(),
         position: 0,
         text,
+        waiting: None,
     };
-    let mut from = 0;
+    let mut from = front_matter(text);
+    painter.push(0..from, Style::CODE.with(Style::BLOCK));
     // Each turn but the first starts after a block that was never closed, of
     // which a note has one or two. The limit keeps a strange one quick.
     for turn in 0..8 {
@@ -148,8 +341,232 @@ pub fn highlight(text: &str) -> Highlights {
         }
     }
     painter.syntax_until(text.len(), Style::PLAIN);
+    painter.found.name_links(text);
+    painter.found.number_notes();
     painter.found.cut();
     painter.found
+}
+
+/// The length of what other programs keep about a note at its very start,
+/// between two lines of `---`. Nothing, unless it looks like that.
+fn front_matter(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let first = lines.next().unwrap_or_default();
+    if first.trim_end() != "---" {
+        return 0;
+    }
+    let mut at = first.len();
+    for (ix, line) in lines.enumerate() {
+        let words = line.trim_end();
+        if ix > 0 && matches!(words, "---" | "...") {
+            return at + words.len();
+        }
+        let key = words.split(':').next().unwrap_or_default();
+        let named = words.contains(':') && !key.is_empty() && !key.contains(' ');
+        if words.is_empty() || ix == 0 && !named && !words.starts_with('#') {
+            return 0;
+        }
+        at += line.len();
+    }
+    0
+}
+
+/// The addresses people write as they are: of the web and of mail.
+fn addresses(text: &str) -> Vec<Address> {
+    let mut found: Vec<Address> = Vec::new();
+    // One letter is found much faster than several.
+    let web = text.contains(':') && text.contains("://");
+    if !web && !text.contains('@') && !(text.contains('.') && text.contains("www.")) {
+        return found;
+    }
+    let mut at = 0;
+    let mut before = ' ';
+    while let Some(letter) = text[at..].chars().next() {
+        let rest = &text[at..];
+        let starts = |start: &str| {
+            rest.get(..start.len())
+                .is_some_and(|text| text.eq_ignore_ascii_case(start))
+        };
+        let web = ["https://", "http://", "www."]
+            .into_iter()
+            .find(|s| starts(s));
+        let len = if before.is_alphanumeric() {
+            None
+        } else if let Some(start) = web {
+            web_address(rest)
+                .filter(|len| *len > start.len())
+                .map(|len| (len, if start == "www." { "https://" } else { "" }))
+        } else {
+            mail_address(rest).map(|len| (len, "mailto:"))
+        };
+        if let Some((len, start)) = len {
+            found.push(Address {
+                range: at..at + len,
+                to: format!("{start}{}", &rest[..len]),
+            });
+            at += len;
+            before = 'a';
+        } else {
+            at += letter.len_utf8();
+            before = letter;
+        }
+    }
+    found
+}
+
+fn web_address(text: &str) -> Option<usize> {
+    let end = text
+        .find(|c: char| c.is_whitespace() || c == '<' || c.is_control())
+        .unwrap_or(text.len());
+    let mut address = &text[..end];
+    loop {
+        // What ends the sentence isn't part of the address.
+        let last = address.chars().next_back()?;
+        let count = |c: char| address.matches(c).count();
+        let ends = matches!(
+            last,
+            '?' | '!'
+                | '.'
+                | ','
+                | ':'
+                | ';'
+                | '*'
+                | '_'
+                | '~'
+                | '\''
+                | '"'
+                | '\u{2019}'
+                | '\u{201d}'
+        ) || last == ')' && count(')') > count('(')
+            || last == ']' && count(']') > count('[');
+        if !ends {
+            break;
+        }
+        address = &address[..address.len() - last.len_utf8()];
+    }
+    let name = address.split("://").last()?.split('/').next()?;
+    let www = !address.contains("://");
+    let whole = name.starts_with(|c: char| c.is_alphanumeric() || c == '[');
+    (whole && (!www || name.matches('.').count() > 1)).then_some(address.len())
+}
+
+fn mail_address(text: &str) -> Option<usize> {
+    let name = text
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || b".+_-".contains(b))
+        .count();
+    if name == 0 || text.as_bytes().get(name) != Some(&b'@') {
+        return None;
+    }
+    let host = &text[name + 1..];
+    let len = host
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || b".-".contains(b))
+        .count();
+    let host = host[..len].trim_end_matches(['.', '-']);
+    let dots = host.split('.').count() > 1 && host.split('.').all(|part| !part.is_empty());
+    dots.then_some(name + 1 + host.len())
+}
+
+/// An HTML tag: its name, and what follows that.
+fn tag_name(tag: &str) -> Option<(&str, &str)> {
+    let inside = tag.strip_prefix('<')?.strip_suffix('>')?;
+    let inside = inside.strip_prefix('/').unwrap_or(inside);
+    let len = inside.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    (len > 0).then(|| inside.split_at(len))
+}
+
+/// What a tag makes of the words in it. None for one that is shown as written.
+fn tag_kind(name: &str) -> Option<(Kind, Style)> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "b" | "strong" => (Kind::Strong, Style::STRONG),
+        "i" | "em" | "cite" => (Kind::Emphasis, Style::EMPHASIS),
+        "s" | "del" | "strike" => (Kind::Strike, Style::STRIKE),
+        "u" | "ins" => (Kind::Underline, Style::UNDERLINE),
+        "mark" => (Kind::Highlight, Style::HIGHLIGHT),
+        "sup" => (Kind::Raised, Style::RAISED),
+        "sub" => (Kind::Lowered, Style::LOWERED),
+        "kbd" | "code" | "samp" => (Kind::Keys, Style::CODE),
+        "a" => (Kind::Link, Style::LINK),
+        _ => return None,
+    })
+}
+
+/// Where an `<a>` goes.
+fn tag_address(rest: &str) -> Option<String> {
+    let at = rest.to_ascii_lowercase().find("href")?;
+    let value = rest[at + 4..].trim_start().strip_prefix('=')?.trim_start();
+    let quote = value.chars().next()?;
+    let address = if matches!(quote, '"' | '\'') {
+        value[1..].split(quote).next()?
+    } else {
+        value.split([' ', '\t', '/']).next()?
+    };
+    (!address.is_empty()).then(|| address.replace("&amp;", "&"))
+}
+
+/// Whether a tag is closed before its paragraph ends.
+fn is_closed(name: &str, rest: &str) -> bool {
+    // Far enough for any paragraph someone would write, and quick in others.
+    let mut far = rest.len().min(8192);
+    while !rest.is_char_boundary(far) {
+        far -= 1;
+    }
+    let mut at = 0;
+    for line in rest[..far].split_inclusive('\n') {
+        if at > 0 && line.trim().is_empty() {
+            return false;
+        }
+        at += line.len();
+        let mut line = line;
+        while let Some(close) = line.find("</") {
+            line = &line[close + 2..];
+            if line
+                .get(..name.len())
+                .is_some_and(|text| text.eq_ignore_ascii_case(name))
+                && line[name.len()..].trim_start().starts_with('>')
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The cells of a line of a table that starts at `start`.
+pub fn cells(row: &str, start: usize) -> Vec<Cell> {
+    let mut cells = Vec::new();
+    let blank = row.len() - row.trim_start().len();
+    let mut from = blank + usize::from(row[blank..].starts_with('|'));
+    let mut slash = false;
+    let cell = |from: usize, to: usize, closed: bool| {
+        let raw = &row[from..to];
+        let words = raw.trim_matches([' ', '\t']);
+        let first = if words.is_empty() {
+            from + raw.len().min(1)
+        } else {
+            from + raw.len() - raw.trim_start_matches([' ', '\t']).len()
+        };
+        let end = first + words.len();
+        let padded = closed && raw.ends_with([' ', '\t']);
+        Cell {
+            start: start + first,
+            words: start + end,
+            room: start + (to - usize::from(padded)).max(end),
+        }
+    };
+    for (at, letter) in row.bytes().enumerate().skip(from) {
+        if letter == b'|' && !slash {
+            cells.push(cell(from, at, true));
+            from = at + 1;
+        }
+        slash = letter == b'\\' && !slash;
+    }
+    // What follows the last bar is a cell only if there is something in it.
+    if !row[from..].trim().is_empty() || cells.is_empty() {
+        cells.push(cell(from, row.len(), false));
+    }
+    cells
 }
 
 /// Where to go on from, if the block of code at `block` runs to the end of the
@@ -212,10 +629,36 @@ fn fence(text: &str, block: &Range<usize>) -> Fence {
     }
 }
 
+fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |end| end + 1)
+}
+
+/// Without its line break.
+fn line_end(text: &str, at: usize) -> usize {
+    let end = text[at..].find('\n').map_or(text.len(), |end| at + end);
+    at + text[at..end].trim_end_matches('\r').len()
+}
+
+fn line_after(text: &str, at: usize) -> Range<usize> {
+    let start = text[at..].find('\n').map_or(text.len(), |end| at + end + 1);
+    start..line_end(text, start)
+}
+
 struct Painter<'a> {
     found: Highlights,
     position: usize,
     text: &'a str,
+    /// Words not painted yet, for the parser hands out an address in pieces.
+    waiting: Option<(Range<usize>, Style)>,
+}
+
+/// An HTML tag that is open.
+struct Open {
+    name: String,
+    style: Style,
+    pair: usize,
+    /// How many of Markdown's own styles were open around it.
+    depth: usize,
 }
 
 impl Painter<'_> {
@@ -228,14 +671,37 @@ impl Painter<'_> {
         // The next number of each list we are in, and the item.
         let mut lists: Vec<Option<u64>> = Vec::new();
         let mut items: Vec<usize> = Vec::new();
-        // Inside a table or an image, which are shown as they are written.
+        let mut tags: Vec<Open> = Vec::new();
+        // Inside a picture, whose words aren't the note's.
         let mut as_written = 0;
-        for (event, range) in Parser::new_ext(&text[from..], options()).into_offset_iter() {
-            let range = from + range.start..from + range.end;
+        // Of links and pictures, which can be a little longer than the parser says.
+        let mut ends: Vec<usize> = Vec::new();
+        let parser = Parser::new_ext(&text[from..], options());
+        for (_, definition) in parser.reference_definitions().iter() {
+            let span = &definition.span;
+            self.found
+                .definitions
+                .push(from + span.start..from + span.end);
+        }
+        for (event, range) in parser.into_offset_iter() {
+            let mut range = from + range.start..from + range.end;
+            if !matches!(event, Event::Text(_)) {
+                self.settle();
+            }
             let style = *styles.last().unwrap_or(&Style::PLAIN);
+            let style = tags.iter().fold(style, |style, tag| style.with(tag.style));
             match event {
                 Event::Start(tag) => {
                     self.syntax_until(range.start, style);
+                    if let Tag::Link { link_type, .. } | Tag::Image { link_type, .. } = &tag
+                        && *link_type == LinkType::Collapsed
+                        && text[range.end..].starts_with("[]")
+                    {
+                        range.end += 2;
+                    }
+                    if matches!(tag, Tag::Link { .. } | Tag::Image { .. }) {
+                        ends.push(range.end);
+                    }
                     let bytes = text.as_bytes();
                     let mark = match &tag {
                         Tag::Strong => Some((Kind::Strong, 2)),
@@ -260,7 +726,79 @@ impl Painter<'_> {
                         });
                     }
                     match &tag {
-                        Tag::Table(_) | Tag::Image { .. } => as_written += 1,
+                        Tag::Image { dest_url, .. } => {
+                            if as_written == 0 {
+                                self.found.pictures.push(Picture {
+                                    range: range.clone(),
+                                    words: String::new(),
+                                    address: dest_url.to_string(),
+                                });
+                            }
+                            as_written += 1;
+                        }
+                        Tag::Table(aligns) => {
+                            let under = line_after(text, range.start);
+                            let align = |align: &Alignment| match align {
+                                Alignment::None | Alignment::Left => Align::Left,
+                                Alignment::Center => Align::Center,
+                                Alignment::Right => Align::Right,
+                            };
+                            self.found.tables.push(Table {
+                                range: range.start
+                                    ..range.start + text[range.clone()].trim_end().len(),
+                                aligns: aligns.iter().map(align).collect(),
+                                under,
+                                rows: Vec::new(),
+                            });
+                        }
+                        Tag::TableHead | Tag::TableRow => {
+                            let line = line_end(text, range.start);
+                            if let Some(table) = self.found.tables.last_mut() {
+                                table.rows.push(Row {
+                                    range: range.start..line,
+                                    cells: cells(&text[range.start..line], range.start),
+                                });
+                            }
+                        }
+                        Tag::Heading { level, .. }
+                            if !text[range.start..].starts_with('#')
+                                && !begun(&text[range.clone()]) =>
+                        {
+                            let end = range.start
+                                + text[range.clone()].trim_end_matches(['\r', '\n']).len();
+                            let line = line_start(text, end)..end;
+                            self.found.unders.push(Under {
+                                heading: range.start..line.start,
+                                level: if *level == HeadingLevel::H1 { 1 } else { 2 },
+                                line,
+                            });
+                        }
+                        Tag::FootnoteDefinition(name) => {
+                            let lead = text[range.clone()].find("]:").map_or(0, |at| at + 2);
+                            let rest = &text[range.start + lead..range.end];
+                            let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+                            self.found.notes.push(Note {
+                                range: range.start
+                                    ..range.start + text[range.clone()].trim_end().len(),
+                                name: name.to_string(),
+                                number: 0,
+                                words: range.start + lead + blank,
+                            });
+                        }
+                        Tag::BlockQuote(Some(kind)) => {
+                            let end = range.start + text[range.clone()].trim_end().len();
+                            self.found.boxes.push(NoteBox {
+                                range: range.start..end,
+                                kind: match kind {
+                                    BlockQuoteKind::Note => BoxKind::Note,
+                                    BlockQuoteKind::Tip => BoxKind::Tip,
+                                    BlockQuoteKind::Important => BoxKind::Important,
+                                    BlockQuoteKind::Warning => BoxKind::Warning,
+                                    BlockQuoteKind::Caution => BoxKind::Caution,
+                                },
+                                line: line_start(text, range.start)..line_end(text, range.start),
+                            });
+                        }
                         Tag::CodeBlock(CodeBlockKind::Fenced(_)) => {
                             self.found.fences.push(fence(text, &range));
                         }
@@ -312,6 +850,11 @@ impl Painter<'_> {
                             })
                         }
                         Tag::BlockQuote(_) => style.with(Style::QUOTE),
+                        Tag::TableHead => style.with(Style::COLUMN),
+                        // A remark for whoever reads the file, not the page.
+                        Tag::HtmlBlock if text[range.clone()].starts_with("<!--") => {
+                            style.with(Style::SYNTAX)
+                        }
                         Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_) => {
                             style.with(Style::CODE).with(Style::BLOCK)
                         }
@@ -323,6 +866,9 @@ impl Painter<'_> {
                     });
                 }
                 Event::End(tag) => {
+                    if matches!(tag, TagEnd::Link | TagEnd::Image) {
+                        range.end = ends.pop().unwrap_or(range.end);
+                    }
                     match tag {
                         TagEnd::Link if as_written == 0 => {
                             // From the last of its words. Without any, it is all marks.
@@ -336,7 +882,7 @@ impl Painter<'_> {
                         {
                             pairs.pop();
                         }
-                        TagEnd::Table | TagEnd::Image => as_written -= 1,
+                        TagEnd::Image => as_written -= 1,
                         TagEnd::List(_) => {
                             lists.pop();
                         }
@@ -347,21 +893,40 @@ impl Painter<'_> {
                     }
                     self.syntax_until(range.end, style);
                     styles.pop();
+                    tags.retain(|tag| tag.depth <= styles.len());
                 }
-                Event::Text(_) => {
-                    let before = &text.as_bytes()[self.position.min(range.start)..range.start];
+                Event::Text(words) if as_written > 0 => {
+                    if let Some(picture) = self.found.pictures.last_mut() {
+                        picture.words += &words;
+                    }
+                    self.leaf(range, style);
+                }
+                Event::Text(words) => {
+                    let mut letters = words.chars();
+                    if let (Some(letter), None) = (letters.next(), letters.next())
+                        && range.len() > 2
+                        && text[range.clone()].starts_with('&')
+                        && !letter.is_control()
+                        && !style.has(Style::CODE)
+                    {
+                        self.settle();
+                        self.found
+                            .cuts
+                            .push(Cut::sign(range.clone(), words.to_string(), style));
+                        self.leaf(range, style);
+                        continue;
+                    }
+                    let here = self.here();
+                    let before = &text.as_bytes()[here.min(range.start)..range.start];
                     let mark = text.as_bytes()[range.clone()].first();
                     if before.last() == Some(&b'\\')
                         && mark.is_some_and(u8::is_ascii_punctuation)
-                        && as_written == 0
-                        && !style.has(Style::CODE)
+                        && !style.has(Style::CODE.with(Style::BLOCK))
                     {
-                        self.found.cuts.push(Cut {
-                            range: range.start - 1..range.start,
-                            role: Role::Escape,
-                        });
+                        let slash = range.start - 1..range.start;
+                        self.found.cuts.push(Cut::new(slash, Role::Escape));
                     }
-                    self.leaf(range, style);
+                    self.words(range, style);
                 }
                 Event::Code(_) => {
                     let ticks = text[range.clone()]
@@ -385,8 +950,79 @@ impl Painter<'_> {
                     self.leaf(range.start + ticks..range.end - ticks, style);
                     self.syntax_until(range.end, style);
                 }
-                Event::Html(_) | Event::InlineHtml(_) => {
+                Event::InlineHtml(_) => {
+                    let tag = &text[range.clone()];
+                    let Some((name, rest)) = tag_name(tag) else {
+                        // A remark. It isn't for the page.
+                        self.leaf(range, style.with(Style::SYNTAX));
+                        continue;
+                    };
+                    if name.eq_ignore_ascii_case("br") && as_written == 0 {
+                        let ends = text[range.end..].starts_with(['\n', '\r']);
+                        let quiet = style.with(Style::SYNTAX);
+                        self.found.cuts.push(if ends {
+                            Cut::new(range.clone(), Role::Alone)
+                        } else {
+                            Cut::sign(range.clone(), "\u{21b5}".into(), quiet)
+                        });
+                        self.leaf(range, quiet);
+                        continue;
+                    }
+                    if tag.starts_with("</") {
+                        let open = tags.iter().rposition(|tag| {
+                            tag.name.eq_ignore_ascii_case(name) && tag.depth == styles.len()
+                        });
+                        if let Some(open) = open {
+                            let close = range.clone();
+                            self.found.pairs[tags[open].pair].close = close;
+                            tags.truncate(open);
+                            self.leaf(range, style.with(Style::SYNTAX));
+                            continue;
+                        }
+                    } else if let Some((kind, own)) = tag_kind(name)
+                        && as_written == 0
+                        && !rest.ends_with('/')
+                        && is_closed(name, &text[range.end..])
+                        && let Some(address) = match kind {
+                            Kind::Link => tag_address(rest),
+                            _ => Some(String::new()),
+                        }
+                    {
+                        tags.push(Open {
+                            name: name.to_owned(),
+                            style: own,
+                            pair: self.found.pairs.len(),
+                            depth: styles.len(),
+                        });
+                        self.found.pairs.push(Pair {
+                            kind,
+                            open: range.clone(),
+                            close: range.end..range.end,
+                            address,
+                        });
+                        self.leaf(range, style.with(own).with(Style::SYNTAX));
+                        continue;
+                    }
                     self.leaf(range, style.with(Style::CODE));
+                }
+                Event::Html(_) => {
+                    let own = if style.has(Style::SYNTAX) {
+                        Style::PLAIN
+                    } else {
+                        Style::CODE
+                    };
+                    self.leaf(range, style.with(own));
+                }
+                Event::HardBreak if text[range.clone()].starts_with('\\') => {
+                    let slash = range.start..range.start + 1;
+                    self.found.cuts.push(Cut::new(slash, Role::Alone));
+                }
+                Event::FootnoteReference(name) => {
+                    self.found.references.push(Reference {
+                        range: range.clone(),
+                        name: name.to_string(),
+                    });
+                    self.leaf(range, style.with(Style::LINK).with(Style::RAISED));
                 }
                 Event::Rule => {
                     let rule = text[range.clone()].trim_end().len();
@@ -397,12 +1033,55 @@ impl Painter<'_> {
                         self.found.items[*item].task = Some(done);
                     }
                 }
-                // Breaks, rules, task markers and footnote references are syntax,
-                // which the next leaf or end event paints.
+                // Breaks, rules and task markers are syntax, which the next leaf
+                // or end event paints.
                 _ => {}
             }
         }
+        self.settle();
         None
+    }
+
+    /// How far the text is painted, or about to be.
+    fn here(&self) -> usize {
+        match &self.waiting {
+            Some((range, _)) => range.end,
+            None => self.position,
+        }
+    }
+
+    /// Words, which may go on in the next piece.
+    fn words(&mut self, range: Range<usize>, style: Style) {
+        if let Some((waiting, same)) = &mut self.waiting
+            && waiting.end == range.start
+            && *same == style
+        {
+            waiting.end = range.end;
+            return;
+        }
+        self.settle();
+        self.waiting = Some((range, style));
+    }
+
+    /// Paints the words that waited, and the addresses in them.
+    fn settle(&mut self) {
+        let Some((range, style)) = self.waiting.take() else {
+            return;
+        };
+        if !style.has(Style::CODE) && !style.has(Style::LINK) {
+            for address in addresses(&self.text[range.clone()]) {
+                let place = range.start + address.range.start..range.start + address.range.end;
+                if place.start > range.start {
+                    self.leaf(range.start..place.start, style);
+                }
+                self.leaf(place.clone(), style.with(Style::LINK));
+                self.found.addresses.push(Address {
+                    range: place,
+                    to: address.to,
+                });
+            }
+        }
+        self.leaf(range, style);
     }
 
     fn push(&mut self, range: Range<usize>, style: Style) {
@@ -454,13 +1133,91 @@ impl Highlights {
             .retain(|pair| pair.open.end < pair.close.start && pair.close.start < pair.close.end);
         for (ix, pair) in self.pairs.iter().enumerate() {
             for (range, role) in [(&pair.open, Role::Open(ix)), (&pair.close, Role::Close(ix))] {
-                self.cuts.push(Cut {
-                    range: range.clone(),
-                    role,
+                self.cuts.push(Cut::new(range.clone(), role));
+            }
+        }
+        for picture in &self.pictures {
+            let file = picture.address.rsplit(['/', '\\']).next();
+            let words = match picture.words.trim() {
+                "" => file.unwrap_or_default(),
+                words => words,
+            };
+            if !words.is_empty() && !words.contains(char::is_control) {
+                self.cuts.push(Cut::sign(
+                    picture.range.clone(),
+                    words.to_owned(),
+                    Style::LINK,
+                ));
+            }
+        }
+        self.cuts
+            .sort_by_key(|cut| (cut.range.start, cut.range.end));
+        // A picture that is all of a link's words is inside its marks. Anything
+        // else that overlaps would be a mark the parser saw twice.
+        let mut end = 0;
+        self.cuts.retain(|cut| {
+            let apart = cut.range.start >= end;
+            end = end.max(cut.range.end);
+            apart
+        });
+    }
+
+    /// The links kept at the foot of the note: their names, and where they go.
+    fn name_links(&mut self, text: &str) {
+        self.definitions.sort_by_key(|line| line.start);
+        self.definitions.dedup();
+        for line in &self.definitions {
+            let written = &text[line.clone()];
+            let Some(end) = written.find("]:").filter(|end| *end > 1) else {
+                continue;
+            };
+            if written.contains('\n') {
+                continue;
+            }
+            let rest = &written[end + 2..];
+            let from = end + 2 + rest.len() - rest.trim_start().len();
+            let address = written[from..]
+                .split_whitespace()
+                .next()
+                .unwrap_or_default();
+            let bare = address.trim_start_matches('<').trim_end_matches('>');
+            let start = line.start + from + usize::from(address.starts_with('<'));
+            self.cuts
+                .push(Cut::new(line.start..line.start + 1, Role::Alone));
+            let colon = line.start + end..line.start + end + 2;
+            self.cuts.push(Cut::new(colon, Role::Alone));
+            if !bare.is_empty() {
+                self.addresses.push(Address {
+                    range: start..start + bare.len(),
+                    to: bare.to_owned(),
                 });
             }
         }
-        self.cuts.sort_by_key(|cut| cut.range.start);
+        self.addresses.sort_by_key(|address| address.range.start);
+    }
+
+    /// Footnotes are counted as they are met in the text.
+    fn number_notes(&mut self) {
+        let mut names: HashMap<&str, usize> = HashMap::new();
+        for reference in &self.references {
+            let next = names.len() + 1;
+            names.entry(&reference.name).or_insert(next);
+        }
+        for note in &mut self.notes {
+            let next = names.len() + 1;
+            note.number = *names.entry(&note.name).or_insert(next);
+        }
+        for (ix, reference) in self.references.iter().enumerate() {
+            let number = names.get(reference.name.as_str()).copied().unwrap_or(1);
+            // Or 1 and 2 side by side would read as twelve.
+            let next = self.references.get(ix + 1);
+            let beside = next.is_some_and(|next| next.range.start == reference.range.end);
+            self.cuts.push(Cut::sign(
+                reference.range.clone(),
+                format!("{number}{}", if beside { "," } else { "" }),
+                Style::LINK.with(Style::RAISED),
+            ));
+        }
     }
 
     /// The marks that touch `range`, inside a line of words.
@@ -509,6 +1266,9 @@ impl Highlights {
         }
         // What is typed against a mark isn't part of it.
         let shift = |range: &mut Range<usize>| {
+            if range.end < edit.range.start {
+                return;
+            }
             let typed = edit.range.is_empty() && range.start == edit.range.start;
             let start = if typed {
                 range.start + edit.new_len
@@ -521,7 +1281,11 @@ impl Highlights {
             shift(&mut pair.open);
             shift(&mut pair.close);
         }
-        for cut in &mut self.cuts {
+        // They are in order, and none is inside another.
+        let first = self
+            .cuts
+            .partition_point(|cut| cut.range.end < edit.range.start);
+        for cut in &mut self.cuts[first..] {
             shift(&mut cut.range);
         }
         for fence in &mut self.fences {
@@ -530,6 +1294,57 @@ impl Highlights {
         }
         for rule in &mut self.rules {
             shift(rule);
+        }
+        for under in &mut self.unders {
+            shift(&mut under.heading);
+            shift(&mut under.line);
+        }
+        for table in &mut self.tables {
+            if table.range.end < edit.range.start {
+                continue;
+            }
+            shift(&mut table.range);
+            shift(&mut table.under);
+            for row in &mut table.rows {
+                shift(&mut row.range);
+                for cell in &mut row.cells {
+                    let mut words = cell.start..cell.words;
+                    let mut room = cell.start..cell.room;
+                    // Unlike a mark, a cell takes in what is typed at its start.
+                    if edit.range.is_empty() && cell.start == edit.range.start {
+                        words.end += edit.new_len;
+                        room.end += edit.new_len;
+                    } else {
+                        shift(&mut words);
+                        shift(&mut room);
+                    }
+                    *cell = Cell {
+                        start: words.start,
+                        words: words.end,
+                        room: room.end.max(words.end),
+                    };
+                }
+            }
+        }
+        for picture in &mut self.pictures {
+            shift(&mut picture.range);
+        }
+        for note in &mut self.notes {
+            shift(&mut note.range);
+            note.words = edit.map(note.words);
+        }
+        for reference in &mut self.references {
+            shift(&mut reference.range);
+        }
+        for quote in &mut self.boxes {
+            shift(&mut quote.range);
+            shift(&mut quote.line);
+        }
+        for address in &mut self.addresses {
+            shift(&mut address.range);
+        }
+        for line in &mut self.definitions {
+            shift(line);
         }
         for item in &mut self.items {
             shift(&mut item.range);
@@ -541,6 +1356,14 @@ impl Highlights {
             span.range.start < span.range.end
         });
     }
+}
+
+/// Notes with something of everything, whole and in pieces.
+#[cfg(test)]
+pub(crate) fn any_note() -> impl proptest::prelude::Strategy<Value = String> {
+    "([a-c ế]|[a-c ế]|\\*\\*|\\*|`|~~|\\[a\\]\\(b\\)|\\\\|\\\\\\*|\n|\r\n|\n- |\n  - |\n1\\. |\n- \\[ \\] |\n> |\n# |\n```\n|\n\n---\n|\
+\n---|\n===\n|  |\\|| \\| |\n\n\\| a \\| b \\|\n\\|---\\|--:\\|\n\\| c \\| |\n\n!\\[a\\]\\(b\\.png\\)\n|!\\[\\]\\(c\\)|&amp;|&copy;|<b>|</b>|<br>|<!-- a -->|\
+\\[\\^1\\]|\n\n\\[\\^1\\]: |\\[a\\]\\[\\]|\\[b\\]\\[a\\]|\n\n\\[a\\]: b\n|\n\n> \\[!TIP\\]\n> |https://a\\.b|a@b\\.co){0,24}"
 }
 
 #[cfg(test)]
@@ -599,6 +1422,78 @@ mod tests {
         assert!(code[0].1.has(Style::SYNTAX) && code[2].1.has(Style::SYNTAX));
         assert!(styled("---\ntitle: x\n---\n\nhi")[0].1.has(Style::CODE));
         assert_eq!(styled("plain words"), []);
+    }
+
+    #[test]
+    fn finds_addresses_without_the_words_around_them() {
+        let found = |text: &str| -> Vec<(String, String)> {
+            let found = highlight(text).addresses;
+            let pair = |it: Address| (text[it.range].to_owned(), it.to);
+            found.into_iter().map(pair).collect()
+        };
+        for (text, address, to) in [
+            (
+                "see https://a.b/c_d_e.",
+                "https://a.b/c_d_e",
+                "https://a.b/c_d_e",
+            ),
+            ("(www.a.co/(b))", "www.a.co/(b)", "https://www.a.co/(b)"),
+            ("a.b+c@d.co!", "a.b+c@d.co", "mailto:a.b+c@d.co"),
+            ("*HTTP://A.b*", "HTTP://A.b", "HTTP://A.b"),
+            (
+                "http://localhost:3000/ế?x=1&y=2",
+                "http://localhost:3000/ế?x=1&y=2",
+                "http://localhost:3000/ế?x=1&y=2",
+            ),
+        ] {
+            assert_eq!(found(text), [(address.to_owned(), to.to_owned())]);
+        }
+        for text in [
+            "https://",
+            "xhttps://a.b",
+            "www.a",
+            "a@b",
+            "@a",
+            "`https://a.b`",
+            "[a](https://a.b)",
+        ] {
+            assert_eq!(found(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_start_of_a_note_is_about_it() {
+        let code = |text: &str| styled(text).iter().any(|(_, style)| style.has(Style::CODE));
+        assert!(code("---\ntags: [a]\ndate: 1\n---\nhi"));
+        for text in [
+            "a\n\n---\nb\n\n---\nc",
+            "---\nwords\n---\nb",
+            "---\n\na: b\n\n---",
+            "---\nWe left: at six\n\nand\n\n---\n",
+        ] {
+            assert!(!code(text), "{text:?}");
+        }
+        assert_eq!(highlight("a\n\n---\nb\n\n---\nc").rules.len(), 2);
+    }
+
+    #[test]
+    fn html_is_styled_when_it_is_closed() {
+        let pairs = |text: &str| -> Vec<Kind> {
+            highlight(text).pairs.iter().map(|pair| pair.kind).collect()
+        };
+        assert_eq!(
+            pairs("<b>a <mark>b</mark></b>"),
+            [Kind::Strong, Kind::Highlight]
+        );
+        assert_eq!(pairs("<b>a\n\nb</b>"), []);
+        assert_eq!(pairs("*<b>a*</b>"), [Kind::Emphasis]);
+        assert_eq!(pairs("<div>a</div> <span>b</span>"), []);
+        assert_eq!(
+            highlight("<a href='x?a&amp;b'>c</a>").pairs[0].address,
+            "x?a&b"
+        );
+        // Many of them take no longer.
+        highlight(&"<b>a ".repeat(50_000));
     }
 
     #[test]
@@ -683,9 +1578,10 @@ mod tests {
 
         #[test]
         fn spans_stay_valid_through_an_edit(
-            text in "[a-z*_`# \n]{0,60}", a in 0usize..60, b in 0usize..60, new_len in 0usize..10,
+            text in any_note(), a in 0usize..60, b in 0usize..60, new_len in 0usize..10,
         ) {
             let mut highlights = highlight(&text);
+            prop_assert!(valid(&highlights, text.len()), "{:?}", text);
             let (a, b) = (a.min(text.len()), b.min(text.len()));
             let edit = Edit { range: a.min(b)..a.max(b), new_len };
             highlights.apply(&edit);

@@ -1109,3 +1109,33 @@ async fn a_theme_never_hides_a_warning_about_words(cx: &mut TestAppContext) {
     assert!(said.starts_with("Unsaved writing from"), "{said}");
     assert!(said.contains("couldn't be added"), "{said}");
 }
+
+#[gpui::test]
+async fn a_pasted_picture_is_kept_beside_the_notes(cx: &mut TestAppContext) {
+    /// One white dot.
+    const DOT: &[u8] = include_bytes!("../tests/dot.png");
+    let (desk, cx) = Desk::open(&[("a.md", "Words\n")], cx);
+    desk.show("a.md", cx);
+    let copied = gpui::Image::from_bytes(gpui::ImageFormat::Png, DOT.to_vec());
+    cx.write_to_clipboard(gpui::ClipboardItem::new_image(&copied));
+    desk.workspace.update_in(cx, |this, window, cx| {
+        let editor = this.note.as_ref().unwrap().editor.focus_handle(cx);
+        window.focus(&editor, cx);
+    });
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-down cmd-v"
+    } else {
+        "ctrl-end ctrl-v"
+    });
+    cx.run_until_parked();
+    assert_eq!(fs::read(desk.path("Pictures/Picture.png")).unwrap(), DOT);
+    assert_eq!(
+        desk.text(cx).trim_end(),
+        "Words\n\n![Picture](Pictures/Picture.png)"
+    );
+    desk.wait(cx);
+    assert!(
+        desk.read("a.md")
+            .contains("![Picture](Pictures/Picture.png)")
+    );
+}

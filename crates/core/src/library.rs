@@ -436,8 +436,8 @@ impl<'a> Wanted<'a> {
         let piece = &text[line..long.map_or(text.len(), |(ix, _)| at.end + ix)];
         let hidden: Vec<_> = marks_in(piece)
             .into_iter()
-            .map(|mark| line + mark.start..line + mark.end)
-            .filter(|mark| {
+            .map(|gone| (line + gone.range.start..line + gone.range.end, gone.show))
+            .filter(|(mark, _)| {
                 !places
                     .iter()
                     .any(|place| mark.start <= place.start && place.end <= mark.end)
@@ -464,8 +464,13 @@ impl<'a> Wanted<'a> {
                 snippet.text.push('\u{2026}');
                 break;
             }
-            while hidden.next_if(|mark| mark.end <= ix).is_some() {}
-            if hidden.peek().is_some_and(|mark| mark.contains(&ix)) {
+            while hidden.next_if(|(mark, _)| mark.end <= ix).is_some() {}
+            if let Some((mark, show)) = hidden.peek()
+                && mark.contains(&ix)
+            {
+                if ix == mark.start && !(show == " " && snippet.text.ends_with(' ')) {
+                    snippet.text += show;
+                }
                 continue;
             }
             if c.is_whitespace() {

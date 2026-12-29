@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 813c76fd145feed2bdb3a3b0d404fc58285c3a0ce7e9e6197c4bbd1cef5a2aa4 # shrinks to text = "\r\n"
+cc 7c56d5abf5a579c8f9d2ddf52b3037ac643ae2cc8fb3e8f2e717dd8edb9451c2 # shrinks to text = " | \n  - a@b.co[a][]&copy;\n  - \n\n[^1]: \n- [ ] ", a = 41, b = 41, new = "\n"
+cc e0ab2bd7f6db4aec303ea4e2a6f5d770ecd2ef566ed344ba0526319a30638af5 # shrinks to text = "\n\n| a | b |\n|---|--:|\n| c |   |"
+cc 41d54655077d3d7b5a14278551f5c5d0363be89fa9ca29739f5b7520c7b8fa98 # shrinks to text = "\n\n> [!TIP]\n> \n- [ ] \n\n![a](b.png)\nếaa\n--- \n\n| a | b |\n|---|--:|\n| c | ế\n", a = 40, b = 0, new = ""
+cc 7d1ed90302a347c243256c3bd31ec298481d32ec98e5e1ccc11d52ae080d08fe # shrinks to text = "[^1][^1]\n\n[^1]: "

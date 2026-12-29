@@ -59,7 +59,9 @@ One flag on the editor, `formatted`. The text, the selection, the undo steps and
 
 - `core/formatted.rs` says, for a line, what isn't shown: the marks before its words and the marks among them. `Hidden` turns a place in the file into a place on the page and back.
 - The caret steps over hidden marks. At the edge of bold words it has one place, not two, and typing there goes on in the style of the letter before it.
-- Tables, images, HTML, footnotes, entities, front matter, the line under an underlined heading, and marks that aren't finished are shown as written.
+- Something can stand in place of what is hidden: the sign for `&copy;`, a number for `[^note]`. It is drawn, never written.
+- The line under an underlined heading, and the one under the first row of a table, take no room. The caret goes over them.
+- HTML is read for the few things Markdown has no marks for: underlined, highlighted, raised and lowered words, keys, and `<br>`. All other HTML, front matter, and marks that aren't finished are shown as written.
 - Dots, boxes and lines are painted. They are not text, can't be selected, and a screen reader is told what they are.
 
 **Every automatic edit is one ordinary edit**, worked out in `core/format.rs` as a range and its new text. One undo takes it back.
@@ -67,12 +69,30 @@ One flag on the editor, `formatted`. The text, the selection, the undo steps and
 - Return goes on with a list, a task or a quote. On an empty item it steps out. Tab and Shift-Tab move an item with everything in it.
 - Backspace at the start of an item, a heading or a quote takes off what it is, and keeps the words.
 - A style over part of a word, several lines or other styles gets marks that Markdown will read as meant. The lines are read into letters and written back. If that doesn't give the same bytes before anything is changed, the command does nothing.
+- `---` typed under words puts an empty line between them first. Markdown would make the words a heading.
+- In a table Tab goes to the next cell, and past the last one adds a row. Return goes down. A bar typed in a cell is written `\|`.
 - With nothing selected, a style applies to the word around the caret, or to what is typed next.
 - In the formatted view, a tab or a fourth space before words does nothing. Markdown would turn the words into code.
 
 Copying in the formatted view gives other programs plain words, with list marks kept. The Markdown goes along for pasting in notanib. A web address pasted over words makes them a link. Only `http`, `https` and `mailto` addresses are ever opened.
 
 Finding looks through what is shown, line by line, in notes up to 512 KB. In larger ones it looks in the file and leaves out what is hidden, so a phrase that runs across a mark in the middle of a word is missed.
+
+## Tables
+
+`core/table.rs` finds the cells and works out every change to rows and columns. A row of a table is one line of the file, so it is one `Line` with the cells beside each other, each wrapped in its own column. Its rows are those of every cell in turn, and each knows its cell and its height in the line.
+
+Columns are as wide as their words. When the page is too narrow, the widest give way first. The widths come from the first 60 rows and are kept until the text there changes. The bars in the file are never lined up again: that would rewrite rows nobody touched.
+
+## Pictures
+
+A picture on a line of its own is drawn, at its own size or as large as the page allows. `editor/picture.rs` reads the file once its line is on screen, and lets go of pictures some time after they leave it.
+
+- It is looked for from the note's folder, then from the folders around it, so a note that was moved still finds its pictures.
+- **Pictures on the web are not fetched.** notanib never uses the network, and a note from someone else could tell its sender that it was opened. Their name is shown, and ⌘-click opens them in the browser.
+- One put in from the menu, pasted or dropped is copied to `Pictures` in the opened folder, never over another file. One that is already among the notes stays where it is.
+- When a picture opens, the caret's row stays where it was.
+- A picture inside a sentence is shown as its words.
 
 ## Screen readers
 
@@ -89,6 +109,8 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 
 ## Not right yet
 
+- Maths, diagrams, `==highlights==` and definition lists are not standard Markdown, and are shown as written.
+- HEIC photos can't be shown. The app says so when one is put in.
 - Right-to-left and mixed-direction text shows, but its caret and selection are in the wrong places. Code beside it is the size of the text.
 - A single line of several megabytes is laid out whole, and will be slow.
 - The scroll bar's place and size come from the length of the text, not its height.

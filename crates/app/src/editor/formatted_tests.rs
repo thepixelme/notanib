@@ -32,6 +32,7 @@ fn page(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> String {
                 Some(Sign::Task(true)) => "(x) ".into(),
                 Some(Sign::Task(false)) => "( ) ".into(),
                 Some(Sign::Rule) => "---".into(),
+                Some(Sign::Picture(_)) => "[picture]".into(),
                 None => match &line.marker {
                     Some(marker) => format!("({}) ", marker.text),
                     None => String::new(),
@@ -395,7 +396,9 @@ fn a_reader_is_told_what_the_signs_say(cx: &mut TestAppContext) {
 /// goes all the way back.
 #[gpui::test]
 fn any_keys_can_be_undone(cx: &mut TestAppContext) {
-    for seed in 1..=30 {
+    // More of them: SEED=31 and up, thirty at a time.
+    let first = std::env::var("SEED").map_or(1, |it| it.parse().unwrap());
+    for seed in first..first + 30 {
         press_any_keys(seed, cx);
     }
 }
@@ -408,9 +411,14 @@ fn press_any_keys(seed: u64, cx: &mut TestAppContext) {
         state ^= state << 17;
         (state >> 33) as usize % below
     };
-    let text =
-        "# T\n\na **b c** d [e](f) `g`\n\n- h\n  - i\n1. j\n\n> k\n\n```\nl\n```\n\n- [ ] m\n";
-    let (editor, cx) = formatted(text, cx);
+    let text = "# T\n\na **b c** d [e](f) `g`\n\n- h\n  - i\n1. j\n\n> k\n\n```\nl\n```\n\n- [ ] m\n\n\
+         | n | o |\n|---|--:|\n| p | **q** |\n\nr[^s] <u>t</u>&amp;\n\nu\n---\n\n---\n\n\
+         > [!TIP]\n> v\n\n![w](x.png)\n\n[^s]: y\n";
+    let (editor, cx) = formatted("", cx);
+    editor.update(cx, |editor, cx| {
+        editor.buffer = Buffer::new(Rope::from(text));
+        editor.parse(cx);
+    });
     let keys = [
         "left",
         "right",
@@ -436,7 +444,7 @@ fn press_any_keys(seed: u64, cx: &mut TestAppContext) {
         "end",
     ];
     for _ in 0..120 {
-        match pick(30) {
+        match pick(46) {
             0 => cx.simulate_keystrokes(&key("b")),
             1 => cx.simulate_keystrokes(&key("i")),
             2 => cx.dispatch_action(BulletedList),
@@ -445,6 +453,17 @@ fn press_any_keys(seed: u64, cx: &mut TestAppContext) {
             5 => cx.dispatch_action(TickTask),
             6 => cx.dispatch_action(Heading2),
             7 => cx.simulate_keystrokes(&key("z")),
+            8 => cx.dispatch_action(InsertTable),
+            9 => cx.dispatch_action(InsertLine),
+            10 => cx.dispatch_action(InsertFootnote),
+            11 => cx.dispatch_action(RowAbove),
+            12 => cx.dispatch_action(ColumnAfter),
+            13 => cx.dispatch_action(DeleteRow),
+            14 => cx.dispatch_action(DeleteColumn),
+            15 => cx.dispatch_action(AlignCenter),
+            16 => cx.dispatch_action(TipBox),
+            17 => cx.dispatch_action(Highlight),
+            18 => cx.dispatch_action(Superscript),
             _ => {
                 let key = keys[pick(keys.len())];
                 match key {
@@ -487,4 +506,178 @@ fn the_bar_hears_of_every_change_of_style(cx: &mut TestAppContext) {
         (Block::Bullets, 0),
     ];
     assert_eq!(seen, expected);
+}
+
+const TABLE: &str =
+    "Before\n\n| Item | Count |\n|:-----|------:|\n| Pen | 2 |\n| Ink | 14 |\n\nAfter";
+
+/// The line, by its number, and what each of its rows says.
+fn rows(editor: &Entity<Editor>, line: usize, cx: &mut VisualTestContext) -> Vec<String> {
+    editor.read_with(cx, |editor, _| {
+        let frame = editor.frame.borrow().clone().unwrap();
+        let (_, line) = frame.lines.iter().find(|it| it.1.number == line).unwrap();
+        (0..line.rows.len())
+            .map(|row| line.shown(row).to_owned())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn shows_the_rest_of_markdown(cx: &mut TestAppContext) {
+    let text = "Title\n===\n\nCopy &copy; a<br>b, H<sub>2</sub>O[^n]\n\n---\n\n> [!TIP]\n> early\n\n\
+                [^n]: said\n\n![a](https://a.b/c.png)";
+    let (editor, cx) = formatted(text, cx);
+    assert_eq!(
+        page(&editor, cx),
+        "Title\n\n\nCopy \u{a9} a\u{21b5}b, H2O1\n\n---\n\n(Tip) \nearly\n\n(1.) said\n\n[picture]"
+    );
+    editor.read_with(cx, |editor, _| assert_eq!(editor.text().to_string(), text));
+}
+
+#[gpui::test]
+fn the_cells_of_a_table_stand_in_columns(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted(TABLE, cx);
+    assert_eq!(rows(&editor, 4, cx), ["Pen", "2"]);
+    editor.read_with(cx, |editor, _| {
+        let frame = editor.frame.borrow().clone().unwrap();
+        let table: Vec<_> = frame.lines[2..6].iter().map(|(_, line)| line).collect();
+        let edges = |line: &Line| line.grid.as_ref().unwrap().edges.clone();
+        assert!(table.iter().all(|line| edges(line) == edges(table[0])));
+        assert_eq!(table[1].height(), px(0.), "the line under the first row");
+        // Numbers on the right end in one place.
+        let end = |line: &Line| line.x_of(line.start + line.cells[1].range.end, 1);
+        assert!((end(table[2]) - end(table[3])).abs() < px(0.5));
+        assert!(end(table[2]) > line_left(table[2]) + px(20.));
+    });
+}
+
+fn line_left(line: &Line) -> Pixels {
+    line.cells[1].left
+}
+
+#[gpui::test]
+fn the_caret_keeps_to_its_column(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted("", cx);
+    let end = TABLE.find("14").unwrap() + 2;
+    editor.update(cx, |editor, cx| {
+        editor.reload(&Rope::from(TABLE), cx);
+        editor.selection = Selection::caret(end);
+    });
+    cx.run_until_parked();
+    let at = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            let head = editor.selection.head;
+            let line = editor.buffer.line_of(head);
+            (
+                line,
+                editor
+                    .buffer
+                    .slice(editor.buffer.line_range(line).start..head)
+                    .into_owned(),
+            )
+        })
+    };
+    assert_eq!(at(cx).0, 5);
+    cx.simulate_keystrokes("up");
+    assert_eq!(at(cx), (4, "| Pen | 2".into()));
+    cx.simulate_keystrokes("up");
+    assert_eq!(at(cx).0, 2, "over the line that parts them");
+    assert!(at(cx).1.starts_with("| Item | "));
+    cx.simulate_keystrokes("down down down down");
+    assert_eq!(at(cx).0, 7);
+}
+
+#[gpui::test]
+fn a_click_lands_in_the_cell_under_it(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted(TABLE, cx);
+    let point = editor.read_with(cx, |editor, _| {
+        let frame = editor.frame.borrow().clone().unwrap();
+        let (top, line) = &frame.lines[5];
+        gpui::point(frame.left + line.cells[1].left + px(1.), *top + px(12.))
+    });
+    cx.simulate_click(point, Modifiers::none());
+    cx.simulate_input("9");
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.text().to_string().contains("| Ink | 914 |"));
+    });
+}
+
+#[gpui::test]
+fn a_table_is_never_wider_than_the_page(cx: &mut TestAppContext) {
+    let long = "a good many words that go on ".repeat(12);
+    let text = format!("| a | b |\n|---|---|\n| {long} | {long} |\n| x | y | z | w |");
+    let (editor, cx) = formatted(&text, cx);
+    editor.read_with(cx, |editor, _| {
+        let frame = editor.frame.borrow().clone().unwrap();
+        for (_, line) in &frame.lines {
+            let edges = &line.grid.as_ref().unwrap().edges;
+            assert!(*edges.last().unwrap() <= frame.width + px(1.));
+        }
+        let tall = &frame.lines[2].1;
+        assert!(tall.rows.len() > 4);
+        // The cells are beside each other, not below.
+        assert!(tall.height() < tall.row_height * tall.rows.len() as f32);
+    });
+}
+
+#[gpui::test]
+fn a_new_line_is_drawn_and_then_rests(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted("words\n\n|", cx);
+    cx.simulate_input("---");
+    editor.read_with(cx, |editor, _| assert!(editor.drawn.is_some()));
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("more");
+    assert_eq!(page(&editor, cx), "words\n\n---\nmore");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| assert!(editor.drawn.is_none()));
+}
+
+#[gpui::test]
+fn nothing_needs_markdown(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted("", cx);
+    cx.simulate_input("Shopping");
+    cx.dispatch_action(InsertTable);
+    cx.simulate_input("Item");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("Cost");
+    cx.dispatch_action(DeleteColumn);
+    cx.dispatch_action(RowAbove);
+    cx.dispatch_action(ScrollToEnd);
+    cx.simulate_keystrokes(&key("down"));
+    cx.dispatch_action(InsertLine);
+    cx.simulate_input("The end");
+    cx.dispatch_action(InsertFootnote);
+    cx.simulate_input("of it");
+    let shown = page(&editor, cx);
+    assert!(shown.starts_with("Shopping\n\nItem"), "{shown}");
+    assert!(shown.ends_with("---\nThe end1\n\n(1.) of it"), "{shown}");
+    for _ in 0..60 {
+        cx.simulate_keystrokes(&key("z"));
+    }
+    editor.read_with(cx, |editor, _| assert_eq!(editor.text().to_string(), ""));
+}
+
+#[gpui::test]
+fn a_footnote_and_its_number_lead_to_each_other(cx: &mut TestAppContext) {
+    let (editor, cx) = formatted("Said[^a] so\n\n[^a]: why", cx);
+    let click = |line: usize, at: usize, cx: &mut VisualTestContext| {
+        let point = editor.read_with(cx, |editor, _| {
+            let frame = editor.frame.borrow().clone().unwrap();
+            let (top, line) = &frame.lines[line];
+            let x = if at == 0 {
+                px(4.)
+            } else {
+                line.x_of(line.start + at, 0) + px(2.)
+            };
+            gpui::point(frame.left + x, *top + line.lead + line.row_height / 2.)
+        });
+        let held = cx.update(|_, cx| Modifiers::secondary_key(cx));
+        cx.simulate_click(point, held);
+        editor.read_with(cx, |editor, _| editor.selection.head)
+    };
+    assert_eq!(click(0, 4, cx), 22);
+    assert_eq!(click(2, 0, cx), 8);
 }

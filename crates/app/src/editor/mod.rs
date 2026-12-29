@@ -11,6 +11,7 @@ mod formatted_tests;
 mod input;
 mod layout;
 mod part;
+mod picture;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +30,7 @@ use layout::Line;
 use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
 pub use part::tighten;
+pub use picture::PictureSource;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -96,6 +98,10 @@ actions!(
         Italic,
         Strikethrough,
         InlineCode,
+        Underline,
+        Highlight,
+        Superscript,
+        Subscript,
         PlainText,
         Heading1,
         Heading2,
@@ -105,6 +111,24 @@ actions!(
         TaskList,
         Quote,
         CodeBlock,
+        NoteBox,
+        TipBox,
+        ImportantBox,
+        WarningBox,
+        CautionBox,
+        InsertLine,
+        InsertTable,
+        InsertFootnote,
+        RowAbove,
+        RowBelow,
+        ColumnBefore,
+        ColumnAfter,
+        AlignLeft,
+        AlignCenter,
+        AlignRight,
+        DeleteRow,
+        DeleteColumn,
+        DeleteTable,
         Outdent,
         TickTask,
     ]
@@ -131,6 +155,8 @@ pub enum EditorEvent {
     Found,
     /// The caret came among words of another style.
     Styled,
+    /// These were pasted or dropped, and need a place to stay.
+    Pictures(Vec<PictureSource>),
 }
 
 /// The top of the view: a line, and how far down that line the view starts.
@@ -238,6 +264,14 @@ struct Ticked {
     now: f32,
 }
 
+/// What was just made, on its way to being drawn whole.
+struct Drawn {
+    line: usize,
+    version: u64,
+    part: Moving,
+    now: f32,
+}
+
 pub struct Editor {
     buffer: Buffer,
     selection: Selection,
@@ -275,6 +309,9 @@ pub struct Editor {
     bar_now: f32,
     /// The box that was ticked or cleared last, until it has changed.
     ticked: Option<Ticked>,
+    /// The line across the page, or the table, that was made last.
+    drawn: Option<Drawn>,
+    pictures: picture::Pictures,
     scrollbar_timer: Option<Task<()>>,
     parts: Rc<part::Parts>,
     caret_shown: bool,
@@ -329,6 +366,7 @@ impl Editor {
     fn new(buffer: Buffer, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
+            cx.on_release(|this, cx| this.drop_pictures(cx)),
             cx.on_focus(&focus, window, |this, _, cx| this.show_caret(cx)),
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.blink = None;
@@ -336,6 +374,7 @@ impl Editor {
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    this.look_again();
                     this.show_caret(cx);
                 } else {
                     // No caret is drawn, so there is nothing to blink.
@@ -369,6 +408,8 @@ impl Editor {
             bar: Moving::at(0.),
             bar_now: 0.,
             ticked: None,
+            drawn: None,
+            pictures: picture::Pictures::default(),
             scrollbar_timer: None,
             parts: Rc::default(),
             caret_shown: true,
@@ -480,8 +521,10 @@ impl Editor {
         self.drag = None;
         self.hold = None;
         self.style = None;
+        let before = (self.highlights.rules.len(), self.highlights.tables.len());
         self.highlights.apply(edit);
         self.parse(cx);
+        self.draw_new(edit, before, cx);
         self.found_moved(edit, cx);
         self.restyled(cx);
         cx.emit(EditorEvent::Edited);
@@ -711,7 +754,7 @@ impl Editor {
                     (self.settled(line.start + range.start), false)
                 } else {
                     let end = self.settled(line.start + range.end);
-                    (end, row + 1 < line.rows.len())
+                    (end, !line.rows[row].ends)
                 };
             }
             // These need a column to keep, so `go` sees to them.
@@ -733,8 +776,8 @@ impl Editor {
         &self,
         (at, upstream): (usize, bool),
         forward: bool,
-        rows: usize,
-        height: Pixels,
+        (rows, height): (usize, Pixels),
+        x: Pixels,
         window: &Window,
         cx: &App,
     ) -> (Rc<Line>, usize, Pixels, bool) {
@@ -743,22 +786,23 @@ impl Editor {
         let mut gone = px(0.);
         for _ in 0..rows {
             let (next, to, by) = if !forward {
-                if row > 0 {
+                if line.rows[row].level > 0 {
                     (line.clone(), row - 1, line.row_height)
                 } else if line.number > 0 {
                     let next = self.line(line.number - 1, window, cx);
-                    let last = next.rows.len() - 1;
-                    let by = line.lead + next.row_height + next.tail;
+                    let last = next.row_beside(x, false);
+                    let by = line.lead + next.height() - next.top_of(last);
                     (next, last, by)
                 } else {
                     return (line, row, gone, true);
                 }
-            } else if row + 1 < line.rows.len() {
+            } else if !line.rows[row].ends {
                 (line.clone(), row + 1, line.row_height)
             } else if line.number + 1 < self.buffer.line_count() {
                 let next = self.line(line.number + 1, window, cx);
-                let by = line.row_height + line.tail + next.lead;
-                (next, 0, by)
+                let by = line.height() - line.top_of(row) + next.lead;
+                let first = next.row_beside(x, true);
+                (next, first, by)
             } else {
                 return (line, row, gone, true);
             };
@@ -807,11 +851,12 @@ impl Editor {
                     (by.unsigned_abs() as usize, Pixels::MAX)
                 };
                 let (mut line, mut row, gone, mut ended) =
-                    self.row_from(from, forward, rows, height, window, cx);
+                    self.row_from(from, forward, (rows, height), x, window, cx);
                 // The lines around code have no place for the caret.
                 while !ended && !page && self.passes(&line) {
                     let from = (if forward { line.end() } else { line.start }, false);
-                    (line, row, _, ended) = self.row_from(from, forward, 1, height, window, cx);
+                    (line, row, _, ended) =
+                        self.row_from(from, forward, (1, height), x, window, cx);
                 }
                 if page {
                     // The page turns under the caret, which stays where it is.
@@ -923,6 +968,12 @@ impl Editor {
             && let Some(address) = self.web_link(self.buffer.snap(at))
         {
             return cx.open_url(&address);
+        }
+        if event.modifiers.secondary(cx)
+            && let Some(to) = self.other_end(&frame, event.position)
+        {
+            self.select(Selection::caret(to), false, window, cx);
+            return self.reveal(cx);
         }
         let Some((offset, upstream)) = frame.offset_at(event.position) else {
             return;
@@ -1245,7 +1296,9 @@ impl Editor {
     fn hold_still(&mut self, shaper: &Shaper, window: &Window) {
         let setting = shaper.setting();
         let before = self.setting.replace(setting.clone());
-        if before.is_none_or(|before| before == setting) {
+        let same = before.is_none_or(|before| before == setting);
+        // A picture that opens makes room for itself.
+        if same && !self.pictures.is_opening() {
             return;
         }
         let at_top = self.scroll.line == 0 && self.scroll.offset <= px(-1e6);
@@ -1471,7 +1524,8 @@ impl Render for Editor {
                         let last = this.buffer.line_count() - 1;
                         this.scroll_to(last, px(1e6), cx);
                     }))
-                    .map(|el| Self::formatting(el, cx))
+                    .map(|el| Self::formatting(el, self.styles().table, cx))
+                    .on_drop(cx.listener(Self::drop_files))
                     .line_height(Typography::get(cx).line_height)
             })
             .child(EditorElement::new(cx.entity()))

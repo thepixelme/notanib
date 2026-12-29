@@ -38,6 +38,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/moves` | How far each thing in the window has come on its way |
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
+| `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `workspace/settings` | The settings screen: themes, type, the menu of fonts, back to the original |

@@ -81,12 +81,16 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 - A task has a box to click. Done, it is filled with the accent and its words go soft.
 - A quote has a line in the margin, one for each level.
 - A block of code keeps its ground. The language is a small faint word at the top.
-- `---` is a thin line across the column.
-- What can't be drawn yet, such as a table or an image, is shown as written.
+- `---` is a thin line across the column, dark enough to be seen as one. A new one draws itself from the left in 200 ms.
+- A table has the thin lines of the list around its cells and the list's ground behind its first row, with no bold.
+- A picture has corners of 4 points. The caret beside it is a line around it in the accent. One that can't be shown is a box with its name.
+- A note box is a quote whose line is the accent, under its name. All five kinds look alike: colour is for what matters now, not for kinds of things.
+- Footnotes have a small raised number in the accent. ⌘-click goes to the footnote and back.
+- Highlighted words have the accent at 18% behind them.
 
 ### The formatting bar
 
-Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. In a narrow window it keeps the few used most. The Format menu has everything whether it shows or not.
+Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view. A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
 
 The address of a link is changed in a strip above the text, in the same place as finding.
 

@@ -7,12 +7,14 @@ pub mod buffer;
 pub mod fold;
 pub mod format;
 pub mod formatted;
+mod insert;
 pub mod library;
 pub mod markdown;
 pub mod motion;
 pub mod note;
 pub mod recovery;
 pub mod store;
+pub mod table;
 pub mod trash;
 pub mod watch;
 

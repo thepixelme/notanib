@@ -28,6 +28,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
 - Shows formatted text while the file stays plain Markdown. No marks, no preview pane: a heading looks like a heading, and you type in it.
 - Shows every mark instead when you press `⌘/`. Same note, same place, same undo.
+- Shows all of Markdown: tables you type in, pictures, footnotes, note boxes, lines, web addresses. A menu puts them in for you.
 - Formats from a menu, the keyboard or a small bar you can show, and turns Markdown you type into what it means.
 - Changes nothing in a file that you didn't change.
 - Moves by character as you see it, so accents, Vietnamese and emoji behave.
@@ -48,13 +49,13 @@ It has no telemetry and never uses the network.
 | | |
 | --- | --- |
 | `⌘/` | Show the Markdown, or the formatted text |
-| `⌘B`, `⌘I`, `⇧⌘X`, `⌥⌘C` | Bold, italic, strikethrough, code |
+| `⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⇧⌘H`, `⌥⌘C` | Bold, italic, underline, strikethrough, highlight, code |
 | `⌘K` | Make, change or remove a link. `⌘`-click opens one |
 | `⌥⌘1`, `⌥⌘2`, `⌥⌘3`, `⌥⌘0` | Title, heading, subheading, plain text |
 | `⌥⌘L`, `⌥⌘N`, `⌥⌘T` | List, numbered list, tasks |
 | `⌘'`, `⌥⇧⌘C` | Quote, block of code |
 | `⌘↩` | Tick a task |
-| `Tab`, `⇧Tab` | Move a list item in, out |
+| `Tab`, `⇧Tab` | Move a list item in, out. In a table, next and previous cell |
 | `⌘N` | New note |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
