@@ -71,7 +71,7 @@ The column is centred in the space it has. Blank lines in the file are the space
 
 ## Formatted text
 
-Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user sees. ⌘/ shows the Markdown symbols instead.
+Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user sees. ⌘/ shows the Markdown instead.
 
 ![Formatted](images/light.png)
 
@@ -90,7 +90,7 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 ### The formatting bar
 
-Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Show symbols* and *Hide symbols* switch the view: the button says what a press does, and is lit in the accent while the symbols show. It said *Markdown* until 2026-12-29, which reads like a way to turn Markdown on. While the symbols show and the bar is hidden, its row stays with *Showing Markdown symbols* and *Hide symbols*, so there is always a way out in sight. Focus hides both. A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
+Hidden until asked for, since Phase 6: *Aa* in the top row shows and hides it, and so does the View menu. One row of words under the page, in the control type, with no icons and no border. It says what the caret is in: the open row's tint marks the active ones. On the right, *Markdown* switches the view, and is lit while it is on. The name is settled (the owner, 2026-12-29). A wide window also has *Line*, *Table* and *Picture*. In a table, headings and lists give way to rows and columns. In a narrow window it keeps the few used most. The Format and Insert menus have everything whether it shows or not.
 
 The address of a link is changed in a strip above the text, in the same place as finding.
 
@@ -226,7 +226,7 @@ A press, or ⌘D, puts the open note in Bookmarks or takes it out. The choice is
 
 Without a bookmark the ribbon is tucked away: its tail, 16 long and at half strength, stays under the top row, so there is always something to press and nothing to discover. It is at full strength under the pointer. A press lets the ribbon down out of the binding. It goes a twenty-fifth past its length, about 3 points, and settles. Another press draws it back, without a bounce. The owner chose this on 2026-12-29, from mock-ups of an outline, a button in the top row and a ribbon hidden until the pointer comes near.
 
-It hangs 23 from the line beside the list, the same as the dates on the other side of that line, at every width of the window and whether the Markdown symbols show or not (the owner, 2026-12-29). Measured in the drawn window: 23.5 and 23.5. When the list is hidden it is as close to the window's edge. 12 was too close and 30 too far. It used to hang at 16 beside the symbols, and closer in a narrow window. Now a heading's symbols hang in the margin only where they fit beside the ribbon, and in a narrow margin the ribbon gets smaller and stays 8 from the words.
+It hangs 23 from the line beside the list, the same as the dates on the other side of that line, at every width of the window and in both views (the owner, 2026-12-29). Measured in the drawn window: 23.5 and 23.5. When the list is hidden it is as close to the window's edge. 12 was too close and 30 too far. It used to hang at 16 beside the Markdown, and closer in a narrow window. Now in a narrow margin the ribbon gets smaller and stays 8 from the words.
 
 ## The list
 

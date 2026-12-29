@@ -8,9 +8,9 @@ use notanib_core::markdown::Kind;
 use notanib_core::table::TableEdit;
 
 /// Narrower than this, the line has only what is used most. The menu has all.
-const ROOM_FOR_ALL: f32 = 740.;
+const ROOM_FOR_ALL: f32 = 720.;
 /// And with this much it has what can be put into a note too.
-const ROOM_FOR_MORE: f32 = 910.;
+const ROOM_FOR_MORE: f32 = 890.;
 const BAR_HEIGHT: f32 = 36.;
 
 /// Asks where a link goes, above the note.
@@ -184,7 +184,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let note = self.note.as_ref()?;
-        let (part, tools) = (self.now.foot, self.now.bar);
+        let part = self.now.bar;
         if part <= 0. {
             return None;
         }
@@ -227,41 +227,11 @@ impl Workspace {
             div().flex().children(groups).into_any_element()
         });
         let source = self.state.source;
-        // It says what a press does, for "Markdown" alone was taken to mean that
-        // Markdown was off.
-        let name = swap("symbols-name", source, motion::HOVER, move |on| {
-            let (name, color) = if *on {
-                ("Hide symbols", theme.accent)
-            } else {
-                ("Show symbols", theme.soft)
-            };
-            div().text_color(color).child(name).into_any_element()
-        });
-        let view = plain_tool("symbols", "Markdown symbols", source, theme)
-            .child(name)
-            .on_click(cx.listener(move |this, _, window, cx| {
+        let view = tool("Markdown", "Show Markdown", source, theme).on_click(cx.listener(
+            move |this, _, window, cx| {
                 this.show_source(!source, window, cx);
-            }));
-        // Without the tools there is room to say it in full.
-        let said = (1. - tools * 2.).clamp(0., 1.).min(self.now.marks);
-        let why = (said > 0.).then(|| {
-            div()
-                .absolute()
-                .right_full()
-                .mr(px(8.))
-                .whitespace_nowrap()
-                .text_size(px(12.))
-                .text_color(theme.soft)
-                .opacity(said)
-                .child("Showing Markdown symbols")
-        });
-        let view = div()
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .children(why)
-            .child(view);
+            },
+        ));
         let bar = div()
             .id("format-bar")
             .role(Role::Toolbar)
@@ -273,12 +243,7 @@ impl Workspace {
             .h(px(BAR_HEIGHT))
             .px(px(14.))
             .overflow_hidden()
-            .child(
-                div()
-                    .flex_none()
-                    .opacity(tools)
-                    .when(tools > 0., |el| el.child(groups)),
-            )
+            .child(groups)
             .child(view);
         // It rises from the window's foot, and the page makes room as it does.
         Some(
@@ -435,29 +400,13 @@ fn tool(
     on: bool,
     theme: Theme,
 ) -> gpui::Stateful<gpui::Div> {
-    plain_tool(name, label, on, theme).child(turned(
-        "name",
-        on,
-        motion::HOVER,
-        div().child(name),
-        move |el, part| el.text_color(blend(theme.soft, theme.ink, part)),
-    ))
-}
-
-/// A tool that has yet to say what it is.
-fn plain_tool(
-    id: &'static str,
-    label: &'static str,
-    on: bool,
-    theme: Theme,
-) -> gpui::Stateful<gpui::Div> {
     let ground = div()
         .absolute()
         .inset(px(-RING))
         .rounded(px(6.))
         .bg(theme.row);
     let el = div()
-        .id(id)
+        .id(name)
         .relative()
         .role(Role::Button)
         .aria_label(label)
@@ -477,7 +426,14 @@ fn plain_tool(
         }))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
             window.prevent_default();
-        });
+        })
+        .child(turned(
+            "name",
+            on,
+            motion::HOVER,
+            div().child(name),
+            move |el, part| el.text_color(blend(theme.soft, theme.ink, part)),
+        ));
     focus_ring(el, theme)
 }
 

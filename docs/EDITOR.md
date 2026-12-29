@@ -69,7 +69,7 @@ One flag on the editor, `formatted`. The text, the selection, the undo steps and
 - Return goes on with a list, a task or a quote. On an empty item it steps out. Tab and Shift-Tab move an item with everything in it.
 - Backspace at the start of an item, a heading or a quote takes off what it is, and keeps the words.
 - A style over part of a word, several lines or other styles gets marks that Markdown will read as meant. The lines are read into letters and written back. If that doesn't give the same bytes before anything is changed, the command does nothing.
-- `---` typed under words puts an empty line between them first, whether the symbols show or not. Markdown would make the words a heading.
+- `---` typed under words puts an empty line between them first, in both views. Markdown would make the words a heading.
 - In a table Tab goes to the next cell, and past the last one adds a row. Return goes down. A bar typed in a cell is written `\|`.
 - With nothing selected, a style applies to the word around the caret, or to what is typed next.
 - In the formatted view, a tab or a fourth space before words does nothing. Markdown would turn the words into code.

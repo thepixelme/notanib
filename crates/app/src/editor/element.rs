@@ -48,9 +48,8 @@ const UNDER_TITLE: f32 = 0.55;
 const BLANK: f32 = 0.2;
 const BLANK_UNDER_HEADING: f32 = 0.45;
 const ITEM: f32 = 0.19;
-/// The least left beside marks that hang in the margin: the ribbon's place, its
-/// width and a little paper.
-const HANG_CLEAR: Pixels = px(51.);
+/// The least paper left beside marks that hang in the margin.
+const HANG_CLEAR: Pixels = px(4.);
 /// A block of code next to ordinary text, its rows as well as its letters.
 /// Inline code is not set by this: see code_scale.
 pub const BLOCK_SCALE: f32 = 0.88;

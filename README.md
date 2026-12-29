@@ -27,7 +27,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
 - Shows formatted text while the file stays plain Markdown. No marks, no preview pane: a heading looks like a heading, and you type in it.
-- Shows every symbol instead when you press `⌘/`. Same note, same place, same undo.
+- Shows every mark instead when you press `⌘/`. Same note, same place, same undo.
 - Shows all of Markdown: tables you type in, pictures, footnotes, note boxes, lines, web addresses. A menu puts them in for you.
 - Formats from a menu, the keyboard or a small bar you can show, and turns Markdown you type into what it means.
 - Changes nothing in a file that you didn't change.
@@ -48,7 +48,7 @@ It has no telemetry and never uses the network.
 
 | | |
 | --- | --- |
-| `⌘/` | Show or hide the Markdown symbols |
+| `⌘/` | Show the Markdown, or the formatted text |
 | `⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⇧⌘H`, `⌥⌘C` | Bold, italic, underline, strikethrough, highlight, code |
 | `⌘K` | Make, change or remove a link. `⌘`-click opens one |
 | `⌥⌘1`, `⌥⌘2`, `⌥⌘3`, `⌥⌘0` | Title, heading, subheading, plain text |
