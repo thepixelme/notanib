@@ -1674,7 +1674,7 @@ impl Workspace {
     }
 
     fn set_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let to = Typography::new(&self.settings, self.state.zoom);
+        let to = Typography::new(&self.settings, self.state.zoom, cx.text_system());
         self.set_to(to, window, cx);
         cx.notify();
     }
@@ -1998,7 +1998,7 @@ impl Render for Workspace {
             .flex_col()
             .size_full()
             .bg(theme.paper)
-            .font_family(".SystemUIFont")
+            .font_family(crate::fonts::INTERFACE)
             .text_size(px(13.))
             .text_color(theme.ink);
         let el = if settled {

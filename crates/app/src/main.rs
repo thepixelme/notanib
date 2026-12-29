@@ -8,6 +8,7 @@ mod dates;
 mod ease;
 mod editor;
 mod finder;
+mod fonts;
 mod glow;
 mod icons;
 mod keys;
@@ -37,6 +38,7 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
+            fonts::load(cx);
             let paths = Paths::find();
             let settings = Settings::load(&paths);
             let state = State::load(&paths);
@@ -51,6 +53,7 @@ fn main() {
             cx.set_global(Typography::new(
                 settings.as_ref().unwrap_or(&fallback),
                 state.zoom,
+                cx.text_system(),
             ));
             keys::bind(cx);
             cx.on_action(|_: &keys::Quit, cx| quit(cx));

@@ -131,11 +131,11 @@ async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
     };
     open(cx);
     cx.simulate_keystrokes("down enter");
-    assert_eq!(now(&desk, cx).0.font_family, "Baskerville");
+    assert_eq!(now(&desk, cx).0.font_family, "Georgia");
     // Escape shuts the menu, and only that.
     open(cx);
     cx.simulate_keystrokes("z escape");
-    assert_eq!(now(&desk, cx).0.font_family, "Baskerville");
+    assert_eq!(now(&desk, cx).0.font_family, "Georgia");
     assert!(is_open(&desk, cx));
     open(cx);
     cx.simulate_keystrokes("z enter");

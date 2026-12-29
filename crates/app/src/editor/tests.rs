@@ -15,7 +15,7 @@ pub fn note<'a>(
 ) -> (Entity<Editor>, &'a mut VisualTestContext) {
     cx.update(|cx| {
         cx.set_global(crate::themes::ours());
-        cx.set_global(Typography::new(&Settings::default(), 0));
+        cx.set_global(Typography::new(&Settings::default(), 0, cx.text_system()));
         crate::keys::bind(cx);
     });
     let text = Rope::from(text);
@@ -329,7 +329,7 @@ fn a_large_note_is_styled_in_the_background(cx: &mut TestAppContext) {
 fn a_name_field_stays_on_one_line(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(crate::themes::ours());
-        cx.set_global(Typography::new(&Settings::default(), 0));
+        cx.set_global(Typography::new(&Settings::default(), 0, cx.text_system()));
         crate::keys::bind(cx);
     });
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::field("Old", window, cx));

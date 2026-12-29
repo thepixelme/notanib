@@ -10,6 +10,9 @@ rm -rf "$app" dist/notanib.zip
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/notanib "$app/Contents/MacOS/"
 cp LICENSE "$app/Contents/Resources/"
+for font in assets/fonts/*/; do
+  cp "$font/OFL.txt" "$app/Contents/Resources/$(basename "$font") licence.txt"
+done
 cp assets/icon/notanib.icns "$app/Contents/Resources/"
 # The icon that macOS shows. Why not only the .icns: assets/icon/README.md.
 icon=$(mktemp -d)

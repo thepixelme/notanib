@@ -706,7 +706,7 @@ fn whole_address(text: &str) -> String {
 
 /// How wide a tool is in the bar.
 fn tool_width(name: &'static str, window: &Window) -> f32 {
-    let mut font = gpui::font(".SystemUIFont");
+    let mut font = gpui::font(crate::fonts::INTERFACE);
     match name {
         "B" => font.weight = FontWeight::BOLD,
         "I" => font.style = gpui::FontStyle::Italic,

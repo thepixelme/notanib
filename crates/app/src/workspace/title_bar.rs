@@ -467,7 +467,7 @@ impl Render for Tip {
             .border_1()
             .border_color(theme.edge.unwrap_or(theme.line))
             .rounded(px(6.))
-            .font_family(".SystemUIFont")
+            .font_family(crate::fonts::INTERFACE)
             .text_size(px(12.))
             .line_height(px(18.))
             .text_color(theme.ink)

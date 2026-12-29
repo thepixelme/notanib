@@ -32,7 +32,7 @@ impl Desk {
         state.folder = Some(dir.path().join("notes"));
         cx.update(|cx| {
             cx.set_global(themes.at(gpui::WindowAppearance::Light));
-            cx.set_global(Typography::new(&Settings::default(), 0));
+            cx.set_global(Typography::new(&Settings::default(), 0, cx.text_system()));
             crate::keys::bind(cx);
         });
         let (workspace, cx) = cx.add_window_view(|window, cx| {

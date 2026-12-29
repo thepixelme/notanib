@@ -2,7 +2,8 @@
 //! writes the settings, a line at a time: whoever keeps the file by hand finds
 //! their own lines and comments as they left them.
 
-use gpui::{App, Font, FontFallbacks, Global, Pixels, WindowAppearance, font, px};
+use crate::fonts;
+use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -12,7 +13,7 @@ const TEMPLATE: &str = "\
 # notanib settings. The settings screen in the app changes them here.
 # By hand: remove the # in front of a line. It applies when you come back.
 
-# font-family = \"Baskerville\"
+# font-family = \"Georgia\"
 # font-size = 20
 # line-height = 1.57
 # code-font-family = \"Menlo\"
@@ -33,21 +34,11 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        // Georgia has every Vietnamese letter, drawn whole. In Palatino, Charter
-        // and Iowan Old Style stacked accents run into the next letter, and the
-        // last two borrow ơ and ư from another font.
-        let (text, code) = if cfg!(target_os = "macos") {
-            ("Georgia", "Menlo")
-        } else if cfg!(target_os = "windows") {
-            ("Georgia", "Consolas")
-        } else {
-            ("DejaVu Serif", "DejaVu Sans Mono")
-        };
         Self {
-            font_family: text.into(),
+            font_family: fonts::WRITING.into(),
             font_size: 20.0,
             line_height: 1.57,
-            code_font_family: code.into(),
+            code_font_family: fonts::CODE.into(),
             line_length: 93.0,
         }
     }
@@ -169,15 +160,26 @@ pub struct Typography {
 impl Global for Typography {}
 
 impl Typography {
-    pub fn new(settings: &Settings, zoom: i32) -> Self {
+    pub fn new(settings: &Settings, zoom: i32, system: &TextSystem) -> Self {
         let size = (settings.font_size + zoom as f32).clamp(8.0, 72.0);
-        let with_fallback = |family: &str| Font {
-            fallbacks: Some(FontFallbacks::from_fonts(vec![".SystemUIFont".into()])),
-            ..font(family.to_owned())
+        // Settings can come from another computer, with a font that isn't here.
+        let chosen = |family: &str, ours: &'static str| {
+            let family = if fonts::is_here(family, system) {
+                family.to_owned()
+            } else {
+                ours.to_owned()
+            };
+            Font {
+                fallbacks: Some(FontFallbacks::from_fonts(vec![
+                    fonts::INTERFACE.into(),
+                    ".SystemUIFont".into(),
+                ])),
+                ..font(family)
+            }
         };
         Self {
-            text: with_fallback(&settings.font_family),
-            code: with_fallback(&settings.code_font_family),
+            text: chosen(&settings.font_family, fonts::WRITING),
+            code: chosen(&settings.code_font_family, fonts::CODE),
             size: px(size),
             line_height: px((size * settings.line_height).round()),
             line_length: settings.line_length,

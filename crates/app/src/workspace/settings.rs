@@ -22,9 +22,10 @@ const FONT_ROW: f32 = 34.;
 /// How many fonts the menu shows without scrolling.
 const FONT_ROWS: usize = 9;
 
-/// Typefaces for long reading that come with a Mac and have every Vietnamese
-/// letter. The rest of what is installed comes after them.
-const FONTS: [&str; 7] = [
+/// Ours, and typefaces for long reading that come with a Mac and have every
+/// Vietnamese letter. The rest of what is installed comes after them.
+const FONTS: [&str; 8] = [
+    crate::fonts::WRITING,
     "Georgia",
     "Baskerville",
     "Cochin",
@@ -875,7 +876,11 @@ fn fonts(installed: Vec<String>, now: &str) -> (Vec<SharedString>, usize) {
         .into_iter()
         .chain([now.to_owned()])
         // A dot marks the system's own, which only it may use by name.
-        .filter(|name| !name.starts_with('.') && !FONTS.contains(&name.as_str()))
+        .filter(|name| {
+            !name.starts_with('.')
+                && name != crate::fonts::INTERFACE
+                && !FONTS.contains(&name.as_str())
+        })
         .collect();
     rest.sort_by_key(|name| name.to_lowercase());
     rest.dedup();
