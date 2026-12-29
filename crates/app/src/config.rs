@@ -23,6 +23,9 @@ const TEMPLATE: &str = "\
 
 # What Paste does with formatted words: \"plain\" or \"match-style\".
 # paste = \"plain\"
+
+# What the foot of the page counts: \"off\", \"words\", \"characters\" or \"both\".
+# word-count = \"off\"
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -34,6 +37,29 @@ pub struct Settings {
     pub code_font_family: String,
     pub line_length: f32,
     pub paste: Pasting,
+    pub word_count: Counting,
+}
+
+/// What the foot of the page counts.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Counting {
+    #[default]
+    Off,
+    Words,
+    Characters,
+    Both,
+}
+
+impl Counting {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Words => "words",
+            Self::Characters => "characters",
+            Self::Both => "both",
+        }
+    }
 }
 
 /// What Paste does with words that are formatted.
@@ -85,6 +111,7 @@ impl Default for Settings {
             code_font_family: fonts::CODE.into(),
             line_length: 93.0,
             paste: Pasting::default(),
+            word_count: Counting::default(),
         }
     }
 }
@@ -126,7 +153,7 @@ impl Settings {
         (Self::parse(&text).ok()? == *self).then_some(text)
     }
 
-    fn lines(&self) -> [(&'static str, String); 6] {
+    fn lines(&self) -> [(&'static str, String); 7] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -135,6 +162,7 @@ impl Settings {
             ("code-font-family", quoted(&self.code_font_family)),
             ("line-length", self.line_length.to_string()),
             ("paste", quoted(&self.paste.key().to_owned())),
+            ("word-count", quoted(&self.word_count.key().to_owned())),
         ]
     }
 }
@@ -486,7 +514,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 6);
+        assert_eq!(uncommented.lines().count(), 7);
         Settings::parse(&uncommented).unwrap();
     }
 

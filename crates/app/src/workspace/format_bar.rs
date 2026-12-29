@@ -10,7 +10,7 @@ use notanib_core::format::{Block, is_address};
 use notanib_core::markdown::{Align, Kind};
 use notanib_core::table::TableEdit;
 
-const BAR_HEIGHT: f32 = 36.;
+pub(super) const BAR_HEIGHT: f32 = 36.;
 const BAR_MARGIN: f32 = 14.;
 /// Between two groups of tools.
 const APART: f32 = 12.;

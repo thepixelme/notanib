@@ -5,6 +5,7 @@
 
 pub mod buffer;
 pub mod case;
+pub mod count;
 pub mod fold;
 pub mod format;
 pub mod formatted;

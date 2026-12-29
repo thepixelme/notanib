@@ -467,6 +467,10 @@ impl Editor {
         self.buffer.version()
     }
 
+    pub fn selected(&self) -> Range<usize> {
+        self.selection.range()
+    }
+
     /// Where the writer is, for coming back to a note.
     pub fn place(&self) -> (Selection, Scroll) {
         (self.selection, self.scroll)

@@ -5,7 +5,7 @@
 use super::keys_page::KeysPage;
 use super::title_bar::{PRESS, press};
 use super::*;
-use crate::config::{Pasting, TabStyle};
+use crate::config::{Counting, Pasting, TabStyle};
 use crate::ease::{Mark, beside, comes, goes, marks, slip, solid, underline};
 use crate::icons::{self, Icon, icon};
 use crate::shortcuts::Shortcuts;
@@ -56,6 +56,12 @@ const PASTINGS: [Choice<Pasting>; 2] = [
         &icons::STYLED,
         Pasting::MatchStyle,
     ),
+];
+const COUNTINGS: [(&str, Option<&Icon>, Counting); 4] = [
+    ("Off", None, Counting::Off),
+    ("Words", None, Counting::Words),
+    ("Characters", None, Counting::Characters),
+    ("Both", None, Counting::Both),
 ];
 const LENGTHS: [(&str, f32); 3] = [("Short", 60.), ("Medium", 75.), ("Long", 93.)];
 
@@ -810,7 +816,11 @@ impl Workspace {
                 .child(self.theme_cards(width, theme, cx))
                 .child(self.look_rows(fonts, theme, cx))
                 .child(self.sample_page(px(width), theme, window, cx)),
-            Kind::Editing => el.child(rows(theme).child(self.pasting_row(width, theme, cx))),
+            Kind::Editing => el.child(
+                rows(theme)
+                    .child(self.pasting_row(width, theme, cx))
+                    .child(self.counting_row(theme, cx)),
+            ),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
         }
     }
@@ -826,9 +836,8 @@ impl Workspace {
         let tray = self.tray(
             "pasting",
             "Default Pasting",
-            PASTINGS,
             // The names are long, and in the smallest window have no room for more.
-            width >= 400.,
+            PASTINGS.map(|(name, sign, way)| (name, (width >= 400.).then_some(sign), way)),
             self.settings.paste,
             theme,
             cx,
@@ -931,6 +940,25 @@ impl Workspace {
                 .child(tray),
             )
             .child(shown)
+    }
+
+    /// Whether the foot of the page counts, and what.
+    fn counting_row(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tray = self.tray(
+            "word-count",
+            "Word Count",
+            COUNTINGS,
+            self.settings.word_count,
+            theme,
+            cx,
+            |this, what, window, cx| {
+                this.change_settings(window, cx, |settings| settings.word_count = what);
+            },
+        );
+        line("Word Count", Some("At the foot of the page."), theme)
+            .border_b_1()
+            .border_color(theme.line)
+            .child(tray)
     }
 
     fn theme_cards(
@@ -1057,8 +1085,7 @@ impl Workspace {
         let appearance = self.tray(
             "appearance",
             "Light and dark",
-            APPEARANCES,
-            true,
+            signed(APPEARANCES),
             self.state.appearance,
             theme,
             cx,
@@ -1072,8 +1099,7 @@ impl Workspace {
         let tab_style = self.tray(
             "tab-style",
             "Sidebar tabs",
-            TAB_STYLES,
-            true,
+            signed(TAB_STYLES),
             self.state.tab_style,
             theme,
             cx,
@@ -1109,8 +1135,7 @@ impl Workspace {
         &self,
         id: &'static str,
         label: &'static str,
-        choices: [Choice<T>; N],
-        signs: bool,
+        choices: [(&'static str, Option<&'static Icon>, T); N],
         now: T,
         theme: Theme,
         cx: &mut Context<Self>,
@@ -1123,9 +1148,11 @@ impl Workspace {
         let choices = choices.map(|(ix, (name, sign, value))| {
             let chosen = now == value;
             let warm = self.warm_choice == Some((id, ix));
-            let sign = icon(sign, theme.soft);
-            let sign = turned("sign", chosen, motion::MARK, sign, move |el, part| {
-                el.text_color(blend(theme.soft, theme.accent, part))
+            let sign = sign.map(|sign| {
+                let sign = icon(sign, theme.soft);
+                turned("sign", chosen, motion::MARK, sign, move |el, part| {
+                    el.text_color(blend(theme.soft, theme.accent, part))
+                })
             });
             let word = div().child(name);
             let word = turned(
@@ -1153,7 +1180,7 @@ impl Workspace {
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .when(chosen, |el| el.child(place))
-                .when(signs, |el| el.child(sign))
+                .children(sign)
                 .child(word)
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
@@ -1503,6 +1530,13 @@ fn section(name: &'static str, theme: Theme) -> gpui::Div {
         .min_h(px(30.))
         .text_color(theme.heading)
         .child(div().text_size(px(19.)).line_height(px(28.)).child(name))
+}
+
+/// Choices with a sign before each.
+fn signed<T, const N: usize>(
+    choices: [Choice<T>; N],
+) -> [(&'static str, Option<&'static Icon>, T); N] {
+    choices.map(|(name, sign, value)| (name, Some(sign), value))
 }
 
 /// Settings under each other, with a line before the first.

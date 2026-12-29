@@ -110,7 +110,7 @@ The note is a text area with its visible lines, caret and selection, and a scree
 
 Checked on 2026-12-28 by asking macOS what it tells a screen reader, in the running app. **VoiceOver itself has not been tried.** Two things GPUI 0.3 gets wrong, both worked around in `main.rs`:
 
-- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`. That, asking macOS for its contrast setting (`contrast.rs`) its clipboard for HTML and RTF (`clipboard.rs`), and its trash (`trash.rs` in the core) are the only places we use unsafe code.
+- It never says what has the keyboard, only "the window". We add the missing answer with `accesskit_macos`. That, asking macOS for its contrast setting (`contrast.rs`) its clipboard for HTML and RTF (`clipboard.rs`), its trash (`trash.rs` in the core), the date in the writer's language (`dates.rs`) and words without spaces (`count.rs` in the core) are the only places we use unsafe code.
 - A window focused as it opens is never reported as focused. We open it first and focus it after.
 
 Every character also has its place on screen, in physical pixels, so a reader or a magnifier can point at it. Checked by clicking through accessibility in the running app: the caret landed on the letter.
@@ -126,3 +126,14 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 - The scroll bar's place and size come from the length of the text, not its height.
 - An opening fence typed above other blocks of code pairs with the next fence until it is closed, so the text between looks like code for that moment.
 - macOS can ask for a caret that doesn't blink. The app doesn't follow it.
+
+## Counting words
+
+`count.rs` in the core counts what the formatted view shows, so the numbers are the same with Markdown on. Left out are marks, bullets and numbers of lists, lines across the page, addresses behind links, and pictures.
+
+- **A word** is what has spaces around it, as in most writing programs. "don't" and "well-known" are one each. So is each syllable of Vietnamese. A long dash parts words.
+- **Chinese and Japanese:** each character is one.
+- **Thai, Lao, Khmer and Burmese:** the Mac's own dictionary finds the words. Other systems get a rougher number for now.
+- **A character** is what looks like one, whatever it is made of. Spaces count, and line breaks don't.
+
+It reads the whole note on another thread, 0.9 seconds after the last key, and never while someone types.

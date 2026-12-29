@@ -1,0 +1,229 @@
+//! How many words and characters the note has, at the foot of the page. It is
+//! off until someone asks for it in the settings.
+//!
+//! Nothing is counted while someone types. The numbers fade at the first key and
+//! are back, counted again, after a pause.
+
+use super::format_bar::BAR_HEIGHT;
+use super::*;
+use crate::config::Counting;
+use gpui::{linear_color_stop, linear_gradient};
+use notanib_core::count::{self, Count};
+
+/// How long nothing is typed before it counts.
+const PAUSE: Duration = Duration::from_millis(900);
+/// The same for a selection, which mostly grows under the pointer.
+const SELECTED: Duration = Duration::from_millis(120);
+
+/// The page ends this much higher, so that the numbers are never on its words.
+const PLACE: f32 = 40.;
+/// Over that the words fade into the paper.
+const FADE: f32 = 24.;
+const LINE: f32 = 22.;
+
+/// What is counted: a note as it was, and the part that was selected.
+#[derive(Clone, PartialEq)]
+struct Of {
+    note: gpui::EntityId,
+    version: u64,
+    part: Option<Range<usize>>,
+}
+
+#[derive(Default)]
+pub(super) struct Counts {
+    /// What was counted, or is about to be.
+    of: Option<Of>,
+    found: Option<(Count, Option<Count>)>,
+    work: Option<Task<()>>,
+    /// The numbers, as they come and go.
+    line: There<SharedString>,
+    /// How often they came. Each time they start without the ones before.
+    times: usize,
+}
+
+impl Counts {
+    /// Says how long to wait before counting this, if it has to be counted. The
+    /// numbers that are no longer true are let go.
+    fn hold(&mut self, now: Option<Of>) -> Option<Duration> {
+        if self.of == now {
+            return None;
+        }
+        let before = std::mem::replace(&mut self.of, now);
+        let Some(now) = &self.of else {
+            self.found = None;
+            self.work = None;
+            return None;
+        };
+        let before = before.filter(|before| before.note == now.note);
+        let Some(before) = before else {
+            self.found = None;
+            return Some(Duration::ZERO);
+        };
+        if before.version != now.version {
+            self.found = None;
+            return Some(PAUSE);
+        }
+        // Still waiting for the typing to pause.
+        let Some((_, part)) = &mut self.found else {
+            return Some(PAUSE);
+        };
+        if now.part.is_none() {
+            *part = None;
+            self.work = None;
+            return None;
+        }
+        Some(SELECTED)
+    }
+}
+
+impl Workspace {
+    #[cfg(test)]
+    pub(super) fn counted(&self) -> Option<SharedString> {
+        let (all, part) = self.counts.found?;
+        Some(says(self.settings.word_count, all, part))
+    }
+
+    pub(super) fn counts_shown(&self) -> bool {
+        self.settings.word_count != Counting::Off && self.note.is_some()
+    }
+
+    /// Counts again if the page isn't what was counted.
+    fn keep_count(&mut self, cx: &mut Context<Self>) {
+        let note = self.note.as_ref().filter(|_| self.counts_shown());
+        let now = note.map(|note| {
+            let editor = note.editor.read(cx);
+            let part = editor.selected();
+            Of {
+                note: note.editor.entity_id(),
+                version: editor.version(),
+                part: (!part.is_empty()).then_some(part),
+            }
+        });
+        let Some(wait) = self.counts.hold(now) else {
+            return;
+        };
+        self.counts.work = Some(cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let counted = this.update(cx, |this, cx| {
+                let (of, note) = (this.counts.of.clone()?, this.note.as_ref()?);
+                let text = note.editor.read(cx).text().clone();
+                Some(cx.background_spawn(async move { count::count(text, of.part) }))
+            });
+            let Ok(Some(counted)) = counted else { return };
+            let found = counted.await;
+            this.update(cx, |this, cx| {
+                // Whatever changed in the meantime would have put an end to this.
+                this.counts.found = Some(found);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The numbers, and the place that is kept for them under the page.
+    pub(super) fn count_at_foot(
+        &mut self,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Option<AnyElement>, AnyElement)> {
+        self.keep_count(cx);
+        let what = self.settings.word_count;
+        let line = self.counts.found.map(|(all, part)| says(what, all, part));
+        let line = line.filter(|_| self.counts_shown());
+        if line.is_some() && !self.counts.line.is_there() {
+            self.counts.times += 1;
+        }
+        let line = self.counts.line.follow(line, motion::NOTICE, window, cx);
+        let part = self.now.count;
+        if part <= 0. {
+            return None;
+        }
+        let place = div()
+            .relative()
+            .flex_none()
+            .h(window.pixel_snap(px(PLACE * part)))
+            // The page keeps the keyboard.
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default();
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(-FADE))
+                    .h(px(FADE))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(theme.paper.opacity(0.), 0.),
+                        linear_color_stop(theme.paper.opacity(part), 1.),
+                    )),
+            );
+        // In Focus the formatting bar's place is empty until the bar comes, and
+        // the numbers are down there until then.
+        let under = BAR_HEIGHT * self.now.bar;
+        let times = self.counts.times;
+        let line = line.map(|(line, strength, live)| {
+            let full = line.clone();
+            let line = swap(("count", times), line, motion::SWITCH, |line| {
+                div()
+                    .whitespace_nowrap()
+                    .child(line.clone())
+                    .into_any_element()
+            });
+            let el = div()
+                .id("word-count")
+                .role(Role::Label)
+                .aria_label(full)
+                .absolute()
+                .right(px(24.))
+                .bottom(window.pixel_snap(px(PLACE - LINE + under)))
+                .font_family(crate::fonts::WRITING)
+                .italic()
+                .text_size(px(15.))
+                .line_height(px(LINE))
+                .text_color(theme.soft)
+                .when(strength < 1., |el| el.opacity(strength))
+                .child(line);
+            unless(live, el)
+        });
+        Some((line, place.into_any_element()))
+    }
+}
+
+/// "1,204 words", and "12 of 1,204 words" when some of them are selected.
+pub(super) fn says(what: Counting, all: Count, part: Option<Count>) -> SharedString {
+    let some = |of: fn(&Count) -> usize, one: &str| {
+        let all = of(&all);
+        let part = part
+            .as_ref()
+            .map(|part| format!("{} of ", number(of(part))));
+        let more = if all == 1 { "" } else { "s" };
+        format!("{}{} {one}{more}", part.unwrap_or_default(), number(all))
+    };
+    let words = || some(|count| count.words, "word");
+    let characters = || some(|count| count.characters, "character");
+    match what {
+        Counting::Off => String::new(),
+        Counting::Words => words(),
+        Counting::Characters => characters(),
+        Counting::Both => format!("{}, {}", characters(), words()),
+    }
+    .into()
+}
+
+/// "12,345".
+fn number(it: usize) -> String {
+    let digits = it.to_string();
+    let mut out = String::new();
+    for (ix, digit) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}

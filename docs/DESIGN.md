@@ -287,8 +287,9 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
 - **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
+- **Word Count**, in Editing: Off, Words, Characters or Both. Off is the default (the owner, 2026-12-29).
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
-- **A choice between two or three things that have a sign** lies in a tray, where a slip of paper slides under the chosen one. A choice between plain words has the accent line.
+- **A choice between a few things, with or without a sign,** lies in a tray, where a slip of paper slides under the chosen one. In Appearance, a choice between plain words has the accent line.
 - In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
@@ -340,6 +341,15 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 - The page moves only when asked. Changing the window's width or the text size keeps the caret's row still, or the top row if the caret is out of view.
 - The scroll bar keeps one size for a note and can be pulled.
 
+### The word count
+
+Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it in Settings.
+
+- Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words*, *312 characters*, or both.
+- With words selected it says *12 of 65 words*.
+- It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
+- It counts what a reader sees. Markdown's marks, bullets and pictures aren't counted. [The rules](EDITOR.md#counting-words).
+
 ### What moves
 
 Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
@@ -365,7 +375,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
 | Appearance, Editing | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
-| Light and dark, tabs, pasting | The slip of paper slides under the chosen one | 200 ms |
+| Light and dark, tabs, pasting, word count | The slip of paper slides under the chosen one | 200 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
@@ -373,6 +383,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
+| The word count | Fades at the first key, and is back, counted again, once nothing was typed for 0.9 seconds. It rides on the formatting bar | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |
 
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.

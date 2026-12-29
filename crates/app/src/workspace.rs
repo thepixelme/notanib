@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
 mod context_menu;
+mod counting;
 mod format_bar;
 mod keys_page;
 mod moves;
@@ -378,6 +379,7 @@ pub struct Workspace {
     /// The cross that empties the search.
     clears: There<()>,
     tool_menus: There<format_bar::ToolsNow>,
+    counts: counting::Counts,
     finders: There<Entity<crate::finder::Finder>>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
@@ -487,6 +489,7 @@ impl Workspace {
             link_bars: There::default(),
             clears: There::default(),
             tool_menus: There::default(),
+            counts: counting::Counts::default(),
             finders: There::default(),
             find_bar: None,
             link_bar: None,
@@ -2211,6 +2214,7 @@ impl Workspace {
         let link = link.map(|seen| self.link_bar(seen, theme, cx));
         let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
         let (bar, menu) = self.format_bar(theme, window, cx).unzip();
+        let (count, count_place) = self.count_at_foot(theme, window, cx).unzip();
         // Gone before the settings come, as they share a place.
         let strength = (1. - now.screen * 2.2).clamp(0., 1.);
         let el = div()
@@ -2253,7 +2257,9 @@ impl Workspace {
                             )
                             .children(self.ribbon(page, theme, window, cx)),
                     )
+                    .children(count_place)
                     .children(bar)
+                    .children(count.flatten())
                     .children(menu.flatten()),
             )
             .children(over)
@@ -2692,6 +2698,8 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace/context_menu_tests.rs"]
 mod context_menu_tests;
+#[cfg(test)]
+mod counting_tests;
 
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]

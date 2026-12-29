@@ -152,6 +152,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] **The rest of Markdown**, asked for by the owner on 2026-12-29: lines, underlined headings, tables, pictures, footnotes, plain addresses, HTML, character codes, note boxes. [How it works](EDITOR.md#tables), and [how it looks](DESIGN.md#formatted-text). Every kind was typed, edited and looked at in the app's own drawing, off screen
 - [x] **Keyboard mastery**, asked for by the owner on 2026-12-29: every command by name, shortcuts for the gaps, shortcuts shown in menus and tooltips, and a page in Settings to look them up and change them. [How it works](SHORTCUTS.md)
 - [x] **Daily notes and templates**, asked for by the owner on 2026-12-29. [How they work](TEMPLATES.md). Looked at off screen, in light, dark and a narrow window
+- [x] **Word count** at the foot of the page, asked for and chosen by the owner on 2026-12-29, and off until someone turns it on. [How it looks](DESIGN.md#the-word-count), [what it counts](EDITOR.md#counting-words). Looked at off screen, in light, dark and a narrow window
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.
 

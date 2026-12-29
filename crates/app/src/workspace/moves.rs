@@ -25,6 +25,8 @@ pub(super) struct Moves {
     bar: Moving,
     /// Its place under the page.
     foot: Moving,
+    /// The place of what counts the words, over that.
+    count: Moving,
     /// The settings over the page.
     screen: Moving,
     /// From the light colours of every theme to the dark ones.
@@ -58,6 +60,7 @@ pub(super) struct Now {
     pub warm: f32,
     pub bar: f32,
     pub foot: f32,
+    pub count: f32,
     pub screen: f32,
     pub dark: f32,
 }
@@ -73,6 +76,7 @@ impl Default for Moves {
             warm: Moving::at(0.),
             bar: Moving::at(0.),
             foot: Moving::at(0.),
+            count: Moving::at(0.),
             screen: Moving::at(0.),
             dark: Moving::at(0.),
             colors: None,
@@ -94,6 +98,7 @@ impl Workspace {
         // In Focus the place is kept, so that the bar neither moves the page nor
         // covers a word when it comes.
         let foot = part(self.state.format_bar || self.quiet);
+        let count = part(self.counts_shown());
         let width = self.list_width(window);
         let glides = std::mem::take(&mut self.width_glides);
         let note = self.note.as_ref().map(|note| &note.path);
@@ -124,6 +129,7 @@ impl Workspace {
                 moves.ribbon.jump(ribbon);
                 moves.bar.jump(bar);
                 moves.foot.jump(foot);
+                moves.count.jump(count);
                 moves.page.jump(1.);
                 moves.dark.jump(dark);
             }
@@ -152,6 +158,7 @@ impl Workspace {
                     motion::PANEL
                 };
                 moves.foot.go(foot, feel, cx);
+                moves.count.go(count, motion::PANEL, cx);
                 let feel = if before.note != now.note {
                     // Another note's ribbon, not one that was just let go.
                     motion::SWITCH
@@ -180,6 +187,7 @@ impl Workspace {
             warm: moves.warm.now(window, cx),
             bar: moves.bar.now(window, cx),
             foot: moves.foot.now(window, cx),
+            count: moves.count.now(window, cx),
             screen: moves.screen.now(window, cx),
             dark: moves.dark.now(window, cx),
         }

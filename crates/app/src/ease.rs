@@ -73,6 +73,11 @@ impl<T: Clone> There<T> {
         }
     }
 
+    /// It may be on its way out.
+    pub fn is_there(&self) -> bool {
+        self.it.is_some()
+    }
+
     pub fn follow(&mut self, now: Option<T>, feel: Feel, window: &Window, cx: &App) -> Seen<T> {
         let live = now.is_some();
         if live {
