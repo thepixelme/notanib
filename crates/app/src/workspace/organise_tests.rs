@@ -127,7 +127,8 @@ async fn finds_in_a_note(cx: &mut TestAppContext) {
     assert_eq!(desk.selected(cx).unwrap(), "dep");
     Desk::press("shift-enter shift-enter", cx);
     assert_eq!(count(cx), Some((3, 3)));
-    Desk::press("cmd-g", cx);
+    cx.dispatch_action(FindNext);
+    cx.run_until_parked();
     assert_eq!(count(cx), Some((1, 3)));
     // Back to the page with the words selected, where typing replaces them.
     Desk::press("escape", cx);
@@ -135,7 +136,8 @@ async fn finds_in_a_note(cx: &mut TestAppContext) {
     cx.simulate_input("x");
     assert_eq!(desk.text(cx), "x one dep two Đẹp");
     // Without the bar the shortcut goes on, and marks follow what is written.
-    Desk::press("cmd-g", cx);
+    cx.dispatch_action(FindNext);
+    cx.run_until_parked();
     assert_eq!(count(cx), Some((1, 2)));
     cx.simulate_input("dep dep");
     assert_eq!(count(cx).unwrap().1, 3);
@@ -250,7 +252,8 @@ async fn a_note_goes_to_the_trash_and_comes_back(cx: &mut TestAppContext) {
     desk.show("notanib test a.md", cx);
     Desk::press("cmd-down", cx);
     cx.simulate_input(" new");
-    Desk::press("cmd-shift-backspace", cx);
+    cx.dispatch_action(TrashNote);
+    cx.run_until_parked();
     assert!(!desk.path("notanib test a.md").exists());
     assert_eq!(desk.open_name(cx).unwrap(), "b.md");
     assert!(desk.message(cx).contains("in the trash"));
@@ -267,7 +270,8 @@ async fn a_note_in_trouble_is_not_thrown_away(cx: &mut TestAppContext) {
     desk.show("a.md", cx);
     cx.simulate_input("mine ");
     fs::write(desk.path("a.md"), "theirs").unwrap();
-    Desk::press("cmd-shift-backspace", cx);
+    cx.dispatch_action(TrashNote);
+    cx.run_until_parked();
     assert_eq!(desk.read("a.md"), "theirs");
     assert_eq!(desk.text(cx), "mine old");
     assert_eq!(desk.trouble(cx).unwrap(), "Changed");

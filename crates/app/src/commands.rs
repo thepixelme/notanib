@@ -87,12 +87,6 @@ const PALETTE: &[&str] = if MAC {
 } else {
     &["main+shift+p", "f1"]
 };
-const FIND_NEXT: &[&str] = if MAC { &["main+g"] } else { &["main+g", "f3"] };
-const FIND_PREVIOUS: &[&str] = if MAC {
-    &["main+shift+g"]
-} else {
-    &["main+shift+g", "shift+f3"]
-};
 const RENAME: &[&str] = if MAC {
     &["f2", "main+shift+r"]
 } else {
@@ -130,7 +124,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("command-palette", "Command Palette", "commands", Anywhere, Nothing, ShowCommands, PALETTE),
         command!("settings", "Settings\u{2026}", "preferences appearance light dark font editing", Anywhere, Nothing, OpenSettings, ["main+,"]),
         command!("keyboard-shortcuts", "Keyboard Shortcuts", "keys keybindings help", Anywhere, Nothing, ShowShortcuts, ["main+alt+/"]),
-        command!("switch-theme", "Switch Theme\u{2026}", "colors colours", Anywhere, Nothing, SwitchTheme, ["main+shift+t"]),
+        command!("switch-theme", "Switch Theme\u{2026}", "colors colours", Anywhere, Nothing, SwitchTheme, []),
         command!("add-theme", "Add a Theme\u{2026}", "colors colours install", Anywhere, Nothing, InstallTheme, []),
         command!("show-added-themes", "Show Added Themes", "folder", Anywhere, Nothing, ShowThemes, []),
         command!("larger-text", "Larger Text", "zoom in bigger font size", Anywhere, Nothing, ZoomIn, ["main+=", "main++"]),
@@ -160,7 +154,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
         command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
         command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),
-        command!("move-to-trash", "Move to Trash", "delete remove", Notes, Note, TrashNote, ["main+shift+backspace"]),
+        command!("move-to-trash", "Move to Trash", "delete remove", Notes, Note, TrashNote, []),
         command!("put-back", "Put Back from Trash", "undo delete restore", Notes, Trashed, PutBack, []),
         command!("show-in-finder", REVEAL, "file reveal", Notes, Note, RevealNote, ["main+alt+r"]),
         command!("previous-note", "Previous Note", "up", Notes, Note, PreviousNote, ["main+alt+up"]),
@@ -170,8 +164,8 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("find-note", "Find a Note\u{2026}", "go to open quick", Notes, Folder, FindNote, ["main+p"]),
         command!("search-notes", "Search Notes", "find all", Notes, Folder, SearchNotes, ["main+shift+f"]),
         command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
-        command!("find-next", "Find Next", "search", Notes, Note, FindNext, FIND_NEXT),
-        command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, FIND_PREVIOUS),
+        command!("find-next", "Find Next", "search", Notes, Note, FindNext, []),
+        command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, []),
         command!("find-selected-words", "Find Selected Words", "search selection", Notes, Words, FindSelection, ["main+e"]),
     ]),
     ("Edit", &[

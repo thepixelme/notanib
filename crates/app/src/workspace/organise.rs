@@ -1,7 +1,7 @@
 //! Finding notes and words, and moving notes about: the parts of the window
 //! that stay out of sight until they are asked for.
 
-use super::title_bar::{tip, tip_for};
+use super::title_bar::tip;
 use super::*;
 use crate::commands::{self, Command, Needs, Place};
 use crate::config::{Shown, View};
@@ -32,6 +32,13 @@ pub(super) struct FindLine {
     field: Entity<Editor>,
     says: SharedString,
 }
+
+/// What goes to the next and the previous place in the bar for finding.
+const RETURN: (&str, &str) = if cfg!(target_os = "macos") {
+    ("\u{21a9}", "\u{21e7}\u{21a9}")
+} else {
+    ("Enter", "Shift+Enter")
+};
 
 pub(super) struct OpenFinder {
     pub finder: Entity<Finder>,
@@ -623,14 +630,14 @@ impl Workspace {
             )
             .child(
                 button("find-previous", "Previous", theme)
-                    .tooltip(tip_for("Previous", FindPrevious, theme))
+                    .tooltip(tip("Previous", RETURN.1.into(), theme))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.find_again(false, window, cx)),
                     ),
             )
             .child(
                 button("find-next", "Next", theme)
-                    .tooltip(tip_for("Next", FindNext, theme))
+                    .tooltip(tip("Next", RETURN.0.into(), theme))
                     .on_click(cx.listener(|this, _, window, cx| this.find_again(true, window, cx))),
             )
             .child(

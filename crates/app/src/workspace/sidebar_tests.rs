@@ -218,7 +218,7 @@ async fn a_bookmark_stays_with_its_note_and_out_of_its_file(cx: &mut TestAppCont
     keys("enter", cx);
     assert_eq!(desk.rows(cx), ["notanib test house"]);
     // To the trash and back.
-    keys("cmd-shift-backspace", cx);
+    act(TrashNote, cx);
     assert!(desk.rows(cx).is_empty());
     assert!(desk.state(cx, |state| state.bookmarks.is_empty()));
     act(PutBack, cx);

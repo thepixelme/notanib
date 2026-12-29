@@ -217,7 +217,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
 
-**Every command, by name** (2026-12-29). ⇧⌘P opens the same panel as ⌘P, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. ⇧⌘T opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
+**Every command, by name** (2026-12-29). ⇧⌘P opens the same panel as ⌘P, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. *Switch Theme* opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
 
 **The keyboard comes back** to where it was when a panel, a menu or Settings closes. Esc goes one step back at a time. The edge of the list can be moved with the arrow keys, and ⌃↩ opens the menu at the caret. In Settings, Tab scrolls to what it reaches.
 

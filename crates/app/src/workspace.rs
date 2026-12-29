@@ -81,6 +81,8 @@ actions!(
         Find,
         FindNext,
         FindPrevious,
+        NextFound,
+        PreviousFound,
         FindSelection,
         CloseFind,
         ShowFolderOrTag,
@@ -2291,6 +2293,12 @@ impl Workspace {
                 this.find_again(true, window, cx);
             }))
             .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find_again(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextFound, window, cx| {
+                this.find_again(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousFound, window, cx| {
                 this.find_again(false, window, cx);
             }))
             .on_action(cx.listener(Self::find_selection))

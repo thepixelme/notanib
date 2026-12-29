@@ -80,14 +80,20 @@ async fn a_theme_is_seen_before_it_is_chosen(cx: &mut TestAppContext) {
             (this.theme(cx), this.themes.chosen_id().to_owned())
         })
     };
+    let pick = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(SwitchTheme);
+        cx.run_until_parked();
+    };
     let before = look(cx);
-    press(cx, "main-shift-t down");
+    pick(cx);
+    press(cx, "down");
     let seen = look(cx);
     assert_ne!(seen.0, before.0);
     assert_eq!(seen.1, before.1);
     press(cx, "escape");
     assert_eq!(look(cx), before);
-    press(cx, "main-shift-t down enter");
+    pick(cx);
+    press(cx, "down enter");
     let chosen = look(cx);
     assert_eq!(chosen.0, seen.0);
     assert_ne!(chosen.1, before.1);
@@ -215,4 +221,19 @@ async fn the_menu_for_the_words_opens_from_the_keyboard(cx: &mut TestAppContext)
     assert!(!open(cx));
     cx.simulate_input("a ");
     assert_eq!(desk.text(cx), "a word");
+}
+
+#[gpui::test]
+async fn four_commands_come_without_keys(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    // Nor does a Mac's menu find any, which looks at every binding there is.
+    let four: [&dyn Action; 4] = [&SwitchTheme, &TrashNote, &FindNext, &FindPrevious];
+    for action in four {
+        cx.update(|_, cx| {
+            assert_eq!(hint(action, cx), "");
+            let keymap = cx.key_bindings();
+            assert_eq!(keymap.borrow().bindings_for_action(action).count(), 0);
+        });
+    }
 }

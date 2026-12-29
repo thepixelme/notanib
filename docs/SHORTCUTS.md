@@ -34,19 +34,19 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Find a Note | ⌘P | Same, files | Same, files |
 | Settings | ⌘, | Same | Same |
 | Search Notes | ⇧⌘F | Same | Same |
-| Find, Next, Previous | ⌘F, ⌘G, ⇧⌘G | Same | Same |
+| Find in Note | ⌘F | Same | Same |
 | Find Selected Words | ⌘E | Same | Same |
 | Larger, Smaller, Normal | ⌘=, ⌘-, ⌘0 | Same | ⌘= and ⌘- |
 | Indent, Outdent | ⌘], ⌘[ | Same | Same |
 | Show in Finder | ⌥⌘R | Same | Same |
 | Full Screen | ⌃⌘F | Same | Same |
 | Keyboard Shortcuts | ⌥⌘/ | ⌘K ⌘S | ⌘K ⌘S |
-| Switch Theme | ⇧⌘T | ⌘K ⌘T | ⌘K ⌘T |
 | Toggle Sidebar | ⌘\ | ⌘B | ⌘B |
 | Timeline, Folders, Bookmarks | ⌘2, ⌘3, ⌘4 | Second to fourth pane | Second to fourth group |
 
 - ⌘B is bold and ⌘K is a link for anyone who writes, so the keys that start with them there can't be ours.
 - ⇧⌘/ is the Help menu on a Mac. Ours is ⌥⌘/ instead.
-- On Windows and Linux, F1 opens the commands, F3 and ⇧F3 find, F11 fills the screen and ⇧F10 opens the menu, as in both.
+- On Windows and Linux, F1 opens the commands, F11 fills the screen and ⇧F10 opens the menu, as in both.
+- Switch Theme, Move to Trash, Find Next and Find Previous come without keys, as the owner decided on 2026-12-29. They are in the menus and the command palette, and can be given keys. In the find bar, Return and ⇧Return go to the next and the previous place.
 
 **To settle before the Linux version:** some desktops use Ctrl+Alt with an arrow, T or L themselves.

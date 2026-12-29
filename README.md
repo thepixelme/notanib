@@ -67,12 +67,12 @@ It has no telemetry and never uses the network.
 | `⌘D` | Give the note a ribbon, or take it away |
 | `⇧⌘E` | Focus: only the page. `Esc` goes back |
 | `⌘F` | Find in the note |
-| `⌘G`, `⇧⌘G` | Next, previous place found |
+| `↩`, `⇧↩` in the find bar | Next, previous place found |
 | `⌘E` | Find the selected words |
 | `⇧⌘O` | Show a folder or a tag |
 | `F2`, `⇧⌘R` (Mac) | Rename |
 | `⇧⌘M` | Move to a folder, or a new one |
-| `⇧⌘⌫`, or `⌘⌫` in the list | Move to the trash. `⌘Z` in the list puts it back |
+| `⌘Z` in the list | Put back the note that was just moved to the trash |
 | `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
 | `⌥⌘R` | Show the file in the Finder |
 | `⌘1`, `Esc` | Go to the list, back to the page |
@@ -83,7 +83,6 @@ It has no telemetry and never uses the network.
 | `⌘\`, `⇧⌘B` | Show or hide the list, the formatting bar |
 | `←`, `→` on the edge of the list | Make it narrower, wider |
 | `⌃↩` (Mac), `⇧F10` | The right-click menu, at the caret |
-| `⇧⌘T` | Switch the theme |
 | `⌃⌘F`, `⌘M` | Full screen (`F11` on Windows and Linux), minimize |
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⇧⌥⌘V` | Paste the other way: with its style, or as plain text |

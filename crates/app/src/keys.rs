@@ -114,11 +114,11 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("end", LastNote, LIST),
         KeyBinding::new("pageup", PreviousNotes, LIST),
         KeyBinding::new("pagedown", NextNotes, LIST),
-        KeyBinding::new(main_key!("backspace"), TrashNote, LIST),
         KeyBinding::new(main_key!("z"), PutBack, LIST),
         // Fields of their own, so after what every field does with these.
-        KeyBinding::new("enter", FindNext, FIND),
-        KeyBinding::new("shift-enter", FindPrevious, FIND),
+        // Not the menu's commands, or a Mac's menu would take Return for them.
+        KeyBinding::new("enter", NextFound, FIND),
+        KeyBinding::new("shift-enter", PreviousFound, FIND),
         KeyBinding::new("escape", CloseFind, FIND),
         KeyBinding::new("tab", FocusNext, FIND),
         KeyBinding::new("shift-tab", FocusPrevious, FIND),
