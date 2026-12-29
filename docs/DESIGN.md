@@ -75,7 +75,7 @@ Settled in Phase 5, 2026-12-28. All of it is **now**, and it is what a new user 
 
 ![Formatted](images/light.png)
 
-- Same type, same column and same row heights as the Markdown view, so the page barely moves when you switch.
+- Same type and same column as the Markdown view. When you switch, the row with the caret stays where it is, or the top row if the caret is out of view.
 - Marks are gone, not faint, and don't come back near the caret. Nothing on the page shifts while the caret passes.
 - List items stand 1.35 times the text's size in, for each level: a dot, then a ring, then a dash. Numbers are right-aligned, so 9 and 10 line up.
 - A task has a box to click. Done, it is filled with the accent and its words go soft.
@@ -96,25 +96,26 @@ The address of a link is changed in a strip above the text, in the same place as
 
 ## Markdown on the page
 
-Settled in Phase 3.3, 2026-12-28, by looking at the real app. All of it is **now**, and since Phase 5 it is the view behind ⌘/. Every character of the file is on screen, in its order. After the dashes of a line across the page, the line itself is drawn to the end of the column.
+Settled 2026-12-29 by the owner: who chooses Markdown wants to write in Markdown, so it is plain text and is not mixed with formatted text. All of it is **now**. ⌘/ or *Markdown* shows it.
 
 ![Markdown](images/markdown.png)
 
-![Before and after](images/markdown/before-after.png)
+- Every character of the file is on the page, in its order, in the writing font at one size, weight and slant. Every row is as tall as the next. `#` is a letter like any other, at the text's edge.
+- Nothing is drawn: no lines, boxes, grounds, tables or pictures.
+- Nothing is written that wasn't typed. Return is a new line and Tab is a tab. What the formatting bar, the menus and their shortcuts write is Markdown.
+- Colour alone tells the parts apart, like ink from another bottle:
 
-| | Now | Before |
-| --- | --- | --- |
-| Heading marks | Hang in the margin, so headings start where the text does. Where the margin is too narrow for `###`, they stay in the line | In the line, pushing the heading right |
-| Space above a heading | H1 and H2 0.8, H3 0.45, the rest 0.3 of a row, besides the blank lines in the file. None at the top of a note | None |
-| Marks | The faint colour, never bold and never struck through | Took on the style of the words |
-| Links | The words are underlined in a lighter accent. The address is quiet | The accent alone |
-| Nested items | Start to the right of the words of the item above | Started to the left of them, so depth was hard to see |
-| Finished tasks | Soft ink | Like the rest |
-| Quotes | Soft ink, with a 2 px line in the margin | Soft ink |
-| Blocks of code | One rounded ground for the whole block, corner 6 | Square |
+| Part | Colour |
+| --- | --- |
+| Marks, addresses, words struck through | `faint` |
+| Headings, list markers, task boxes | `accent` |
+| Bold | Ochre |
+| Italics | Plum |
+| Code | Moss |
+| Words of a link | Blue |
+| Quotes | `soft` |
 
-- The extra space above a heading belongs to it: a click there lands in the heading, and a selection covers it.
-- A heading that wraps goes back to the text's edge.
+The last four inks are in no theme file. Each is mixed with the theme's ink, moved round the wheel when it is too near the accent, and darkened or lightened until it has a contrast of 4.5 on the paper and on a selection. A program's words inside a block of code all have one colour.
 
 ## Colour
 

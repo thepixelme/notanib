@@ -73,6 +73,8 @@ A theme with only one of the two uses it for both. Colours are six digits, like 
 | `ribbon` | The ribbon of a note in Bookmarks. Without it, the accent |
 | `line` | Thin lines, drawn at a fifth of their strength. Without it, `soft` |
 
+The colours of bold, italics, code and links in the Markdown view aren't in the file. notanib works them out from `ink` and `accent`.
+
 Leave out any that isn't needed and notanib works it out from the three that are. That is a good way to start.
 
 ### What makes one good

@@ -398,6 +398,11 @@ fn a_click_that_ends_before_the_next_frame_is_only_a_click(cx: &mut TestAppConte
     assert!(editor.read_with(cx, |editor, _| editor.drag.is_none()));
 }
 
+fn formatted(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
+    editor.update(cx, |editor, cx| editor.set_formatted(true, cx));
+    cx.run_until_parked();
+}
+
 fn drawn<R>(
     editor: &Entity<Editor>,
     cx: &mut VisualTestContext,
@@ -406,37 +411,109 @@ fn drawn<R>(
     editor.read_with(cx, |e, _| look(e.frame.borrow().as_ref().unwrap()))
 }
 
+/// Who has the Markdown showing writes plain text. Nothing in it stands out,
+/// whatever it means, and everything is where it is in the file.
 #[gpui::test]
-fn a_wrapped_list_item_lines_up_under_its_words(cx: &mut TestAppContext) {
-    let words = "word ".repeat(60);
-    for marker in ["- ", "12. ", "  - [ ] ", "> ", "    "] {
-        let text = format!("para\n\n{marker}{words}");
-        let mut cx = cx.clone();
-        let (editor, cx) = note(&text, &mut cx);
-        let start = 6 + marker.len();
-        if marker == "    " {
-            // Four spaces make a block of code, which keeps its margin.
-            assert!(drawn(&editor, cx, |f| f.lines[2].1.setting.block));
-            continue;
+fn markdown_is_plain_text(cx: &mut TestAppContext) {
+    let text = "# One\n\n- [x] *a* **b** `c` [d](e)\n  1. two\n> quote\n\n---\n\n\
+                | a | b |\n| - | - |\n\n![p](p.png)\n\n```\ncode\n```\n    more";
+    let (editor, cx) = note(text, cx);
+    let word = "word ".repeat(60);
+    editor.update_in(cx, |editor, window, cx| {
+        let end = editor.text().byte_len();
+        editor.select(Selection::caret(end), false, window, cx);
+        editor.insert(&word, Merge::Never, cx);
+    });
+    cx.run_until_parked();
+    let all = format!("{text}{word}");
+    drawn(&editor, cx, |frame| {
+        let shown: Vec<_> = frame.lines.iter().map(|(_, l)| l.text.as_ref()).collect();
+        assert_eq!(shown.join("\n"), all);
+        let first = &frame.lines[0].1;
+        for (_, line) in &frame.lines {
+            assert_eq!(line.setting, first.setting);
+            assert_eq!(line.row_height, first.row_height);
+            assert_eq!(line.height(), line.row_height * line.rows.len() as f32);
+            assert!(line.formatted.is_none() && line.marker.is_none() && line.grid.is_none());
+            for (ix, row) in line.rows.iter().enumerate() {
+                assert_eq!(line.x_of(line.start + row.range.start, ix), px(0.));
+            }
         }
-        drawn(&editor, cx, |frame| {
-            let line = &frame.lines[2].1;
-            assert!(line.rows.len() > 2, "{marker:?}");
-            let left = |offset| frame.caret_bounds(offset, false).unwrap().left();
-            assert!(left(start) > left(6));
-            let mut edges = vec![left(start)];
-            for row in &line.rows[1..] {
-                edges.push(left(line.start + row.range.start));
+        assert!(frame.lines.last().unwrap().1.rows.len() > 1);
+    });
+}
+
+/// Colour is all that tells the parts of it apart.
+#[gpui::test]
+fn markdown_is_told_apart_by_colour_alone(cx: &mut TestAppContext) {
+    let text = "# One\n- [x] *a* **b** `c` [d](e) f\n> q\n---\n```\ncode\n```";
+    let (editor, cx) = note(text, cx);
+    drawn(&editor, cx, |_| ());
+    editor.update_in(cx, |editor, window, cx| {
+        let theme = crate::theme::Theme::get(cx);
+        let shaper = element::Shaper::new(editor, size(px(800.), px(600.)), window, cx);
+        let color = |part: &str| {
+            let at = text.find(part).unwrap();
+            let number = text[..at].matches('\n').count();
+            let runs = shaper.plain_runs(editor, number);
+            let mut end = text[..at].rfind('\n').map_or(0, |ix| ix + 1);
+            let run = runs.iter().find(|run| {
+                end += run.len;
+                end > at
+            });
+            for run in &runs {
+                assert_eq!(run.font, runs[0].font);
+                assert!(run.background_color.is_none() && run.strikethrough.is_none());
+                assert!(run.underline.is_none());
             }
-            assert!(edges.iter().all(|x| *x == edges[0]), "{marker:?} {edges:?}");
-            // Each place in the text is found again by pointing at it.
-            for offset in line.start..=line.end() {
-                let caret = frame.caret_bounds(offset, false).unwrap();
-                let at = point(caret.left(), caret.center().y);
-                assert_eq!(frame.offset_at(at).unwrap().0, offset, "{marker:?}");
-            }
-        });
+            run.unwrap().color
+        };
+        for (part, ink) in [
+            ("# One", theme.faint),
+            ("One", theme.accent),
+            ("- [x]", theme.accent),
+            ("[x]", theme.accent),
+            ("*a*", theme.faint),
+            ("a* ", theme.inks.emphasis),
+            ("b**", theme.inks.strong),
+            ("c`", theme.inks.code),
+            ("d]", theme.inks.link),
+            ("](e)", theme.faint),
+            ("f\n", theme.ink),
+            ("> q", theme.faint),
+            ("q\n", theme.soft),
+            ("---", theme.faint),
+            ("code", theme.inks.code),
+        ] {
+            assert_eq!(color(part), ink, "{part}");
+        }
+    });
+}
+
+/// Keys write what they say, and nothing is put in, moved or tidied.
+#[gpui::test]
+fn markdown_is_written_as_it_is_typed(cx: &mut TestAppContext) {
+    let typed = "words\n---\n- one\ntwo\n1. a\n\n> q\n\n| a | b |\n| - | - |\n|c|\n\n```\n  x\ny\n```\n\t- z";
+    let (editor, cx) = note("", cx);
+    for letter in typed.chars() {
+        match letter {
+            '\n' => cx.simulate_keystrokes("enter"),
+            '\t' => cx.simulate_keystrokes("tab"),
+            letter => cx.simulate_input(&letter.to_string()),
+        }
     }
+    let text = |cx: &mut VisualTestContext| editor.read_with(cx, |e, _| e.text().to_string());
+    assert_eq!(text(cx), typed);
+    // One key takes back one letter, marks or not.
+    for left in (typed.len() - 9..typed.len()).rev() {
+        cx.simulate_keystrokes("backspace");
+        assert_eq!(text(cx), typed[..left]);
+    }
+    // An address over some words takes their place.
+    cx.simulate_keystrokes(&main_key("a"));
+    cx.write_to_clipboard(ClipboardItem::new_string("https://a.example".into()));
+    cx.simulate_keystrokes(&main_key("v"));
+    assert_eq!(text(cx), "https://a.example");
 }
 
 #[test]
@@ -470,6 +547,7 @@ fn a_marker_is_only_what_markdown_says() {
 fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
     let text = "# One\ntext\n\n## Two\n### Three\n#### Four\n```\na\n\nb\n```\nsome `code` here";
     let (editor, cx) = note(text, cx);
+    formatted(&editor, cx);
     drawn(&editor, cx, |frame| {
         let settings: Vec<_> = frame.lines.iter().map(|(_, l)| l.setting).collect();
         let scales: Vec<_> = settings.iter().map(|s| s.scale).collect();
@@ -497,7 +575,7 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
             for y in [pair[0].0 + px(1.), bottom - px(1.)] {
                 let left = frame.left + pair[0].1.marker_x;
                 let (offset, _) = frame.offset_at(point(left, y)).unwrap();
-                assert_eq!(offset, pair[0].1.start);
+                assert!((pair[0].1.start..=pair[0].1.end()).contains(&offset));
             }
         }
     });
@@ -655,9 +733,10 @@ impl PlatformTextSystem for TwoFonts {
                 .grapheme_indices(true)
                 .map(|(ix, _)| at + ix)
                 .collect();
-            if text[at..].starts_with(|c| ('א'..='ת').contains(&c)) {
-                places.reverse();
-            }
+            // Only the letters that are read that way.
+            let hebrew = |ix: &usize| text[*ix..].starts_with(|c| ('א'..='ת').contains(&c));
+            let turned = places.iter().take_while(|ix| hebrew(ix)).count();
+            places[..turned].reverse();
             let advance = self.advance(run.font_id, GlyphId(1)).unwrap().width;
             let glyphs = places.into_iter().map(|index| {
                 let x = layout.width;
@@ -699,6 +778,7 @@ pub fn with_fonts(text: &str, check: impl FnOnce(&Entity<Editor>, &mut VisualTes
 fn inline_code_is_as_tall_as_the_words_around_it() {
     let text = "xxxx `xxxx` xxxx\nxxxx xxxx xxxx\n# xxxx `xxxx`\n```\nxxxx";
     with_fonts(text, |editor, cx| {
+        formatted(editor, cx);
         drawn(editor, cx, |frame| {
             let wide = |line: usize, range: Range<usize>| {
                 let line = &frame.lines[line].1;
@@ -811,27 +891,9 @@ fn a_note_at_its_top_stays_there_as_the_window_grows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_headings_marks_hang_in_the_margin_when_there_is_room(cx: &mut TestAppContext) {
-    let (editor, cx) = note("# One\n\ntext", cx);
-    drawn(&editor, cx, |frame| {
-        let (heading, text) = (&frame.lines[0].1, &frame.lines[2].1);
-        // The words start where all words do, and the marks before them.
-        assert_eq!(heading.x_of(2, 0), text.x_of(text.start, 0));
-        assert!(heading.x_of(0, 0) < px(-10.));
-        assert_eq!(heading.offset_at(0, heading.marker_x).0, 0);
-        assert_eq!(heading.offset_at(0, px(0.)).0, 2);
-        assert!(frame.left + heading.marker_x > frame.bounds.left());
-    });
-    cx.simulate_resize(size(px(420.), px(600.)));
-    drawn(&editor, cx, |frame| {
-        assert_eq!(frame.lines[0].1.x_of(0, 0), px(0.));
-        assert!(frame.lines[0].1.x_of(2, 0) > px(10.));
-    });
-}
-
-#[gpui::test]
 fn a_heading_of_two_lines_is_one_heading(cx: &mut TestAppContext) {
     let (editor, cx) = note("text\n\nOne\nheading\n===\n", cx);
+    formatted(&editor, cx);
     drawn(&editor, cx, |frame| {
         let leads: Vec<_> = frame.lines.iter().map(|(_, l)| l.lead > px(0.)).collect();
         assert_eq!(leads[..5], [false, false, true, false, false]);
@@ -841,6 +903,7 @@ fn a_heading_of_two_lines_is_one_heading(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_nested_item_is_deeper_than_the_one_above(cx: &mut TestAppContext) {
     let (editor, cx) = note("- one\n  - two\n    - three", cx);
+    formatted(&editor, cx);
     drawn(&editor, cx, |frame| {
         let indents: Vec<_> = frame.lines.iter().map(|(_, l)| l.indent).collect();
         assert!(indents[1] > indents[0] && indents[2] > indents[1]);

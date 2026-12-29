@@ -681,36 +681,3 @@ fn a_footnote_and_its_number_lead_to_each_other(cx: &mut TestAppContext) {
     assert_eq!(click(0, 4, cx), 22);
     assert_eq!(click(2, 0, cx), 8);
 }
-
-/// Someone who has the symbols on, knowingly or not, gets a line all the same.
-#[gpui::test]
-fn a_line_is_a_line_with_the_symbols_showing(cx: &mut TestAppContext) {
-    let (editor, cx) = formatted("words|", cx);
-    editor.update(cx, |editor, cx| editor.set_formatted(false, cx));
-    cx.run_until_parked();
-    cx.simulate_keystrokes("enter");
-    for _ in 0..3 {
-        cx.simulate_input("-");
-    }
-    cx.simulate_keystrokes("enter");
-    cx.simulate_input("more");
-    editor.read_with(cx, |editor, _| {
-        assert_eq!(editor.text().to_string(), "words\n\n---\nmore");
-        let frame = editor.frame.borrow().clone().unwrap();
-        let ruled: Vec<_> = frame.lines.iter().map(|it| it.1.setting.ruled).collect();
-        assert_eq!(ruled, [false, false, true, false]);
-    });
-    // What says something about the note, at its top, is left as typed.
-    let (editor, cx) = formatted("|", cx);
-    editor.update(cx, |editor, cx| editor.set_formatted(false, cx));
-    cx.run_until_parked();
-    for line in ["---", "title: a", "---"] {
-        for letter in line.chars() {
-            cx.simulate_input(&letter.to_string());
-        }
-        cx.simulate_keystrokes("enter");
-    }
-    editor.read_with(cx, |editor, _| {
-        assert_eq!(editor.text().to_string(), "---\ntitle: a\n---\n");
-    });
-}

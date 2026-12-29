@@ -144,13 +144,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Range<usize> {
         if !self.is_formatted() {
-            if self.mode == Mode::Note
-                && let Some(change) = self.marks().dashes_under_words(&range, text)
-            {
-                let landed = change.landed.clone();
-                self.make(change, merge, cx);
-                return landed;
-            }
             let landed = range.start..range.start + text.len();
             self.replace(range, text, merge, None, cx);
             return landed;
@@ -290,11 +283,21 @@ impl Editor {
     }
 
     fn new_line(&mut self, _: &NewLine, _: &mut gpui::Window, cx: &mut Context<Self>) {
-        let change = self.marks().new_line(self.selection, self.is_formatted());
+        if !self.is_formatted() {
+            return self.insert("\n", Merge::Never, cx);
+        }
+        let change = self.marks().new_line(self.selection);
         self.make(change, Merge::Never, cx);
     }
 
     fn indent(&mut self, _: &Indent, _: &mut gpui::Window, cx: &mut Context<Self>) {
+        // With the Markdown showing, a tab is a tab. Over several lines it can't
+        // be meant to replace them.
+        let lines = self.selection.range();
+        let several = self.buffer.slice(lines).contains('\n');
+        if !self.is_formatted() && !several {
+            return self.insert("\t", Merge::Typing, cx);
+        }
         if let Some(change) = self.marks().indent(self.selection, false) {
             return self.make(change, Merge::Never, cx);
         }
@@ -402,12 +405,15 @@ impl Editor {
         (rules, tables): (usize, usize),
         cx: &mut Context<Self>,
     ) {
+        if !self.is_formatted() {
+            return;
+        }
         let new = edit.range.start..edit.range.start + edit.new_len;
         let made = |range: &Range<usize>| range.start <= new.end && range.end >= new.start;
         let found = &self.highlights;
         let start = if found.rules.len() == rules + 1 {
             found.rules.iter().find(|rule| made(rule)).cloned()
-        } else if self.is_formatted() && found.tables.len() == tables + 1 {
+        } else if found.tables.len() == tables + 1 {
             let tables = found.tables.iter().map(|table| &table.range);
             tables.into_iter().find(|table| made(table)).cloned()
         } else {
@@ -508,7 +514,7 @@ impl Editor {
             return;
         };
         // An address over some words makes them a link.
-        if self.mode == Mode::Note
+        if self.is_formatted()
             && format::is_address(&text)
             && let Some(words) = self.selected_words()
             && !format::is_address(&words)

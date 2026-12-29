@@ -45,7 +45,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Formatted text and Markdown are one editor with one text** (2026-12-28). The formatted view only skips the marks when it draws and when the caret moves. There is no second document, so switching can't change a file, and undo is shared.
 - **Formatted is what a new user sees** (2026-12-28), because the owner wants Markdown to be optional knowledge. ⌘/ is remembered.
 - **Marks don't come back when the caret is near** (2026-12-28), unlike in Typora. Text that shifts as the caret passes is what we had just removed in 3.4, and marks that appear need explaining to someone who doesn't know them. ⌘/ shows them all.
-- **A line is a line in both views** (2026-12-29). What is drawn must not depend on knowing about the view.
+- **With the Markdown showing, a note is plain text** (2026-12-29). Nothing is drawn, resized or added there. Colour alone marks the syntax. This replaces a line being drawn in both views.
 - **The button that switches the view says *Markdown*, on and off** (the owner, 2026-12-29). Don't rename it.
 - **All of standard Markdown is drawn** (the owner, 2026-12-29), GitHub's additions too. What isn't standard is shown as written, for hiding part of it would hide what the writer has.
 - **Tables are edited in place** (2026-12-29), as a grid over the same text. The bars in the file are never lined up again, since that would rewrite rows nobody touched.

@@ -283,3 +283,14 @@ In a short note that is 0.2 ms more for a key, and 0.4 for the slowest in a hund
 | Typing, dense | 2.19 / 2.85 | 1.99 / 2.57 |
 
 Typing in a 1 MB note was measured shortly before the last change, at 0.80 before and 0.68 after. Reading a whole note again takes about a fifth to a half longer in long notes, 32 ms instead of 26 for 10 MB. It happens in the background there. **Not measured:** a note with a very long table or many large pictures.
+
+## Markdown as plain text
+
+2026-12-29, off screen, 300 keys, median of six runs, in milliseconds for a key and its frame, with the Markdown showing. Before is with styled text, after is with colour alone.
+
+| Note | Before | After |
+| --- | ---: | ---: |
+| 10 KB | 1.75 | 1.70 |
+| 1 MB | 0.66 | 0.66 |
+| 10 MB | 2.75 | 2.73 |
+| Marks in every word | 1.86 | 2.02 |

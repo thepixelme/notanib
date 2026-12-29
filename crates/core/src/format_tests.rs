@@ -78,7 +78,7 @@ impl Desk {
         for letter in text.chars() {
             let range = self.selection.range();
             let change = if letter == '\n' {
-                self.page().new_line(self.selection, true)
+                self.page().new_line(self.selection)
             } else {
                 let style = self.style.clone();
                 self.page()
@@ -269,9 +269,6 @@ fn return_goes_on_with_a_list_and_ends_it() {
     // Out of the code from an empty last line.
     assert_eq!(typed("```\na|\n```", "\n\n"), "```\na\n```\n|");
     assert_eq!(typed("```\na\n```|", "b"), "```\na\n```\nb|");
-    // The other view does the same with lists, and leaves the code alone.
-    let desk = Desk::new("- a|");
-    assert_eq!(desk.page().new_line(desk.selection, false).text, "\n- ");
 }
 
 #[test]
@@ -373,8 +370,8 @@ proptest! {
             13 => page.indent(selection, true),
             14 => page.backspace(selection.head),
             15 => page.delete(selection.head),
-            16 => Some(page.new_line(selection, true)),
-            17 => Some(page.new_line(selection, false)),
+            16 => Some(page.new_line(selection)),
+            17 => Some(page.write(range.clone(), "-", None)),
             18 => Some(page.write(range.clone(), "", None)),
             19 => Some(page.write(range.clone(), " ", None)),
             20 => Some(page.write(range.clone(), "x", Some(&[Kind::Strong]))),

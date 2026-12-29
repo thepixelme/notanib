@@ -19,6 +19,7 @@ pub struct Theme {
     /// Markdown marks and hints.
     pub faint: Hsla,
     pub accent: Hsla,
+    pub inks: Inks,
     pub selection: Hsla,
     /// A selection in a window that isn't in front.
     pub selection_idle: Hsla,
@@ -34,6 +35,39 @@ pub struct Theme {
     /// Drawn around what a tint alone tells apart, when the system asks for more
     /// contrast.
     pub edge: Option<Hsla>,
+}
+
+/// What tells the parts of a note apart where its Markdown shows, by colour
+/// alone. Headings and list markers have the accent, and marks are faint. No
+/// theme file has to know these: they are old inks, mixed with the theme's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inks {
+    pub strong: Hsla,
+    pub emphasis: Hsla,
+    pub code: Hsla,
+    pub link: Hsla,
+}
+
+/// Ochre, plum, moss and blue, as places on the wheel, and how strong each is.
+/// Ochre is the strongest, or it would pass for the brown of the marks.
+const INKS: [(f32, f32); 4] = [
+    (34. / 360., 0.9),
+    (300. / 360., 0.4),
+    (140. / 360., 0.45),
+    (212. / 360., 0.5),
+];
+/// Nearer the accent than this, an ink moves on around the wheel.
+const APART: f32 = 28. / 360.;
+
+impl Inks {
+    fn each(self, change: impl Fn(Hsla) -> Hsla) -> Self {
+        Self {
+            strong: change(self.strong),
+            emphasis: change(self.emphasis),
+            code: change(self.code),
+            link: change(self.link),
+        }
+    }
 }
 
 impl Global for Theme {}
@@ -123,6 +157,20 @@ impl Theme {
         let faint = text("faint", c.faint, mix(ink, c.paper, 0.32), &quiet);
         let accent = text("accent", Some(c.accent), c.accent, &all);
 
+        let hue = Hsla::from(accent).h;
+        let colorless = Hsla::from(accent).s < 0.1;
+        let [strong, emphasis, code, link] = INKS.map(|(h, s)| {
+            let gap = (h - hue + 1.5).rem_euclid(1.) - 0.5;
+            let h = if gap.abs() < APART && !colorless {
+                (hue + APART.copysign(gap)).rem_euclid(1.)
+            } else {
+                h
+            };
+            let l = if dark { 0.68 } else { 0.32 };
+            let color = mix(gpui::hsla(h, s, l, 1.).into(), ink, 0.1);
+            Hsla::from(text("inks", None, color, &page))
+        });
+
         // A ribbon says something, so it has to show on the paper.
         let ribbon = nudge(c.ribbon.unwrap_or(accent), far, |color| {
             contrast(color, c.paper) >= VISIBLE
@@ -147,6 +195,12 @@ impl Theme {
             soft: soft.into(),
             faint: faint.into(),
             accent: accent.into(),
+            inks: Inks {
+                strong,
+                emphasis,
+                code,
+                link,
+            },
             selection: selection.into(),
             selection_idle: idle.into(),
             ribbon: ribbon.into(),
@@ -211,6 +265,7 @@ impl Theme {
             soft: against(self.soft, goal),
             faint: against(self.faint, goal),
             accent: against(self.accent, goal),
+            inks: self.inks.each(|ink| against(ink, goal)),
             ribbon: against(self.ribbon, VISIBLE),
             line: edge,
             scrollbar: edge,
@@ -242,6 +297,12 @@ impl Theme {
             soft: on_its_way(self.soft, to.soft),
             faint: on_its_way(self.faint, to.faint),
             accent: on_its_way(self.accent, to.accent),
+            inks: Inks {
+                strong: on_its_way(self.inks.strong, to.inks.strong),
+                emphasis: on_its_way(self.inks.emphasis, to.inks.emphasis),
+                code: on_its_way(self.inks.code, to.inks.code),
+                link: on_its_way(self.inks.link, to.inks.link),
+            },
             selection: on_its_way(self.selection, to.selection),
             selection_idle: on_its_way(self.selection_idle, to.selection_idle),
             ribbon: on_its_way(self.ribbon, to.ribbon),
@@ -340,6 +401,10 @@ pub mod tests {
             ("soft", t.soft, &all),
             ("faint", t.faint, &quiet),
             ("accent", t.accent, &all),
+            ("strong", t.inks.strong, &page),
+            ("emphasis", t.inks.emphasis, &page),
+            ("code", t.inks.code, &page),
+            ("link", t.inks.link, &page),
             ("alarm", t.on_alarm, &alarm),
         ] {
             for ground in grounds {
@@ -366,7 +431,15 @@ pub mod tests {
         let most = contrast(rgb(0), paper).max(contrast(rgb(0xffffff), paper));
         let goal = CLEAR.min(most) - 0.05;
         for ground in [t.paper, t.list, t.row, t.selection, t.selection_idle] {
-            for text in [t.ink, t.soft, t.accent, t.faint] {
+            let Inks {
+                strong,
+                emphasis,
+                code,
+                link,
+            } = t.inks;
+            for text in [
+                t.ink, t.soft, t.accent, t.faint, strong, emphasis, code, link,
+            ] {
                 let ratio = contrast(text.into(), ground.into());
                 assert!(ratio >= goal, "{what}: {ratio}, not {goal}");
             }

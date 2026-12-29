@@ -4,9 +4,6 @@
 //! GPUI reports a glyph's position but not positions inside a glyph, and a wrap
 //! boundary belongs to two rows. This works out both.
 //!
-//! A list item is shaped in two parts, its marker and its words, so that the
-//! rows it wraps to line up under the first word.
-//!
 //! A row of a table has the words of each cell beside each other, each wrapped in
 //! its own column. Its rows are those of every cell in turn.
 //!
@@ -72,9 +69,6 @@ pub struct Setting {
     pub quote: usize,
     /// One of them is a box, which says why it stands out.
     pub boxed: bool,
-    /// It is a line across the page, which is drawn after its dashes where those
-    /// are shown.
-    pub ruled: bool,
     /// Space above it, next to the height of an ordinary row.
     pub lead: f32,
     /// Space below it, in the same measure. Less than none for a blank line,
@@ -113,10 +107,9 @@ pub struct Line {
     /// Space above the first row, and below the last.
     pub lead: Pixels,
     pub tail: Pixels,
-    /// A heading's marks, a list marker or the space that indents the line,
-    /// before the words.
+    /// A number, a name or a box before the words. It isn't in the text.
     pub marker: Option<Rc<Part>>,
-    /// Where the marker starts. Left of the column for one that hangs there.
+    /// Where the marker starts.
     pub marker_x: Pixels,
     /// Where the words start, in every row.
     pub indent: Pixels,
@@ -134,38 +127,28 @@ pub struct Line {
 type Stop = (usize, Pixels);
 
 impl Line {
-    #[expect(clippy::too_many_arguments)]
+    /// A line that is shown as it is in the file.
     pub fn new(
         number: usize,
         start: usize,
         text: SharedString,
         setting: Setting,
         row_height: Pixels,
-        (lead, tail): (Pixels, Pixels),
-        marker: Option<Rc<Part>>,
-        hang: bool,
         words: Rc<Part>,
         edge: Pixels,
     ) -> Self {
-        let skip = marker.as_ref().map_or(0, |marker| marker.text.len());
-        let width = marker.as_ref().map_or(px(0.), |marker| marker.layout.width);
-        let (marker_x, indent) = if hang {
-            (-width, px(0.))
-        } else {
-            (px(0.), width)
-        };
-        let rows = rows(&words, 0..text.len(), 0, |ix| skip + ix).collect();
+        let rows = rows(&words, 0..text.len(), 0, |ix| ix).collect();
         Self {
             number,
             start,
             text,
             setting,
             row_height,
-            lead,
-            tail,
-            marker,
-            marker_x,
-            indent,
+            lead: px(0.),
+            tail: px(0.),
+            marker: None,
+            marker_x: px(0.),
+            indent: px(0.),
             words,
             edge,
             rows,

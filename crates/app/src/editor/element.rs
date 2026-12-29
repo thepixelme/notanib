@@ -48,8 +48,6 @@ const UNDER_TITLE: f32 = 0.55;
 const BLANK: f32 = 0.2;
 const BLANK_UNDER_HEADING: f32 = 0.45;
 const ITEM: f32 = 0.19;
-/// The least paper left beside marks that hang in the margin.
-const HANG_CLEAR: Pixels = px(4.);
 /// A block of code next to ordinary text, its rows as well as its letters.
 /// Inline code is not set by this: see code_scale.
 pub const BLOCK_SCALE: f32 = 0.88;
@@ -691,10 +689,6 @@ fn paint_line(
     if let Some(sign) = line.formatted.as_ref().and_then(|line| line.sign) {
         paint_sign(sign, line, origin, frame, window, cx);
     }
-    if line.setting.ruled && line.rows.len() == 1 {
-        let from = line.x_of(line.end(), 0) + frame.em * 0.6;
-        paint_rule(line, from, origin, frame, window, cx);
-    }
 }
 
 /// A line to the end of the column. A new one draws itself.
@@ -892,9 +886,6 @@ pub struct Shaper {
     rise: Pixels,
     /// Inline code next to the words around it.
     code_scale: f32,
-    /// How far marks may reach into the margin. Nothing, if there isn't room for
-    /// the marks of every common heading: they all hang or none does.
-    hang: Pixels,
     parts: Rc<Parts>,
 }
 
@@ -926,10 +917,6 @@ impl Shaper {
         let size = typography.size;
         let rise = (text.ascent(font, size) - text.descent(font, size).abs()) / 2.;
         let code_scale = code_scale(text.x_height(font, size), text.x_height(code, size));
-        let beside = (available - width) / 2. - HANG_CLEAR;
-        let third = size * HEADINGS[2].1;
-        let marks = text.layout_width(font, third, '#') * 3. + text.layout_width(font, third, ' ');
-        let hang = if beside >= marks { beside } else { px(0.) };
         Self {
             typography,
             theme,
@@ -942,7 +929,6 @@ impl Shaper {
             top_margin,
             rise,
             code_scale,
-            hang,
             parts: editor.parts.clone(),
         }
     }
@@ -955,18 +941,40 @@ impl Shaper {
     pub fn line(&self, editor: &Editor, number: usize, window: &Window) -> Rc<Line> {
         let range = editor.buffer.line_range(number);
         let text = SharedString::from(editor.buffer.slice(range.clone()).into_owned());
-        let runs = self.runs(editor, range.clone());
-        let mut setting = self.setting_of(editor, number, &range, &text);
         if self.formatted {
+            let runs = self.runs(editor, range.clone());
+            let setting = self.setting_of(editor, number, &range, &text);
             return Rc::new(self.formatted(editor, number, range, text, &runs, setting, window));
         }
-        setting.ruled = self.mode == Mode::Note && editor.highlights.is_rule(&range);
-        let marker = if self.mode == Mode::Note && !setting.block {
+        let runs = self.plain_runs(editor, number);
+        let setting = setting([].into_iter());
+        Rc::new(self.shape(number, range.start, text, &runs, setting, window))
+    }
+
+    /// Who writes in Markdown writes plain text. Colour says what is what, and
+    /// nothing else about a letter changes.
+    pub(super) fn plain_runs(&self, editor: &Editor, number: usize) -> Vec<TextRun> {
+        let range = editor.buffer.line_range(number);
+        let text = editor.buffer.slice(range.clone());
+        let marker = if self.mode == Mode::Note {
             marker_len(&text)
         } else {
             0
         };
-        Rc::new(self.shape(number, range.start, text, &runs, setting, marker, window))
+        let words = text.trim_start_matches([' ', '\t', '>']);
+        let listed = marker > 0 && !words.starts_with('#');
+        let mark = text.len() - words.len()..marker;
+        let start = range.start;
+        self.runs_of(editor, range.clone(), |part, style| {
+            let at = part.start - start..part.end - start;
+            let is_mark = listed && at.start < mark.end && at.end > mark.start;
+            let color = if is_mark && style.has(markdown::Style::SYNTAX) {
+                self.theme.accent
+            } else {
+                self.syntax(style)
+            };
+            self.run(part.len(), markdown::Style::PLAIN, color)
+        })
     }
 
     fn setting_of(
@@ -1404,7 +1412,6 @@ impl Shaper {
         height.round()
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn shape(
         &self,
         number: usize,
@@ -1412,71 +1419,23 @@ impl Shaper {
         text: SharedString,
         runs: &[TextRun],
         setting: Setting,
-        marker: usize,
         window: &Window,
     ) -> Line {
         let sizes = self.sizes(&setting);
-        let part = |text: SharedString, runs: &[TextRun], wrap: Option<Pixels>| {
-            self.parts.shape(text, runs, &sizes, wrap, window)
-        };
         let row_height = self.row_height(&setting);
-        let lead = self.around(&setting);
         let wrap = (self.mode == Mode::Note).then_some(self.width);
-        if marker > 0 {
-            let (before, mut after) = split(runs, marker);
-            // Code's spaces are wide enough to bring a nested item under the
-            // words of the one it belongs to.
-            let blank = marker - text[..marker].trim_start_matches(' ').len();
-            let (mut spaces, marks) = split(&before, blank);
-            for run in &mut spaces {
-                run.font = self.typography.code.clone();
-            }
-            let before = [spaces, marks].concat();
-            let shaped = part(text[..marker].to_owned().into(), &before, None);
-            let hang = text.trim_start().starts_with('#');
-            let indent = if hang { px(0.) } else { shaped.layout.width };
-            // What is done steps back.
-            if ["[x] ", "[X] "]
-                .iter()
-                .any(|box_| text[..marker].ends_with(box_))
-            {
-                for run in after.iter_mut().filter(|run| run.color == self.theme.ink) {
-                    run.color = self.theme.soft;
-                }
-            }
-            // Deep in a narrow window, words need the room more.
-            let room = if hang { self.hang } else { self.width / 2. };
-            if shaped.layout.width <= room {
-                let words = text[marker..].to_owned().into();
-                let words = part(words, &after, Some(self.width - indent));
-                return Line::new(
-                    number,
-                    start,
-                    text,
-                    setting,
-                    row_height,
-                    lead,
-                    Some(shaped),
-                    hang,
-                    words,
-                    self.width,
-                );
-            }
-        }
-        let words = part(text.clone(), runs, wrap);
+        let words = self.parts.shape(text.clone(), runs, &sizes, wrap, window);
         let edge = match self.mode {
             Mode::Note => self.width,
             Mode::Field => Pixels::MAX,
         };
-        Line::new(
-            number, start, text, setting, row_height, lead, None, false, words, edge,
-        )
+        Line::new(number, start, text, setting, row_height, words, edge)
     }
 
     fn placeholder(&self, text: &SharedString, _: &App, window: &Window) -> Option<Line> {
         let run = self.run(text.len(), markdown::Style::PLAIN, self.theme.faint);
         let plain = setting([].into_iter());
-        Some(self.shape(0, 0, text.clone(), &[run], plain, 0, window))
+        Some(self.shape(0, 0, text.clone(), &[run], plain, window))
     }
 
     fn run(&self, len: usize, style: markdown::Style, color: Hsla) -> TextRun {
@@ -1537,12 +1496,47 @@ impl Shaper {
         }
     }
 
+    /// The colour of a part of the note where its Markdown shows.
+    fn syntax(&self, style: markdown::Style) -> Hsla {
+        use markdown::Style as S;
+        let theme = &self.theme;
+        if style.has(S::SYNTAX) || style.has(S::STRIKE) {
+            theme.faint
+        } else if style.has(S::CODE) {
+            theme.inks.code
+        } else if style.has(S::LINK) {
+            theme.inks.link
+        } else if style.has(S::HEADING) {
+            theme.accent
+        } else if style.has(S::STRONG) {
+            theme.inks.strong
+        } else if style.has(S::EMPHASIS) {
+            theme.inks.emphasis
+        } else if style.has(S::QUOTE) {
+            theme.soft
+        } else {
+            theme.ink
+        }
+    }
+
     fn runs(&self, editor: &Editor, line: Range<usize>) -> Vec<TextRun> {
+        self.runs_of(editor, line, |part, style| {
+            self.run(part.len(), style, self.color(style))
+        })
+    }
+
+    /// A line in parts of one style each.
+    fn runs_of(
+        &self,
+        editor: &Editor,
+        line: Range<usize>,
+        run: impl Fn(Range<usize>, markdown::Style) -> TextRun,
+    ) -> Vec<TextRun> {
         let mut runs = Vec::new();
         let mut at = line.start;
         let mut push = |range: Range<usize>, style: markdown::Style| {
             if !range.is_empty() {
-                runs.push(self.run(range.len(), style, self.color(style)));
+                runs.push(run(range, style));
             }
         };
         for span in editor.highlights.in_range(line.clone()) {
@@ -1579,7 +1573,6 @@ fn setting(styles: impl Iterator<Item = markdown::Style>) -> Setting {
         block: false,
         quote: 0,
         boxed: false,
-        ruled: false,
         lead: 0.,
         tail: 0.,
     };
@@ -1648,21 +1641,6 @@ fn whole(text: &str, at: usize) -> usize {
     // A mark drawn over the last space belongs to it.
     let split = text.grapheme_indices(true).any(|(ix, _)| ix == at);
     if split && at < text.len() { at } else { 0 }
-}
-
-fn split(runs: &[TextRun], at: usize) -> (Vec<TextRun>, Vec<TextRun>) {
-    let (mut before, mut after) = (Vec::new(), Vec::new());
-    let mut start = 0;
-    for run in runs {
-        let first = at.saturating_sub(start).min(run.len);
-        for (len, side) in [(first, &mut before), (run.len - first, &mut after)] {
-            if len > 0 {
-                side.push(TextRun { len, ..run.clone() });
-            }
-        }
-        start += run.len;
-    }
-    (before, after)
 }
 
 /// Divides what room there is among columns that want more. Those that want no

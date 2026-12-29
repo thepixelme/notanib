@@ -115,6 +115,8 @@ fn swipe(phase: TouchPhase, y: f32, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn the_caret_is_as_tall_as_the_letters_beside_it(cx: &mut TestAppContext) {
     let (editor, cx) = note("words\n\n# One\n\n```\ncode\n```", cx);
+    editor.update(cx, |editor, cx| editor.set_formatted(true, cx));
+    cx.run_until_parked();
     let frame = frame(&editor, cx);
     let height = |line: usize| {
         let (top, line) = &frame.lines[line];
@@ -388,6 +390,8 @@ fn the_scroll_bar_is_steady_and_can_be_pulled(cx: &mut TestAppContext) {
 #[gpui::test]
 fn starting_a_list_a_heading_or_a_block_of_code_moves_nothing_else(cx: &mut TestAppContext) {
     let (editor, cx) = note("words\n\n\nafter\n\n## Next\n\nmore words", cx);
+    editor.update(cx, |editor, cx| editor.set_formatted(true, cx));
+    cx.run_until_parked();
     let tops = |cx: &mut VisualTestContext| -> Vec<Pixels> {
         let frame = frame(&editor, cx);
         let mut tops: Vec<_> = frame.lines.iter().map(|(top, _)| *top).collect();
@@ -402,9 +406,9 @@ fn starting_a_list_a_heading_or_a_block_of_code_moves_nothing_else(cx: &mut Test
             editor.update_in(cx, |e, _, cx| e.insert(&ch.to_string(), Merge::Typing, cx));
             assert_eq!(tops(cx), before, "after {ch:?} of {marks:?}");
         }
-        for _ in marks.chars() {
-            cx.simulate_keystrokes("backspace");
-        }
+        editor.update_in(cx, |e, _, cx| {
+            e.replace(6..6 + marks.len(), "", Merge::Never, None, cx);
+        });
     }
     put_caret(&editor, 7, cx);
     for ch in "```".chars() {
