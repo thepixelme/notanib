@@ -18,7 +18,7 @@ const TEMPLATE: &str = "\
 # By hand: remove the # in front of a line. It applies when you come back.
 
 # font-family = \"Georgia\"
-# font-size = 20
+# font-size = 18
 # line-height = 1.57
 # code-font-family = \"Menlo\"
 
@@ -240,7 +240,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             font_family: fonts::WRITING.into(),
-            font_size: 20.0,
+            font_size: 18.0,
             line_height: 1.57,
             code_font_family: fonts::CODE.into(),
             line_length: 93.0,
@@ -952,7 +952,7 @@ mod tests {
         // Under the line that explains it.
         let text = settings.written_into(TEMPLATE).unwrap();
         assert!(
-            text.contains("# font-size = 20\nfont-size = 21\n"),
+            text.contains("# font-size = 18\nfont-size = 21\n"),
             "{text}"
         );
         assert!(text.starts_with("# notanib settings."));
@@ -995,13 +995,13 @@ mod tests {
     fn a_link_to_the_settings_stays_a_link() {
         let dir = tempfile::tempdir().unwrap();
         let real = dir.path().join("kept elsewhere.toml");
-        fs::write(&real, "font-size = 18\n").unwrap();
+        fs::write(&real, "font-size = 24\n").unwrap();
         let paths = Paths::new(&dir.path().join("config"), dir.path());
         fs::create_dir(dir.path().join("config")).unwrap();
         std::os::unix::fs::symlink(&real, &paths.settings).unwrap();
         Settings::default().save(&paths).unwrap();
         assert!(paths.settings.is_symlink());
-        assert_eq!(fs::read_to_string(&real).unwrap(), "font-size = 20\n");
+        assert_eq!(fs::read_to_string(&real).unwrap(), "font-size = 18\n");
     }
 
     #[test]

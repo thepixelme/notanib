@@ -24,13 +24,13 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 
 ## Type
 
-Settled in Phase 3.1, 2026-12-28, by looking at the real app. In Phase 6 the owner's design set the size, the row, the line and the headings. The fonts are the owner's choice of 2026-12-29. All of it is **now**.
+Settled in Phase 3.1, 2026-12-28, by looking at the real app. In Phase 6 the owner's design set the row, the line and the headings, and a size of 20. The owner made it 18 on 2026-12-30. The fonts are the owner's choice of 2026-12-29. All of it is **now**.
 
 | | Now | Before |
 | --- | --- | --- |
-| Writing | Source Serif 4, 20 | Georgia 20, and 18 before it |
-| Line height | 1.57: 31 px | 1.65: 30 px |
-| Line length | Up to 93 average characters, 818 px at 20. Beside the list, a window of 1200 leaves less | 68, 537 px at 18 |
+| Writing | Source Serif 4, 18 | Source Serif 4 and Georgia, 20 |
+| Line height | 1.57: 28 px | 1.65: 30 px |
+| Line length | Up to 93 average characters, 736 px at 18 | 68, 537 px at 18 |
 | Headings | H1 1.7, H2 1.4, H3 1.15 times the text; H4 to H6 the size of text. Never bold: size and space tell them, and all but the title are italic. The letters of the first two stand a little closer. The space between rows is the same as in text. Space above, see [Markdown](#markdown-on-the-page) | 1.5, 1.25 and 1.1, all bold |
 | Code in a sentence | Source Code Pro, sized so that its x is as tall as the text's. Worked out from the two fonts in use, between 0.75 and 1 | The size of the text |
 | Code in a block | 0.88 of the text, letters and rows, on the list's colour with 4 px above and below | The same, with no space above and below |
@@ -278,6 +278,7 @@ One list with three views. Their names are always in sight, and one press change
 
 - **Index tabs**, the default. Three tabs across the head, like the ones in a card index. The head is a shade deeper than the list, and the chosen tab has the list's own ground and runs into it.
 - **Side tabs.** The same three down the left edge, read from below, as on the side of a notebook. The names of notes start 36 further in.
+- **Every word has the same space on both sides,** so a longer word has a longer tab (the owner, 2026-12-30: *Bookmarks* was close to its edges when all three were alike). It is 15 on each side at the usual width and 8 in the narrowest list. Down the side it is 20.
 - In a narrow list the words get smaller, so that all three fit. A long folder or tag name is cut short.
 - **Their order is the writer's.** A tab is dragged past its neighbours, which slide aside, and settles where it is let go. A press that moves less than a few points is still a press. Without a mouse: ⌥ and an arrow, on the tab that has the keyboard. Both styles share one order, kept in `state.toml`.
 

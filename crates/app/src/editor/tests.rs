@@ -564,7 +564,7 @@ fn headings_and_code_have_rows_of_their_own_height(cx: &mut TestAppContext) {
         let spaced: Vec<_> = (0..leads.len()).filter(|ix| leads[*ix]).collect();
         assert_eq!(spaced, [3, 4, 5]);
         // Larger letters, but no more space between their rows.
-        let size = px(20.);
+        let size = px(18.);
         let space = frame.line_height - size;
         for (_, line) in frame.lines.iter().filter(|(_, l)| !l.setting.block) {
             let wanted = size * line.setting.scale + space;
@@ -788,12 +788,12 @@ fn inline_code_is_as_tall_as_the_words_around_it() {
             };
             // Menlo is 0.602 of its size wide. Its x is 0.547 tall, Georgia's 0.481.
             let inline = wide(0, 6..10) / 4. / 0.602;
-            assert!((inline / px(20.) - 0.88).abs() < 0.005, "{inline}");
+            assert!((inline / px(18.) - 0.88).abs() < 0.005, "{inline}");
             // In a title the letters stand closer.
-            let heading = (wide(2, 8..12) / 4. + px(34.) * 0.045) / 0.602;
-            assert!((heading / px(34.) - 0.88).abs() < 0.005, "{heading}");
+            let heading = (wide(2, 8..12) / 4. + px(30.6) * 0.045) / 0.602;
+            assert!((heading / px(30.6) - 0.88).abs() < 0.005, "{heading}");
             let block = wide(4, 0..4) / 4. / 0.602;
-            assert!((block / px(20.) - element::BLOCK_SCALE).abs() < 0.005);
+            assert!((block / px(18.) - element::BLOCK_SCALE).abs() < 0.005);
             // The words beside it are as they were, and so is the row.
             assert_eq!(wide(0, 0..4), wide(1, 0..4));
             assert_eq!(frame.lines[0].1.height(), frame.lines[1].1.height());

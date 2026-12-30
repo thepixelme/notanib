@@ -124,7 +124,7 @@ fn the_caret_is_as_tall_as_the_letters_beside_it(cx: &mut TestAppContext) {
         // In the middle of its row.
         let middle = *top + line.lead + line.row_height / 2.;
         assert!((caret.center().y - middle).abs() < px(0.01));
-        caret.size.height / px(20.)
+        caret.size.height / px(18.)
     };
     assert!((height(0) - 1.13).abs() < 0.01);
     assert!((height(2) - 1.13 * 1.7).abs() < 0.01);
@@ -416,7 +416,7 @@ fn starting_a_list_a_heading_or_a_block_of_code_moves_nothing_else(cx: &mut Test
         // It may take the words right under it, but nothing past a blank line.
         let frame = frame(&editor, cx);
         let heights: Vec<_> = frame.lines[4..].iter().map(|(_, l)| l.row_height).collect();
-        assert_eq!(heights, [31., 39., 31., 31.].map(px), "after {ch:?}");
+        assert_eq!(heights, [28., 35., 28., 28.].map(px), "after {ch:?}");
     }
 }
 

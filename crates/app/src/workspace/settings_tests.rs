@@ -75,9 +75,9 @@ async fn a_change_is_seen_and_kept_at_once(cx: &mut TestAppContext) {
         .update_in(cx, |this, window, cx| this.change_size(1., window, cx));
     // The two steps are one size now.
     let (settings, zoom, _) = now(&desk, cx);
-    assert_eq!((settings.font_size, zoom), (22., 0));
+    assert_eq!((settings.font_size, zoom), (20., 0));
     super::sidebar_tests::come_to_rest(cx);
-    assert_eq!(cx.update(|_, cx| Typography::get(cx).size), px(22.));
+    assert_eq!(cx.update(|_, cx| Typography::get(cx).size), px(20.));
     let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
     assert_eq!(Settings::load(&paths).unwrap(), settings);
     assert_eq!(State::load(&paths).zoom, 0);

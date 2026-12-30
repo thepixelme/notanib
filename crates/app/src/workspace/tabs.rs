@@ -14,20 +14,23 @@ use gpui::{
 /// How high what is above the list is, with the tabs along the top and without.
 const HEAD: f32 = 108.;
 const HEAD_ALONE: f32 = 66.;
-/// Where the tabs along the top start and end, in a list and in a narrow one.
-const ENDS: (f32, f32) = (16., 17.);
-const NARROW_ENDS: (f32, f32) = (10., 11.);
-const NARROW: f32 = 300.;
+/// Where the tabs along the top start and end.
+const ENDS: (f32, f32) = (10., 11.);
 const HIGH: f32 = 42.;
 /// How wide the tabs down the side are, and where the first one starts.
 pub(super) const SIDE: f32 = 36.;
 const SIDE_TOP: f32 = 14.;
 /// What shows of the strip beside the open one.
 const SIDE_IN: f32 = 5.;
-const SIDE_LONG: f32 = 104.;
+/// What is on both sides of a word down there together, where there is room.
+const SIDE_PAD: f32 = 40.;
 const SIDE_TEXT: f32 = 15.;
-/// The least there is on both sides of a word together.
-const PAD: f32 = 10.;
+/// What a word needs on both sides together to stand well, and what it can do
+/// with before a word is cut.
+const PAD: f32 = 16.;
+const LEAST: f32 = 10.;
+/// The smallest words along the top.
+const SMALLEST: f32 = 11.;
 /// A press that moves less than this is a click.
 const STEADY: f32 = 4.;
 /// A spring rests within a thousandth of what it counts in.
@@ -134,30 +137,27 @@ pub(super) struct Place {
     pub left: f32,
 }
 
-/// How long each tab is. They are alike when every word fits in that, and else
-/// go by their words. When even that is too much, the longest is cut.
-fn share(words: [f32; 3], room: f32) -> [f32; 3] {
-    let even = room / 3.;
-    if words.iter().all(|word| word + PAD <= even) {
-        return [even; 3];
-    }
+/// How long each tab is, and what is at least on both sides of its word. Every
+/// word has the same space around it, so the longer word has the longer tab.
+/// When there is too little, the longest word is cut.
+fn share(words: [f32; 3], room: f32) -> ([f32; 3], f32) {
     let spare = (room - words.iter().sum::<f32>()) / 3.;
-    if spare >= PAD {
-        return words.map(|word| word + spare);
+    if spare >= LEAST {
+        return (words.map(|word| word + spare), spare.min(PAD));
     }
     let longest = (0..3).max_by(|a, b| words[*a].total_cmp(&words[*b]));
     let longest = longest.unwrap_or(0);
     let mut longs = words.map(|word| word + PAD);
     longs[longest] = 0.;
     longs[longest] = (room - longs.iter().sum::<f32>()).max(0.);
-    longs
+    (longs, PAD)
 }
 
 /// Down the side there is room to be as long as is good.
-fn stack(words: [f32; 3], room: f32) -> [f32; 3] {
-    let good = words.map(|word| (word + 2. * PAD).max(SIDE_LONG));
+fn stack(words: [f32; 3], room: f32) -> ([f32; 3], f32) {
+    let good = words.map(|word| word + SIDE_PAD);
     if good.iter().sum::<f32>() <= room {
-        good
+        (good, PAD)
     } else {
         share(words, room)
     }
@@ -378,17 +378,22 @@ impl Workspace {
             self.tabs.along = Strip::default();
             return None;
         }
-        // In a narrow list the words are smaller, so that all three fit.
-        let size = (width * 0.05).clamp(13., 16.);
-        let (left, right) = if width < NARROW { NARROW_ENDS } else { ENDS };
+        let (left, right) = ENDS;
         let room = width - left - right;
         let font = Typography::get(cx).text;
-        let words = [View::Timeline, View::Folders, View::Bookmarks]
-            .map(|view| wide(&self.tab_name(view), &font, size, window));
+        let views = [View::Timeline, View::Folders, View::Bookmarks];
+        // In a narrow list the words are smaller, so that all three fit, and
+        // more so in a font that runs wide.
+        let size = (width * 0.05).clamp(13., 16.);
+        let names = views.map(|view| wide(&view.name().into(), &font, size, window));
+        let fits = (room - 3. * PAD) / names.iter().sum::<f32>();
+        let size = (size * fits.min(1.)).max(SMALLEST);
+        let words = views.map(|view| wide(&self.tab_name(view), &font, size, window));
+        let (longs, pad) = share(words, room);
         let order = self.state.views();
         let wanted = Wanted {
             order,
-            longs: share(words, room),
+            longs,
             room,
             open: self.state.view,
             held: self.held_at(TabStyle::Index),
@@ -430,7 +435,7 @@ impl Workspace {
                 name.into_any_element()
             });
             let el = self
-                .tab(view, word, theme, cx)
+                .tab(view, word, pad, theme, cx)
                 .top_0()
                 .left(px(start))
                 .w(px(long))
@@ -469,7 +474,7 @@ impl Workspace {
         let names = [View::Timeline, View::Folders, View::Bookmarks].map(|it| self.tab_name(it));
         let high = f32::from(window.viewport_size().height) - title_bar::HEIGHT;
         let room = high - 2. * SIDE_TOP;
-        let longs = stack(names.each_ref().map(measure), room);
+        let (longs, pad) = stack(names.each_ref().map(measure), room);
         let order = self.state.views();
         let wanted = Wanted {
             order,
@@ -511,7 +516,7 @@ impl Workspace {
         let ready = matches!(self.tabs.letters, Letters::Ready);
         let tabs = order.map(|view| {
             let (start, long) = laid.spots[view as usize];
-            let name = cut(&names[view as usize], longs[view as usize] - PAD, measure);
+            let name = cut(&names[view as usize], longs[view as usize] - pad, measure);
             let word = ready.then(|| {
                 let (long, family) = (measure(&name), font.family.clone());
                 let word = swap("name", (name, long.to_bits()), motion::MENU, move |it| {
@@ -525,7 +530,7 @@ impl Workspace {
                 crate::ease::appearing("word", motion::SWITCH, div().child(word))
             });
             let el = self
-                .tab(view, div().children(word), theme, cx)
+                .tab(view, div().children(word), pad, theme, cx)
                 .left_0()
                 .top(px(start))
                 .h(px(long))
@@ -597,6 +602,7 @@ impl Workspace {
         &self,
         view: View,
         word: impl IntoElement,
+        pad: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -611,19 +617,19 @@ impl Workspace {
             .items_center()
             .justify_center()
             .size_full()
-            .px(px(PAD / 2. - RING))
+            .px(px(pad / 2. - RING))
             .child(word);
         let word = turned("word", lit, motion::MARK, word, move |el, part| {
             el.text_color(blend(theme.soft, theme.ink, part))
         });
-        // Only the open one is a sheet. Another that is picked up gets a ground
-        // of its own to cover what it passes.
+        // Whatever is picked up has a ground of its own, to cover the words it
+        // passes.
         let ground = div()
             .absolute()
             .inset_0()
             .rounded(px(FOOT - RING))
-            .bg(fold(theme));
-        let ground = turned("up", up && !open, motion::HOVER, ground, |el, part| {
+            .bg(if open { theme.list } else { fold(theme) });
+        let ground = turned("up", up, motion::HOVER, ground, |el, part| {
             el.opacity(part).when(part <= 0., |el| el.invisible())
         });
         let el = div()
@@ -793,13 +799,17 @@ mod tests {
 
     #[test]
     fn every_word_has_its_room() {
-        assert_eq!(share([60., 50., 70.], 300.), [100.; 3]);
-        assert_eq!(share([60., 50., 70.], 216.), [72., 62., 82.]);
+        // The same space around every word, however long it is.
+        let (longs, pad) = share([68., 56., 86.], 288.);
+        assert_eq!((longs, pad), ([94., 82., 112.], PAD));
+        // With less room it gives way before a word does.
+        assert_eq!(share([60., 50., 70.], 216.), ([72., 62., 82.], 12.));
         // The name of a folder can be as long as it likes.
-        assert_eq!(share([500., 50., 70.], 300.), [160., 60., 80.]);
-        assert_eq!(stack([60., 50., 70.], 700.), [SIDE_LONG; 3]);
-        assert_eq!(stack([140., 50., 70.], 700.), [160., SIDE_LONG, SIDE_LONG]);
-        assert_eq!(stack([60., 50., 70.], 240.), [80.; 3]);
+        let cut = share([500., 50., 70.], 300.);
+        assert_eq!(cut, ([148., 66., 86.], PAD));
+        let good = [100., 90., 110.];
+        assert_eq!(stack([60., 50., 70.], 700.), (good, PAD));
+        assert_eq!(stack([60., 50., 70.], 240.), ([80., 70., 90.], PAD));
     }
 
     #[test]
