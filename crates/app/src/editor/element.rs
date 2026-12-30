@@ -1051,8 +1051,8 @@ impl EditorElement {
 }
 
 /// The writing in a Quick Note, the same whatever size the page has.
-const SLIP_SIZE: Pixels = px(20.);
-const SLIP_LINE: Pixels = px(30.);
+const SLIP_SIZE: Pixels = px(18.);
+const SLIP_LINE: Pixels = px(28.);
 /// Beside its words, for what hangs there.
 pub const SLIP_EDGE: Pixels = px(24.);
 

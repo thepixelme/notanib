@@ -384,7 +384,7 @@ Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it i
 A card over whatever is on screen, 640 wide and 14% down (the owner, 2026-12-30, "Named card" from mock-ups after Linear's window for a new issue). It took the place of a slip of paper with a ribbon, which marked nothing there.
 
 - **The top line** says *Quick Note* and the template it starts from, *Blank* at first. Pressing that name opens the menu of templates. At the right, one sign goes on with the note in notanib and one closes.
-- **The words** are 20 on 30 with *Start writing* before there are any. The card is as high as they are, from three lines to 394 points, and then they scroll.
+- **The words** are 18 on 28, as in a note unless the writer chose otherwise there, with *Start writing* before there are any. The card is as high as they are, from three lines to 394 points, and then they scroll.
 - **Save** is filled with the ribbon's colour, darkened until white is clear on it, and faint until there is something to save. *Close* is a quiet word at the left.
 - **In the menu bar**, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
 

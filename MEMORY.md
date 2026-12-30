@@ -91,7 +91,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The licence is GPL-3.0-or-later, not MIT** (the owner, 2026-12-30). A licence that forbids selling isn't open source, and being open source mattered more. Only our own commits were there, so nobody else had to agree.
 - **Any number of folders, never replaced by adding one** (the owner, 2026-12-30): [FOLDERS](docs/FOLDERS.md). *Manage* and *Sort* are the owner's words. The menu doesn't list the folders.
 - **Never ask for the same press twice, and never make anyone scroll to a button** (the owner, 2026-12-30). *Add Folder* was at the end of a long page, and then had to be pressed in the menu and again in Settings. Now the one press goes to Settings and opens the system's window. What belongs together goes to the same place.
-- **The text is 18 unless the writer chooses otherwise** (the owner, 2026-12-30), not 20. A Quick Note keeps its own size of 20.
+- **The text is 18 unless the writer chooses otherwise** (the owner, 2026-12-30), not 20. A Quick Note is always 18, whatever size the notes have.
 
 ## Learned the hard way
 

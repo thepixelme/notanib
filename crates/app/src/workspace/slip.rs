@@ -30,7 +30,7 @@ const HEAD: f32 = 48.;
 const LEFT: f32 = 22.;
 const GAP: f32 = 4.;
 /// How high the words are at least and at most, before they scroll.
-const HEIGHT: (f32, f32) = (90., 394.);
+const HEIGHT: (f32, f32) = (84., 394.);
 /// Under the words, with the button that saves them.
 const FOOT: f32 = 56.;
 /// The most that is said about something wrong.
