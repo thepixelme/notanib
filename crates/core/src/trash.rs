@@ -98,7 +98,49 @@ fn system(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// To the Recycle Bin, or nowhere. Asked for that and told to show nothing, the
+/// system still deletes for good where there is no bin, such as on a memory
+/// stick or another computer. It says so just before, and is stopped then.
+#[cfg(windows)]
+fn system(path: &Path) -> io::Result<Option<PathBuf>> {
+    let path = std::path::absolute(path)?;
+    // It has to be on a thread that was set up for it, so it gets its own.
+    let work = std::thread::Builder::new().spawn({
+        let path = path.clone();
+        move || recycle::recycle(&path)
+    })?;
+    let asked = work
+        .join()
+        .map_err(|_| io::Error::other("something went wrong in notanib"))?;
+    let now = asked?;
+    // It is known to say that all went well when nothing happened.
+    if path.symlink_metadata().is_ok() {
+        return Err(io::Error::other("the system wouldn't say why"));
+    }
+    Ok(now)
+}
+
+/// The Recycle Bin keeps a second file for each, with where it came from. Once
+/// that one is taken out, it speaks of nothing.
+#[cfg(windows)]
+pub(crate) fn taken_out(trashed: &Path) {
+    let in_bin = trashed.components().any(|part| {
+        let part = part.as_os_str();
+        part.eq_ignore_ascii_case("$Recycle.Bin")
+    });
+    let name = trashed.file_name().and_then(|name| name.to_str());
+    if let Some(rest) = name.and_then(|name| name.strip_prefix("$R"))
+        && in_bin
+    {
+        let _ = std::fs::remove_file(trashed.with_file_name(format!("$I{rest}")));
+    }
+}
+
+#[cfg(windows)]
+#[path = "recycle.rs"]
+mod recycle;
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn system(_: &Path) -> io::Result<Option<PathBuf>> {
     // Deleting for good instead would be worse than refusing.
     Err(io::Error::new(
@@ -119,7 +161,7 @@ mod tests {
         assert!(throw_away(&dir.path().join("missing.md")).is_err());
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     #[ignore = "uses the Trash of whoever runs it, for a moment"]
     fn goes_to_the_trash_and_comes_back() {
@@ -133,5 +175,46 @@ mod tests {
         assert!(!path.exists());
         store::put_back(&trashed, &path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "words");
+        // Nothing about it is left behind.
+        #[cfg(windows)]
+        {
+            let name = trashed.file_name().unwrap().to_str().unwrap();
+            let about = trashed.with_file_name(name.replacen("$R", "$I", 1));
+            assert_ne!(about, trashed);
+            assert!(!about.exists());
+        }
+    }
+
+    /// Where there is no bin, the system would delete it for good.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "goes through this computer's own shared disk, which not everybody may use"]
+    fn what_no_bin_would_take_stays() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notanib tests itself.md");
+        fs::write(&path, "words").unwrap();
+        let path = path.to_str().unwrap().replacen(':', "$", 1);
+        let shared = PathBuf::from(format!(r"\\localhost\{path}"));
+        assert!(shared.exists(), "this disk isn't shared");
+        let error = throw_away(&shared).unwrap_err();
+        assert!(error.to_string().contains("no Recycle Bin"), "{error}");
+        assert_eq!(fs::read_to_string(&shared).unwrap(), "words");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_what_the_bin_itself_wrote_is_tidied() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = dir.path().join("$Iabc.md");
+        std::fs::write(&mine, "words").unwrap();
+        taken_out(&dir.path().join("$Rabc.md"));
+        assert!(mine.exists());
+        let bin = dir.path().join("$RECYCLE.BIN");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("$Iabc.md"), "about it").unwrap();
+        taken_out(&bin.join("$Rabc.md"));
+        assert!(!bin.join("$Iabc.md").exists());
     }
 }

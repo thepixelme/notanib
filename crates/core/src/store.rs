@@ -684,6 +684,8 @@ pub fn put_back(trashed: &Path, path: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
     }
     rename_without_replacing(trashed, path)?;
+    #[cfg(windows)]
+    crate::trash::taken_out(trashed);
     sync_folder(path);
     Ok(())
 }
