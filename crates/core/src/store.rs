@@ -289,7 +289,7 @@ pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<
         check(&target, expected)?;
     }
     fs::rename(&temporary.path, &target).map_err(SaveError::Io)?;
-    std::mem::forget(temporary);
+    temporary.placed();
     sync_folder(&target);
     Ok(stamp)
 }
@@ -301,7 +301,7 @@ pub fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     (&temporary.file).write_all(bytes)?;
     temporary.file.sync_all()?;
     fs::rename(&temporary.path, &target)?;
-    std::mem::forget(temporary);
+    temporary.placed();
     sync_folder(&target);
     Ok(())
 }
@@ -321,6 +321,7 @@ fn check(path: &Path, expected: &Contents) -> Result<(), SaveError> {
 struct Temporary {
     path: PathBuf,
     file: File,
+    placed: bool,
 }
 
 impl Temporary {
@@ -331,11 +332,23 @@ impl Temporary {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = folder.join(format!(".notanib-{}-{id}.tmp", std::process::id()));
             match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => return Ok(Self { path, file }),
+                Ok(file) => {
+                    return Ok(Self {
+                        path,
+                        file,
+                        placed: false,
+                    });
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// It has become the target. Only closes it, which has to happen: a system
+    /// lets a program have so many files open, 256 on a Mac.
+    fn placed(mut self) {
+        self.placed = true;
     }
 
     fn fill(&self, new: &Contents, original: Option<&Path>) -> io::Result<()> {
@@ -385,7 +398,9 @@ impl Temporary {
 
 impl Drop for Temporary {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        if !self.placed {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -437,7 +452,7 @@ pub(crate) fn create_only(path: &Path, text: &str) -> io::Result<()> {
     let temporary = Temporary::create(path)?;
     temporary.fill(&contents, None)?;
     rename_without_replacing(&temporary.path, path)?;
-    std::mem::forget(temporary);
+    temporary.placed();
     sync_folder(path);
     Ok(())
 }
@@ -572,7 +587,7 @@ fn carry(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::Error::other("another program is writing in it"));
     }
     rename_without_replacing(&temporary.path, to)?;
-    std::mem::forget(temporary);
+    temporary.placed();
     fs::remove_file(from).inspect_err(|_| {
         // Two of it would be worse than one in the old place.
         let _ = fs::remove_file(to);

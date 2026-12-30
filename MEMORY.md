@@ -135,3 +135,4 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - A tool that drives a copy of the app off screen must be built with the stand-in for opening at login. One press on that switch in such a copy really added it to the login items of the Mac, and was taken back at once (2026-12-29).
 - What leaves the screen keeps its place in the Tab order until its movement is over. A test that goes by keyboard has to let the window come to rest first (2026-12-29).
 - The last folder couldn't be removed: the one for new notes was worked out again while it still pointed to the folder that was going, and that put it back (2026-12-30). Only walking through it showed this, not the tests there were.
+- `mem::forget` on something that holds a file skips closing it as well. Every save left one open until the 2026-12-30 audit, and after about 250 a Mac refuses to open any more. A shell usually allows far more, so starting the app from one hides this.

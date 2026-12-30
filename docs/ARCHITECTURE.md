@@ -124,6 +124,8 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 
 **Limits.** Another program can still write in the instant between the check and the rename. Replacing a file breaks hard links to it and doesn't carry over access control lists. A crash can lose up to five seconds of typing, which the owner accepts and `scripts/crash.py` checks. A crash during a save also leaves a hidden `.notanib-*.tmp` beside the note. The first listing at least an hour later removes it.
 
+**Open files.** A Mac lets an app opened from the Dock have 256 files open at once, so whatever happens at every save has to close its files. `crates/core/tests/open_files.rs` counts them.
+
 ## Where things are kept
 
 | | macOS | Windows | Linux |
