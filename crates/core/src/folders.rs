@@ -108,7 +108,9 @@ pub fn disk(folder: &Path) -> Option<String> {
 /// of the path that only the system cares about.
 fn parts(folder: &Path, home: Option<&Path>) -> Vec<String> {
     let parts = |path: &Path| -> Vec<String> {
-        let names = path.iter().filter(|name| *name != OsStr::new("/"));
+        let names = path
+            .iter()
+            .filter(|name| *name != OsStr::new("/") && *name != OsStr::new("\\"));
         names.map(|it| it.to_string_lossy().into_owned()).collect()
     };
     if let Ok(inside) = folder.strip_prefix("/Volumes") {

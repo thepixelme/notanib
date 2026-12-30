@@ -1058,7 +1058,7 @@ impl Workspace {
         };
         let path = note.path.clone();
         let folder = folder.strip_prefix(&root).unwrap_or(folder);
-        let folder = folder.to_string_lossy().into_owned();
+        let folder = store::with_slashes(folder);
         self.change_place(path, Change::Folder { root, folder }, window, cx);
     }
 

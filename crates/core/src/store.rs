@@ -75,7 +75,7 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
             {
                 notes.push(NoteEntry {
                     title: title(&path),
-                    folder: relative.to_string_lossy().into_owned(),
+                    folder: with_slashes(relative),
                     modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
                     created: created(&metadata),
                     len: metadata.len(),
@@ -102,10 +102,28 @@ fn is_elsewhere(metadata: &fs::Metadata) -> bool {
         const DATALESS: u32 = 0x4000_0000;
         std::os::darwin::fs::MetadataExt::st_flags(metadata) & DATALESS != 0
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        /// Offline, and to be fetched when it is opened or when it is read, from
+        /// winnt.h.
+        const AWAY: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::os::windows::fs::MetadataExt::file_attributes(metadata) & AWAY != 0
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = metadata;
         false
+    }
+}
+
+/// A path inside a folder of notes, as `NoteEntry::folder` and links have it: with
+/// the same strokes on every system, so that a link works on all of them.
+pub fn with_slashes(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
     }
 }
 
@@ -408,8 +426,17 @@ impl Temporary {
                 .file
                 .set_times(fs::FileTimes::new().set_created(created));
         }
-        #[cfg(not(unix))]
-        let _ = metadata;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::{FileTimesExt, MetadataExt};
+            // Not every disk has all of these. The note's text matters more.
+            if let Ok(created) = metadata.created() {
+                let times = fs::FileTimes::new().set_created(created);
+                let _ = self.file.set_times(times);
+            }
+            let _ = crate::windows::copy_access(original, &self.path);
+            let _ = crate::windows::set_attributes(&self.path, metadata.file_attributes());
+        }
         Ok(())
     }
 }
@@ -589,6 +616,10 @@ pub fn move_to(path: &Path, root: &Path, folder: &str) -> io::Result<PathBuf> {
     let mut target = root.to_owned();
     for name in folder.split('/').filter(|name| !name.is_empty()) {
         check_title(name).map_err(|_| invalid("that can't be a folder's name"))?;
+        // Windows leaves these out, and the folder would be another one.
+        if cfg!(windows) && name.ends_with(['.', ' ']) {
+            return Err(invalid("a folder's name can't end with a dot or a space"));
+        }
         target.push(name);
     }
     if fs::symlink_metadata(path)?.is_symlink() {
@@ -670,11 +701,15 @@ fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+use crate::windows::rename_without_replacing;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     rename_after_checking(from, to)
 }
 
+#[cfg(any(test, not(windows)))]
 fn rename_after_checking(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
@@ -702,7 +737,30 @@ fn check_title(title: &str) -> Result<(), &'static str> {
     if title.contains(forbidden) || title.contains(char::is_control) {
         return Err("the name has a character that file names can't use");
     }
+    if cfg!(windows) && is_a_device(title) {
+        return Err("Windows keeps that name for itself");
+    }
     Ok(())
+}
+
+/// Whether Windows takes a name for a part of the computer, whatever ending it
+/// has: `con.md` is the keyboard and the screen.
+fn is_a_device(name: &str) -> bool {
+    let name = name.split('.').next().unwrap_or_default().trim_end();
+    let name = name.to_ascii_uppercase();
+    let numbered = name
+        .strip_prefix("COM")
+        .or_else(|| name.strip_prefix("LPT"));
+    matches!(
+        name.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || numbered.is_some_and(|number| {
+        let mut letters = number.chars();
+        letters
+            .next()
+            .is_some_and(|it| matches!(it, '1'..='9' | '¹' | '²' | '³'))
+            && letters.next().is_none()
+    })
 }
 
 /// Pretends the disk is slow, to find out what waits for it. Only in builds
@@ -804,7 +862,7 @@ mod tests {
     }
 
     /// Looking first and renaming then isn't enough: one can come between.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     #[test]
     fn of_notes_that_want_one_name_at_once_none_is_replaced() {
         let dir = tempfile::tempdir().unwrap();
@@ -978,6 +1036,90 @@ mod tests {
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), "old");
         assert_eq!(names(dir.path()), ["a.md"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_keeps_what_belongs_to_the_file() {
+        use std::os::windows::fs::{FileTimesExt, MetadataExt};
+        use std::process::Command;
+        const HIDDEN: u32 = 2;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, "old").unwrap();
+        let access = |more: &[&str]| {
+            let out = Command::new("icacls").arg(&path).args(more).output();
+            let out = out.unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let usual = access(&[]);
+        // Only the one who runs this may read it, whatever its folder says.
+        let me = std::env::var("USERNAME").unwrap();
+        access(&["/inheritance:r", "/grant:r", &format!("{me}:F")]);
+        let private = access(&[]);
+        assert_ne!(private, usual, "the test would notice");
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_times(fs::FileTimes::new().set_created(long_ago))
+            .unwrap();
+        drop(file);
+        let attributes = fs::metadata(&path).unwrap().file_attributes();
+        crate::windows::set_attributes(&path, attributes | HIDDEN).unwrap();
+
+        save(&path, &contents("new"), Some(&contents("old"))).unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let now = fs::metadata(&path).unwrap();
+        assert_eq!(now.created().unwrap(), long_ago);
+        assert_ne!(now.file_attributes() & HIDDEN, 0);
+        assert_eq!(access(&[]), private);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_kept_only_in_the_cloud_is_known() {
+        use std::process::Command;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        fs::write(&path, "words").unwrap();
+        assert!(!scan(dir.path()).unwrap()[0].elsewhere);
+        let marked = Command::new("attrib").arg("+O").arg(&path).status();
+        assert!(marked.unwrap().success());
+        assert!(scan(dir.path()).unwrap()[0].elsewhere);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_that_windows_would_change_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = create(dir.path()).unwrap();
+        for bad in ["CON", "nul", "Aux.old", "com1", "LPT9", "a\\b", "a?"] {
+            assert!(rename(&path, bad).is_err(), "{bad:?}");
+            assert!(move_to(&path, dir.path(), bad).is_err(), "{bad:?}");
+        }
+        for bad in ["work.", "work "] {
+            assert!(move_to(&path, dir.path(), bad).is_err(), "{bad:?}");
+        }
+        for good in ["Console", "COM", "COM10", "etc.", "Aux armes"] {
+            assert!(can_be_called(good), "{good:?}");
+        }
+        assert_eq!(names(dir.path()), ["Untitled.md"]);
+    }
+
+    #[test]
+    fn folders_have_the_same_strokes_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("work").join("ideas");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("a.md"), "words").unwrap();
+        let found = scan(dir.path()).unwrap().remove(0);
+        assert_eq!(found.folder, "work/ideas");
+        // What the list says is what a move takes.
+        assert_eq!(
+            move_to(&found.path, dir.path(), &found.folder).unwrap(),
+            found.path
+        );
     }
 
     #[test]

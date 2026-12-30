@@ -19,7 +19,7 @@ impl Workspace {
     pub(super) fn is_template(&self, path: &Path) -> bool {
         let root = self.root_of(path);
         let inside = root.and_then(|root| path.strip_prefix(root).ok()?.parent());
-        inside.is_some_and(|folder| is_for_templates(&folder.to_string_lossy()))
+        inside.is_some_and(|folder| is_for_templates(&store::with_slashes(folder)))
     }
 
     /// The date and the time as the writer has chosen to have them.

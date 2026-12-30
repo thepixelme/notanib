@@ -580,6 +580,7 @@ impl History {
     fn take_turn(&self) -> io::Result<File> {
         // Only this one folder. Without the one around it something is wrong,
         // and it isn't for us to make another.
+        #[cfg_attr(not(unix), expect(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -588,7 +589,9 @@ impl History {
             _ => {}
         }
         let path = self.folder.join(".lock");
-        let lock = private().append(true).create(true).open(path)?;
+        // Windows locks only what is open for reading or for writing anywhere, and
+        // adding to the end is neither.
+        let lock = private().read(true).append(true).create(true).open(path)?;
         lock.lock()?;
         Ok(lock)
     }
@@ -601,6 +604,10 @@ impl History {
         #[cfg(unix)]
         if let Ok(disk) = rustix::fs::statvfs(&self.folder) {
             return disk.f_bavail.saturating_mul(disk.f_frsize) > LEAVE_FREE;
+        }
+        #[cfg(windows)]
+        if let Ok(free) = crate::windows::free_space(&self.folder) {
+            return free > LEAVE_FREE;
         }
         true
     }
@@ -1058,6 +1065,7 @@ fn record(last: Option<&Last>, text: &str, to: u64, why: Why, at: u64) -> (Strin
 
 /// Files that only this person's account can read.
 fn private() -> OpenOptions {
+    #[cfg_attr(not(unix), expect(unused_mut))]
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);

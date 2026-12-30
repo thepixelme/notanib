@@ -5,7 +5,7 @@
 //! the `[[Note]]` that some programs write, and leaves it in that form.
 
 use crate::markdown::{bracketed, front_matter, options};
-use crate::store::{is_note, title};
+use crate::store::{is_note, title, with_slashes};
 use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -244,6 +244,19 @@ fn decoded(address: &str) -> Option<String> {
 pub fn address(folder: &Path, file: &Path) -> String {
     let mut from = folder.components().peekable();
     let mut to = file.components().peekable();
+    // On Windows each disk is a tree of its own, with no way from one to the
+    // other. Then only the whole address will do, as other programs write it.
+    let whole = match (from.peek(), to.peek()) {
+        (from, Some(there @ Component::Prefix(_))) if from != Some(there) => {
+            let there = with_slashes(file);
+            let there = there.trim_start_matches("//?/");
+            Some(match there.strip_prefix("//") {
+                Some(shared) => format!("file://{shared}"),
+                None => format!("file:///{there}"),
+            })
+        }
+        _ => None,
+    };
     while from.peek().is_some() && from.peek() == to.peek() {
         from.next();
         to.next();
@@ -251,6 +264,7 @@ pub fn address(folder: &Path, file: &Path) -> String {
     let up = from.map(|_| "..".to_owned());
     let down = to.map(|part| part.as_os_str().to_string_lossy().into_owned());
     let path = up.chain(down).collect::<Vec<_>>().join("/");
+    let path = whole.as_ref().unwrap_or(&path);
     let mut out = String::with_capacity(path.len());
     for c in path.chars() {
         let means_something = matches!(
@@ -281,7 +295,7 @@ pub fn address(folder: &Path, file: &Path) -> String {
             out.push(c);
         }
     }
-    if has_scheme(&out) {
+    if whole.is_none() && has_scheme(&out) {
         // "Plan: B.md" would be read as a program to open.
         out.insert_str(0, "./");
     }
@@ -357,7 +371,7 @@ pub struct Names {
 }
 
 fn key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
+    with_slashes(path).to_lowercase()
 }
 
 impl Names {
@@ -561,9 +575,9 @@ impl Names {
     /// A note's name with the folders it is in, and with the folder of notes too
     /// for when another has the same.
     fn whole(&self, name: &Path) -> impl Iterator<Item = String> + use<> {
-        let from = |top: &Path| Some(name.strip_prefix(top).ok()?.to_string_lossy().into_owned());
+        let from = |top: &Path| Some(with_slashes(name.strip_prefix(top).ok()?));
         let root = self.root(name);
-        let inside = from(root).unwrap_or_else(|| name.to_string_lossy().into_owned());
+        let inside = from(root).unwrap_or_else(|| with_slashes(name));
         // With only one there is no such name in its links, and other programs
         // wouldn't know it.
         let several = self.roots.len() > 1;

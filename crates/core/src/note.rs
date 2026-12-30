@@ -388,6 +388,9 @@ mod tests {
         assert!(!file.is_as_written());
         file.save(&Rope::from("mine"), 1).unwrap();
         assert!(file.is_as_written());
+        // Windows dates files by a clock that ticks every few milliseconds. In
+        // the same tick it can't tell, and the next save still reads the file.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(file.path(), "them").unwrap();
         assert!(!file.is_as_written());
         fs::remove_file(file.path()).unwrap();

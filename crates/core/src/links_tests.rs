@@ -227,7 +227,7 @@ fn tells_a_note_that_is_gone_from_what_never_was_one() {
     let goes = |to: &str, form| match names.goes(from, to, form) {
         Goes::Note(note) => note.to_string_lossy().into_owned(),
         Goes::Gone { name, path } => match path {
-            Some(path) => format!("{name}, {}", path.display()),
+            Some(path) => format!("{name}, {}", with_slashes(&path)),
             None => format!("{name}, outside"),
         },
         Goes::Elsewhere => "elsewhere".to_owned(),
@@ -305,7 +305,7 @@ fn a_link_goes_to_the_note_in_its_own_folder_first() {
     let names = Names::new(&["/a", "/b", "/c/b"], all.iter().map(Path::new));
     let goes = |from: &str, to: &str| match names.goes(Path::new(from), to, Form::Brackets) {
         Goes::Note(note) => note.to_string_lossy().into_owned(),
-        Goes::Gone { path, .. } => format!("gone, {}", path.unwrap_or_default().display()),
+        Goes::Gone { path, .. } => format!("gone, {}", with_slashes(&path.unwrap_or_default())),
         Goes::Elsewhere => "elsewhere".to_owned(),
     };
     // The nearest to the top of any is in /b.
@@ -368,4 +368,16 @@ fn notes_that_differ_only_in_capitals_are_two() {
         let pieces = moved.pieces(&all[0], "[x](Note.md) and [y](note.md)");
         assert_eq!(format!("{pieces:?}").matches("other").count(), 1);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn from_one_disk_to_another_goes_the_whole_address() {
+    let to = |file: &str| address(Path::new(r"C:\Notes\Work"), Path::new(file));
+    assert_eq!(to(r"C:\Notes\Plan.md"), "../Plan.md");
+    assert_eq!(
+        to(r"D:\Old notes\Plan.md"),
+        "file:///D:/Old%20notes/Plan.md"
+    );
+    assert_eq!(to(r"\\server\notes\Plan.md"), "file://server/notes/Plan.md");
 }

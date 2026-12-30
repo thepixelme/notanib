@@ -1,6 +1,6 @@
 //! What the folders with notes are called where there may be several.
 
-use notanib_core::folders;
+use notanib_core::{folders, store};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -44,9 +44,9 @@ impl Roots {
             return String::new();
         };
         let inside = folder.strip_prefix(root).unwrap_or(folder);
-        let inside = inside.to_string_lossy();
+        let inside = store::with_slashes(inside);
         match (self.is_many(), inside.is_empty()) {
-            (false, _) => inside.into_owned(),
+            (false, _) => inside,
             (true, true) => name.clone(),
             (true, false) => format!("{name}/{inside}"),
         }

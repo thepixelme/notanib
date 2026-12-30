@@ -1709,7 +1709,7 @@ impl Workspace {
                             if let (Some(root), Some(folder)) = (root, folder)
                                 && let Ok(folder) = folder.strip_prefix(root)
                             {
-                                entry.folder = folder.to_string_lossy().into_owned();
+                                entry.folder = store::with_slashes(folder);
                             }
                             if this.state.view == View::Folders
                                 && let Some(folder) = folder

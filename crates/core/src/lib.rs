@@ -33,6 +33,8 @@ pub mod table;
 pub mod templates;
 pub mod trash;
 pub mod watch;
+#[cfg(windows)]
+mod windows;
 
 pub use buffer::{Buffer, Edit, Merge, Selection};
 pub use crop::Rope;
