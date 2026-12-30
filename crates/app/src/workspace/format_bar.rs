@@ -251,8 +251,8 @@ impl Workspace {
             return;
         }
         self.state.source = source;
-        self.fade_in(cx);
-        if let Some(note) = &self.note {
+        self.fade_in(None, cx);
+        for note in self.notes_shown() {
             note.editor
                 .update(cx, |editor, cx| editor.set_formatted(!source, cx));
         }

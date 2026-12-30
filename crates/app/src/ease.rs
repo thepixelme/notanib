@@ -92,6 +92,42 @@ impl<T: Clone> There<T> {
     }
 }
 
+/// Which of many things has something, such as the row under the pointer, and
+/// those that just had it. The others cost nothing.
+pub struct Few<T>(Vec<(T, Moving, f32)>);
+
+impl<T> Default for Few<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: PartialEq> Few<T> {
+    pub fn follow(&mut self, now: Option<T>, feel: Feel, window: &Window, cx: &App) {
+        for (it, moving, _) in &mut self.0 {
+            let has = now.as_ref() == Some(it);
+            moving.go(if has { 1. } else { 0. }, feel, cx);
+        }
+        if let Some(now) = now
+            && !self.0.iter().any(|(it, ..)| *it == now)
+        {
+            let mut moving = Moving::at(0.);
+            moving.go(1., feel, cx);
+            self.0.push((now, moving, 0.));
+        }
+        self.0.retain_mut(|(_, moving, part)| {
+            *part = moving.now(window, cx).clamp(0., 1.);
+            moving.goal() > 0. || moving.is_moving()
+        });
+    }
+
+    /// How much of it that one has.
+    pub fn part(&self, is: impl Fn(&T) -> bool) -> f32 {
+        let one = self.0.iter().find(|(it, ..)| is(it));
+        one.map_or(0., |(.., part)| *part)
+    }
+}
+
 /// How strong a panel is that opens over words. It covers them early and is soon
 /// gone again, so that two texts are hardly ever read through each other.
 pub fn solid(part: f32, live: bool) -> f32 {

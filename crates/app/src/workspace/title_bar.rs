@@ -95,6 +95,9 @@ impl Workspace {
                     .items_center()
                     .gap(px(3.))
                     .opacity(loud)
+                    .when(self.note.is_some() && loud > 0., |el| {
+                        el.child(self.pages_button(theme, cx))
+                    })
                     .when(loud > 0., |el| {
                         el.child(
                             press("settings-button", "Settings", theme)
@@ -166,17 +169,29 @@ impl Workspace {
             })
     }
 
+    /// A book lies open with two pages.
+    fn pages_button(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let two = self.state.open.is_two() || self.is_picking();
+        press("pages-button", "Two pages", theme)
+            .tooltip(tip_for("Two pages", TwoPages, theme))
+            .aria_toggled(two.into())
+            .child(icon(&icons::BOOK, theme.ink))
+            .on_click(cx.listener(|this, _, window, cx| this.two_pages(&TwoPages, window, cx)))
+    }
+
     /// Hangs beside the page while a note is on it, close to the list. Without a
     /// bookmark only its tail shows, so there is always something to press.
     pub(super) fn ribbon(
         &self,
+        side: usize,
         width: Pixels,
         theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let now = self.now;
-        let note = self.note.as_ref().filter(|_| now.quiet < 1.)?;
+        let note = self.note_on(side).filter(|_| now.quiet < 1.)?;
+        let (down, warm) = (now.ribbon[side], now.warm[side]);
         let marked = self.state.bookmarks.contains(&note.path);
         let page = Page::new(
             &Typography::get(cx),
@@ -190,10 +205,10 @@ impl Workspace {
         let (wide, high) = (RIBBON_WIDTH * scale, RIBBON_HEIGHT * scale);
         let left = px(RIBBON_LEFT);
         // Focus draws all of it back into the binding.
-        let shown = between(TAIL * scale, high, now.ribbon) * (1. - now.quiet);
+        let shown = between(TAIL * scale, high, down) * (1. - now.quiet);
         // Without a bookmark it is only half there, unless the pointer is on it.
         // Any longer than its tail, it soon has its whole colour.
-        let color = (now.ribbon * 3.).clamp(0., 1.).max(now.warm);
+        let color = (down * 3.).clamp(0., 1.).max(warm);
         let strength = between(0.5, 1., color);
         // Past its length for a moment, it gives where it comes out.
         let whole = high.max(shown);
@@ -213,10 +228,13 @@ impl Workspace {
             .pb(px(if marked { REACH } else { REACH_UNDER_TAIL }))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(cx.listener(|this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.turn(side, window, cx);
                 this.toggle_bookmark(&ToggleBookmark, window, cx);
             }))
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.warm_ribbon(*on, cx)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                this.warm_ribbon(side, *on, cx);
+            }))
             .child(
                 div()
                     .relative()
@@ -250,8 +268,13 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(note) = &self.note else { return };
-        let path = note.path.clone();
+        if let Some(note) = &self.note {
+            self.mark(note.path.clone(), cx);
+        }
+    }
+
+    /// Any note, or takes its bookmark away.
+    pub(super) fn mark(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if !self.unmark(&path) {
             self.state.bookmarks.push(path);
         }
@@ -285,7 +308,7 @@ impl Workspace {
             return;
         }
         self.quiet = quiet;
-        if let Some(note) = &self.note {
+        for note in self.notes_shown() {
             note.editor
                 .update(cx, |editor, cx| editor.set_quiet(quiet, cx));
         }
@@ -326,14 +349,24 @@ impl Workspace {
     /// and only then has no room beside the page.
     pub(super) fn is_narrow(&self, window: &Window) -> bool {
         let list = self.own_width().min(SIDEBAR_WIDTH);
-        self.note.is_some() && window.viewport_size().width < px(list + ROOM_FOR_PAGE)
+        self.note.is_some() && window.viewport_size().width < px(list + self.least_for_pages())
+    }
+
+    /// Beside the list a second page may be folded, but not the first.
+    fn least_for_pages(&self) -> f32 {
+        let folded = if self.state.open.is_two() || self.is_picking() {
+            columns::FOLDED
+        } else {
+            0.
+        };
+        ROOM_FOR_PAGE + folded
     }
 
     /// As wide as it can be in this window.
     fn widest(&self, window: &Window) -> f32 {
         let whole = f32::from(window.viewport_size().width);
         let over = whole - PAST_LIST;
-        let beside = whole - ROOM_FOR_PAGE;
+        let beside = whole - self.least_for_pages();
         let most = if self.narrow {
             over
         } else if self.note.is_some() {
@@ -471,7 +504,7 @@ impl Workspace {
 
 /// What a sign means, for a pointer that rests on it.
 struct Tip {
-    says: &'static str,
+    says: SharedString,
     keys: SharedString,
     theme: Theme,
     part: Moving,
@@ -495,7 +528,7 @@ impl Render for Tip {
             .text_size(px(12.))
             .line_height(px(18.))
             .text_color(theme.ink)
-            .child(self.says)
+            .child(self.says.clone())
             .when(!self.keys.is_empty(), |el| {
                 el.child(div().text_color(theme.soft).child(self.keys.clone()))
             });
@@ -508,13 +541,14 @@ impl Render for Tip {
 }
 
 pub(super) fn tip(
-    says: &'static str,
+    says: impl Into<SharedString>,
     keys: String,
     theme: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let says = says.into();
     let keys = SharedString::from(keys);
     move |_, cx| {
-        let keys = keys.clone();
+        let (says, keys) = (says.clone(), keys.clone());
         cx.new(|_| Tip {
             says,
             keys,

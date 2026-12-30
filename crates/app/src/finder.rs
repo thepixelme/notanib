@@ -16,10 +16,9 @@ use gpui::{
     Task, UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::fold::{Accents, Query, fold};
-use notanib_core::library::{Found, Hit, Library};
+use notanib_core::library::{Ahead, Found, Hit, Library};
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::SystemTime;
 
 actions!(
@@ -123,8 +122,8 @@ pub struct Finder {
     kind: Kind,
     /// None until the notes have been read.
     library: Option<Library>,
-    /// The note on screen, when its text is ahead of its file.
-    open: Option<(PathBuf, Arc<str>)>,
+    /// The notes on screen whose text is ahead of their files.
+    ahead: Vec<Ahead>,
     field: Entity<Editor>,
     rows: Vec<Row>,
     total: usize,
@@ -134,6 +133,8 @@ pub struct Finder {
     choose_when_found: bool,
     list: UniformListScrollHandle,
     foots: There<SharedString>,
+    /// It has a page to itself, this wide, and isn't over the others.
+    pub within: Option<Pixels>,
     _edits: Subscription,
 }
 
@@ -149,11 +150,13 @@ impl Finder {
     pub fn new(
         kind: Kind,
         library: Option<Library>,
-        open: Option<(PathBuf, String)>,
+        ahead: Vec<Ahead>,
+        beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let hint: SharedString = match &kind {
+            Kind::Notes(_) if beside => "Open a note here".into(),
             Kind::Notes(_) => "Find a note by its name or its words".into(),
             Kind::Shown(_) => "Show a folder or a tag".into(),
             Kind::Move { title, .. } => format!("Move \u{201c}{title}\u{201d} to\u{2026}").into(),
@@ -174,7 +177,6 @@ impl Finder {
                 this.look(cx);
             }
         });
-        let open = open.map(|(path, text)| (path, Arc::from(text)));
         let chosen = match &kind {
             Kind::Themes { now, .. } => now.unwrap_or(0),
             _ => 0,
@@ -182,7 +184,8 @@ impl Finder {
         let mut this = Self {
             kind,
             library,
-            open,
+            ahead,
+            within: None,
             field,
             rows: Vec::new(),
             total: 0,
@@ -223,16 +226,9 @@ impl Finder {
             }
             Kind::Notes(_) => {
                 let library = self.library.clone().unwrap_or_default();
-                let open = self.open.clone();
+                let ahead = self.ahead.clone();
                 let search = cx.background_spawn(async move {
-                    match &open {
-                        Some((path, text)) => library.with(path, text).search(
-                            &query,
-                            MOST,
-                            Some((path.as_path(), text)),
-                        ),
-                        None => library.search(&query, MOST, None),
-                    }
+                    library.with(&ahead).search(&query, MOST, &ahead)
                 });
                 // What was found before stays until then, so nothing flickers.
                 self.searching = Some(cx.spawn(async move |this, cx| {
@@ -674,6 +670,8 @@ impl Render for Finder {
             found,
             |el, tall| el.h(px(tall)).mb(px(tall.min(6.))),
         );
+        let over = self.within.is_none();
+        let room = self.within.unwrap_or(view.width);
         div()
             .id("finder")
             .key_context("Finder")
@@ -682,8 +680,8 @@ impl Render for Finder {
             .occlude()
             .absolute()
             .top(TOP)
-            .left(((view.width - WIDTH) / 2.).max(px(16.)))
-            .w(WIDTH.min(view.width - px(32.)))
+            .left(((room - WIDTH) / 2.).max(px(16.)))
+            .w(WIDTH.min(room - px(32.)))
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -691,7 +689,7 @@ impl Render for Finder {
             .bg(theme.paper)
             .border_1()
             .border_color(theme.edge.unwrap_or(theme.soft.opacity(0.35)))
-            .shadow_lg()
+            .when(over, |el| el.shadow_lg())
             .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(FinderEvent::Closed)))
             .on_action(cx.listener(|this, _: &ChooseNext, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &ChoosePrevious, _, cx| this.step(-1, cx)))

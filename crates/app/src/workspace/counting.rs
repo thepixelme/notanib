@@ -141,21 +141,8 @@ impl Workspace {
         }));
     }
 
-    /// The numbers, and the place that is kept for them under the page.
-    pub(super) fn count_at_foot(
-        &mut self,
-        theme: Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(Option<AnyElement>, AnyElement)> {
-        self.keep_count(cx);
-        let what = self.settings.word_count;
-        let line = self.counts.found.and_then(|found| says(what, found));
-        let line = line.filter(|_| self.counts_shown());
-        if line.is_some() && !self.counts.line.is_there() {
-            self.counts.times += 1;
-        }
-        let line = self.counts.line.follow(line, motion::NOTICE, window, cx);
+    /// The place that is kept for the numbers under a page.
+    pub(super) fn count_place(&self, theme: Theme, window: &Window) -> Option<AnyElement> {
         let part = self.now.count;
         if part <= 0. {
             return None;
@@ -181,11 +168,34 @@ impl Workspace {
                         linear_color_stop(theme.paper.opacity(part), 1.),
                     )),
             );
+        Some(place.into_any_element())
+    }
+
+    /// The numbers, under the page that is written on.
+    pub(super) fn count_at_foot(
+        &mut self,
+        whole: f32,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.keep_count(cx);
+        let what = self.settings.word_count;
+        let line = self.counts.found.and_then(|found| says(what, found));
+        let line = line.filter(|_| self.counts_shown());
+        if line.is_some() && !self.counts.line.is_there() {
+            self.counts.times += 1;
+        }
+        let line = self.counts.line.follow(line, motion::NOTICE, window, cx);
+        if self.now.count <= 0. {
+            return None;
+        }
         // In Focus the formatting bar's place is empty until the bar comes, and
         // the numbers are down there until then.
         let under = BAR_HEIGHT * self.now.bar;
         let times = self.counts.times;
-        let line = line.map(|(line, strength, live)| {
+        let right = 24. + self.right_of_page(whole);
+        line.map(|(line, strength, live)| {
             let full = line.clone();
             let line = swap(("count", times), line, motion::SWITCH, |line| {
                 div()
@@ -198,7 +208,7 @@ impl Workspace {
                 .role(Role::Label)
                 .aria_label(full)
                 .absolute()
-                .right(px(24.))
+                .right(px(right))
                 .bottom(window.pixel_snap(px(PLACE - LINE + under)))
                 .font_family(crate::fonts::WRITING)
                 .italic()
@@ -208,8 +218,7 @@ impl Workspace {
                 .when(strength < 1., |el| el.opacity(strength))
                 .child(line);
             unless(live, el)
-        });
-        Some((line, place.into_any_element()))
+        })
     }
 }
 

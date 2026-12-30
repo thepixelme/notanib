@@ -25,7 +25,7 @@ fn main() {
         let mut found = Default::default();
         for _ in 0..50 {
             let at = Instant::now();
-            found = library.search(&Query::new(&words), 50, None);
+            found = library.search(&Query::new(&words), 50, &[]);
             times.push(at.elapsed());
         }
         times.sort();

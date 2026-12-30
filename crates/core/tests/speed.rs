@@ -69,7 +69,7 @@ fn stays_fast() {
     for words in ["a", "dep 1999", "paper boat", "nowhere to be found"] {
         let query = Query::new(words);
         within(words, ms(200), || {
-            black_box(library.search(&query, 50, None));
+            black_box(library.search(&query, 50, &[]));
         });
     }
 }

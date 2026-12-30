@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod at_login;
 #[cfg(feature = "profiler")]
 mod bench;
 mod clipboard;
@@ -15,6 +16,7 @@ mod glow;
 mod icons;
 mod keys;
 mod motion;
+mod open;
 mod ready;
 mod shortcuts;
 mod theme;
@@ -52,6 +54,7 @@ fn main() {
         fonts::load(cx);
         cx.set_reduce_motion(contrast::is_motion_reduced());
         cx.on_action(|_: &keys::Quit, cx| quit(cx));
+        cx.on_action(|_: &keys::CloseTab, cx| ready::close_tab(cx));
         cx.on_action(|_: &keys::CloseWindow, cx| ready::close_front(cx));
         cx.on_action(|_: &keys::Hide, cx| cx.hide());
         cx.on_action(|_: &keys::HideOthers, cx| cx.hide_other_apps());

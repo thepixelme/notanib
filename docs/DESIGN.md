@@ -211,7 +211,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 
 | | |
 | --- | --- |
-| Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the gear for Settings, *Aa* and Focus at the right |
+| Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the open book for a second page, the gear for Settings, *Aa* and Focus at the right |
 | List | 324 wide until its edge is dragged, under a head of 108 with search, a new note and the three views as index tabs. With side tabs they are a strip of 36 at its left |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
@@ -241,6 +241,20 @@ Order of attention: the text, the caret, the note's place in the list, then ever
 ⇧⌘E, or its sign at the right. The list, the ribbon and the formatting bar go, and the column stands in the middle. The way out is a sign, two arrows that meet, and says *Exit Focus* and its key to a pointer that rests on it. Esc puts back what was there. If finding in the note is open, Esc closes that first.
 
 When words are selected the formatting bar fades in under the page, whether it is shown otherwise or not, and fades out when nothing is selected any more (the owner, 2026-12-29). Its row at the foot of the window is kept free in Focus, so it moves nothing and never lies over a word.
+
+### Two notes side by side
+
+Asked for and chosen by the owner from mock-ups on 2026-12-29: named pages, with tabs on top.
+
+- **One note open:** nothing is different. There is no tab, only an open book in the top row that asks which note to put beside this one.
+- **Two pages at most,** each with its own tabs. Both are on the same paper, just as easy to read. The page that is written on has its tab at full strength, and the other page's is fainter. The formatting bar, Focus, the word count and the ribbon at full strength follow the one that is written on.
+- **A note opens beside** from the open book, the small book beside its name in the list, a right-click, ⌘↩ in the list, or by dragging it from the list onto a side. A mark shows where it will land.
+- **A note is never open twice.** Asking for one that is open goes to it.
+- **Tabs** are as long as their names. When there are many the long ones are cut, but never under 136, and then the row scrolls. They are dragged to another place or to the other page. ⌘T, or ⌘ and a press in the list, opens a new one. A page whose last tab closes gives its room to the other.
+- **The line between** is dragged, moved by the arrow keys, or pressed twice to make both the same. No page gets under 360.
+- **A narrow window** folds the other page into a strip of 44 with its name, read from below. A press on it changes places.
+- **What is wrong with a note**, such as a change made elsewhere, is said over its own page.
+- What is open, and how the room is shared, is in `state.toml` and is there again the next time.
 
 ### The width of the list
 
@@ -277,7 +291,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
-It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are two parts: **Appearance**, and **Editing**, where more will come.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are four parts: **Appearance**, **Editing**, **Shortcuts** and **General**.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **Light and dark.** System, Light or Dark. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
@@ -288,9 +302,10 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
 - **Word Count**, in Editing: Off, Words, Characters or Both. Off is the default (the owner, 2026-12-29).
+- **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
 - **A choice between a few things, with or without a sign,** lies in a tray, where a slip of paper slides under the chosen one. In Appearance, a choice between plain words has the accent line.
-- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, and controls without room go under their names.
+- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
 ### Where the app differs from the pictures
@@ -383,9 +398,15 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | A tab being dragged | It goes with the pointer. The others slide aside, and it settles into its place | 200 ms |
 | Index tabs, Side tabs | One kind closes up as the other opens, and the list moves over | 260 ms |
 | Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
+| A second page | Comes in from its side as the first makes room, and goes out the same way | 200 ms |
+| The row of tabs | Comes down from the top row with the second tab or page, and goes back with it | 140 ms |
+| A tab of a page | Opens from nothing to its width, and closes up. Dragged, the others slide aside | 200 ms |
+| The page that is written on | Both tabs and both ribbons go over to their new strength | 200 ms |
+| Where a dragged note will land | The mark comes and goes, and slides from place to place | 100 ms |
+| The other page, folded or given room | Closes to its strip, or opens from it | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| Appearance, Editing | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
-| Light and dark, tabs, pasting, word count | The slip of paper slides under the chosen one | 200 ms |
+| Appearance, Editing, Shortcuts, General | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| Light and dark, tabs, pasting, word count, opening with the Mac | The slip of paper slides under the chosen one | 200 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
@@ -402,7 +423,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.
 - **It can be turned round at any moment**, and goes on from where it is and as fast as it was.
 - **Nothing waits for it.** What was asked for has already happened, and the keyboard is already where it goes. A key makes a page that is fading in whole at once.
-- **Never moved:** letters as they are typed, the caret, the selection, undo and redo, ordinary editing, and the marks on what Find found, which must keep up with typing. The ring that shows where the keyboard is also moves at once: someone going by keyboard has to know where they are straight away. So does everything that follows the window's edge, or the list's, while it is dragged.
+- **Never moved:** letters as they are typed, the caret, the selection, undo and redo, ordinary editing, and the marks on what Find found, which must keep up with typing. The ring that shows where the keyboard is also moves at once: someone going by keyboard has to know where they are straight away. So does everything that follows the window's edge, the list's, or the line between two pages, while it is dragged.
 - **Two texts are never read through each other.** The first is nearly gone before the second comes.
 - **At rest nothing is drawn**, and tests hold it to that. With *Reduce motion* on, everything takes its place at once.
 - Going through notes quickly doesn't start the fade again for each. Dragging the window narrow moves the list at once.

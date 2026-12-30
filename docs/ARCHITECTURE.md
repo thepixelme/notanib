@@ -39,6 +39,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `main` | Start, window, quit |
 | `ready` | What works while the window is closed: the shortcut in every program, the menu bar, the way back |
 | `workspace` | The open folder and note, saving, conflicts, the list |
+| `open` | Which notes are open, on which page and in which tab. It draws nothing and knows no files |
+| `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
+| `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/templates` | Today's entry, and [notes from templates](TEMPLATES.md). The files are core's `templates` |
 | `workspace/slip` | [The slip of paper](QUICK-CAPTURE.md), a window of its own, and the line that says what became of it |
@@ -55,6 +58,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, the word count, back to the original |
 | `config` | Settings and state: reading and writing both files |
+| `at_login` | Whether the Mac opens notanib by itself. The Mac keeps that, not a file |
 | `clipboard` | What other programs copied, with its style |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
@@ -102,7 +106,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `shortcuts.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `thought.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type and pasting.
+The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, its open folders, the bookmarks, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
 
 `thought.toml` holds the words on a slip of paper that aren't in a note yet.
 

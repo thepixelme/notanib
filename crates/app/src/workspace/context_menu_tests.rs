@@ -121,6 +121,8 @@ fn an_empty_place_has_its_own_menu(cx: &mut TestAppContext) {
         "Select All",
         "-",
         "Insert",
+        "-",
+        "Open a Note Beside\u{2026}",
     ];
     assert_eq!(names(&desk, cx), others);
     // A press beside it only closes it.
@@ -263,7 +265,7 @@ fn it_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
     let at = point(px(700.), px(700.));
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     moves("it opens", cx);
-    keys("up", cx);
+    keys("up up", cx);
     moves("a row", cx);
     keys("right", cx);
     moves("the second menu", cx);

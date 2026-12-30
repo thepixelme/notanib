@@ -23,6 +23,8 @@ pub(super) struct Face {
     pub left: f32,
     pub height: f32,
     pub open: bool,
+    /// How much of a stroke it has for being on the other page.
+    pub beside: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -286,7 +288,7 @@ impl Rows {
                 strength: row.strength,
             };
             let el = div().id(("gone", row.key)).size_full();
-            let el = row.face.clone().show(el, true, theme);
+            let el = row.face.clone().show(el, true, None, theme);
             placed(spot, row.face.height, el)
         });
         let rows = div()
@@ -642,7 +644,8 @@ impl Workspace {
                     let mut face = row.face.clone();
                     // Only one note is open.
                     face.open &= !marked;
-                    let element = face.show(div().id(("gone", *key)).size_full(), stroked, theme);
+                    let element =
+                        face.show(div().id(("gone", *key)).size_full(), stroked, None, theme);
                     passing.push(placed(spot, height, element));
                     if !drawn.iter().any(|it| it.key == *key) {
                         drawn.push(Drawn {
@@ -766,6 +769,7 @@ mod tests {
             left: 0.,
             height: ROW,
             open: false,
+            beside: 0.,
         };
         let drawn = |(ix, key): (usize, &u64)| Drawn {
             key: *key,

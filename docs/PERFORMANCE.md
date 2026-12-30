@@ -337,3 +337,17 @@ The fifth of a millisecond is the search field and the views, which are now in e
 The differences between the two are no larger than between two runs of one. The icon and the shortcut are set up a quarter of a second after the first frame, so that the window doesn't wait for them.
 
 A slip is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as the word count is.
+
+## After two pages
+
+2026-12-29, off screen, three runs taken in turn, 400 letters in a window of 1280 × 800. Each figure is a key handled and its frame drawn, with one more drawing forced, so it is higher than in the real window.
+
+| | p50 | p99 |
+| --- | ---: | ---: |
+| Before | 2.49 to 2.52 ms | 3.28 to 3.44 ms |
+| After, one note open | 2.57 to 2.62 ms | 3.16 to 3.41 ms |
+| After, two notes side by side | 2.97 to 3.13 ms | 3.97 to 4.10 ms |
+
+The first build cost 0.36 ms more with one note open. Every row of the list had springs and a small book of its own, and every key draws the list. Now only the row under the pointer has them (`Few` in `ease.rs`). What is left, about 0.1 ms, is the row's own answers to dragging and the right-click.
+
+**Not measured:** the real window, because the Mac's screen was locked. A frame at 120 Hz has 8.3 ms.

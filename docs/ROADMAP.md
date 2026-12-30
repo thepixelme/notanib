@@ -110,7 +110,7 @@ Any of these may change or never happen. Each has to pass [the questions in VISI
 - An outline of the note
 - Export to HTML and PDF
 - Spelling, using the system's dictionaries
-- Several windows, or notes side by side
+- Several windows
 - Right-to-left text done properly
 
 ## Not planned

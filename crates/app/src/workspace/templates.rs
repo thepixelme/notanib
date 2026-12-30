@@ -41,25 +41,36 @@ impl Workspace {
         self.start("Can't open today's entry", make, window, cx);
     }
 
-    /// The entry for a day, if it is the note that is open.
+    /// The entry for a day, if it is on screen.
     fn today_on_screen(&self, day: &str) -> Option<PathBuf> {
         let root = self.folder.as_deref()?;
-        let path = &self.note.as_ref()?.path;
-        let journal = path.parent().filter(|it| it.parent() == Some(root))?;
-        let is_journal = journal.file_name()?.eq_ignore_ascii_case(JOURNAL);
-        (is_journal && store::title(path) == day).then(|| path.clone())
+        let is_it = |path: &&PathBuf| {
+            let journal = path.parent().filter(|it| it.parent() == Some(root));
+            let journal = journal.and_then(Path::file_name);
+            journal.is_some_and(|it| it.eq_ignore_ascii_case(JOURNAL)) && store::title(path) == day
+        };
+        self.notes_shown()
+            .map(|note| &note.path)
+            .find(is_it)
+            .cloned()
     }
 
     /// Adds a thought to today's entry while that is open, where it can be
     /// undone and meets whatever isn't saved yet. False if it isn't open.
     pub(super) fn add_to_today(&mut self, words: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
         let path = self.today_on_screen(&dates::file_name())?;
-        let editor = &self.note.as_ref()?.editor;
-        editor.update(cx, |editor, cx| {
-            let added = capture::addition(editor.text(), words, &dates::now());
-            editor.add_at_end(&added, cx);
+        let mut shown = self.notes_shown();
+        let file = shown.find(|note| note.path == path)?.file.clone();
+        drop(shown);
+        self.on_file(&file, |this| {
+            if let Some(note) = &this.note {
+                note.editor.update(cx, |editor, cx| {
+                    let added = capture::addition(editor.text(), words, &dates::now());
+                    editor.add_at_end(&added, cx);
+                });
+            }
+            this.save(cx);
         });
-        self.save(cx);
         Some(path)
     }
 
@@ -192,9 +203,8 @@ impl Workspace {
         let Template { name, path, .. } = template.clone();
         // Its file may be behind what is on screen.
         let open = self
-            .note
-            .as_ref()
-            .filter(|note| Some(&note.path) == path.as_ref());
+            .notes_shown()
+            .find(|note| Some(&note.path) == path.as_ref());
         let on_screen = open.map(|note| note.editor.read(cx).text().to_string());
         let make = move || {
             let text = match (on_screen, &path) {

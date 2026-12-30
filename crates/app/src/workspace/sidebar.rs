@@ -8,7 +8,7 @@ use crate::config::View;
 use crate::dates;
 use crate::ease::{Seen, appearing};
 use crate::icons::{self, icon};
-use gpui::{BoxShadow, MouseButton, Pixels, Point, hsla, point, relative};
+use gpui::{BoxShadow, MouseButton, MouseDownEvent, Pixels, Point, hsla, point, relative};
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
@@ -281,6 +281,20 @@ impl Workspace {
         }
     }
 
+    /// Command and Return there: the note goes beside the page.
+    pub(super) fn open_row_beside(
+        &mut self,
+        _: &OpenRowBeside,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.folder_row().is_none()
+            && let Some(path) = self.current().map(Path::to_owned)
+        {
+            self.open_at(&path, Spot::Beside, true, window, cx);
+        }
+    }
+
     /// Return in the list.
     pub(super) fn open_row(&mut self, _: &OpenRow, window: &mut Window, cx: &mut Context<Self>) {
         match self.folder_row().map(|row| &self.tree[row]) {
@@ -442,11 +456,7 @@ impl Workspace {
 
     /// Looks for what is typed. What was found before stays until then.
     pub(super) fn look(&mut self, cx: &mut Context<Self>) {
-        let open = self
-            .note
-            .as_ref()
-            .filter(|note| note.dirty(cx))
-            .map(|note| (note.path.clone(), note.editor.read(cx).text().to_string()));
+        let ahead = self.ahead(cx);
         let library = self.library.clone();
         let Some(search) = &mut self.search else {
             return;
@@ -460,16 +470,8 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let work = cx.background_spawn(async move {
-            match &open {
-                Some((path, text)) => {
-                    library
-                        .with(path, text)
-                        .search(&query, MOST, Some((path.as_path(), text)))
-                }
-                None => library.search(&query, MOST, None),
-            }
-        });
+        let work =
+            cx.background_spawn(async move { library.with(&ahead).search(&query, MOST, &ahead) });
         let window = self.window;
         search.looking = Some(cx.spawn(async move |this, cx| {
             let Found { hits, total } = work.await;
@@ -852,6 +854,7 @@ impl Workspace {
                     left: LEFT + STEP * *level as f32,
                     height: BRANCH,
                     open: false,
+                    beside: 0.,
                 });
             }
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
@@ -867,6 +870,7 @@ impl Workspace {
             left: level.map_or(LEFT, |level| LEFT + 2. + STEP * level as f32),
             height: height(level.is_some()),
             open: self.current() == Some(entry.path.as_path()),
+            beside: self.columns.marks.part(|path| *path == entry.path),
         })
     }
 
@@ -911,7 +915,10 @@ impl Workspace {
                         this.on_folder = None;
                         this.turn_folder(&path, !open, cx);
                     }));
-                return Some(face.show(el, self.rows.stroked(), theme).into_any_element());
+                return Some(
+                    face.show(el, self.rows.stroked(), None, theme)
+                        .into_any_element(),
+                );
             }
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
             None => (*self.listed.get(row)?, None),
@@ -932,6 +939,28 @@ impl Workspace {
             (None, _) => String::new(),
         };
         let path = entry.path.clone();
+        let key = rows::key("row", &path.as_os_str());
+        let (asked, beside) = (path.clone(), path.clone());
+        let dragged = columns::Dragged {
+            path: path.clone(),
+            title: face.title.clone(),
+        };
+        let warm = self.warm_row == Some(key) && !cx.has_active_drag();
+        let part = self.columns.warm.part(|row| *row == key);
+        let open_beside = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.open_at(&beside, Spot::Beside, true, window, cx);
+        });
+        let book = || {
+            let book = press("beside", "Open beside", theme)
+                .px(px(5.))
+                .h(px(28.))
+                .tooltip(tip("Open beside", String::new(), theme))
+                .child(icon(&icons::BOOK, theme.soft))
+                .on_click(open_beside);
+            unless(warm, book)
+        };
+        let book = (warm || part > 0.).then(|| (part, book().into_any_element()));
         let el = el
             .role(if level.is_some() {
                 Role::TreeItem
@@ -948,14 +977,36 @@ impl Workspace {
             .aria_selected(open)
             .when(on, |el| el.aria_active_descendant())
             .child(ring(on))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                if *on {
+                    this.warm_row = Some(key);
+                } else if this.warm_row == Some(key) {
+                    this.warm_row = None;
+                }
+                cx.notify();
+            }))
+            .on_drag(dragged, |dragged, at, _, cx| {
+                columns::ghost(dragged, at, cx)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.show_note_menu(&asked, event.position, window, cx);
+                }),
+            )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if event.click_count() == 2 {
+                if event.modifiers().secondary(cx) {
+                    this.open_at(&path, Spot::Tab, true, window, cx);
+                } else if event.click_count() == 2 {
                     this.start_renaming(path.clone(), window, cx);
                 } else if let Some(at) = this.place_in_list(&path) {
                     this.open_listed(at, true, window, cx);
                 }
             }));
-        Some(face.show(el, self.rows.stroked(), theme).into_any_element())
+        let el = face.show(el, self.rows.stroked(), book, theme);
+        Some(el.into_any_element())
     }
 }
 
@@ -979,6 +1030,11 @@ impl Face {
             .line_height(px(24.));
         if self.open && stroked {
             el = el.child(stroke(self.height, theme.accent));
+        }
+        // The one on the page beside it, more quietly.
+        if self.beside > 0. {
+            let color = theme.accent.opacity(0.32 * self.beside);
+            el = el.child(stroke(self.height, color));
         }
         match self.sign {
             Some(Sign::Folder { open }) => {
@@ -1009,7 +1065,15 @@ impl Face {
         }
     }
 
-    pub(super) fn show<E: Styled + ParentElement>(self, el: E, stroked: bool, theme: Theme) -> E {
+    /// `book` opens it beside the page, and shows where the day is while the
+    /// pointer is on the row. It is made only then, as every key draws the list.
+    pub(super) fn show<E: Styled + ParentElement>(
+        self,
+        el: E,
+        stroked: bool,
+        book: Option<(f32, AnyElement)>,
+        theme: Theme,
+    ) -> E {
         let folder = matches!(self.sign, Some(Sign::Folder { .. }));
         let el = self.frame(el, stroked, theme).child(
             div()
@@ -1022,14 +1086,30 @@ impl Face {
         );
         let day = self.day.map(|day| {
             div()
-                .flex_none()
-                .ml(px(12.))
                 .italic()
                 .text_size(px(14.))
                 .text_color(theme.soft)
                 .child(day)
         });
-        el.children(day)
+        let Some((part, book)) = book else {
+            return el.children(day.map(|day| day.flex_none().ml(px(12.))));
+        };
+        // Without a day the name makes room for it.
+        let end = div().relative().flex_none();
+        let end = match day {
+            Some(day) => end.ml(px(12.)).child(day.opacity(1. - part)),
+            None => end.w(px(26. * part)).h(px(24.)),
+        };
+        let book = div()
+            .absolute()
+            .top(px(-8.))
+            .bottom(px(-8.))
+            .right(px(-5.))
+            .flex()
+            .items_center()
+            .opacity(part)
+            .child(book);
+        el.child(end.child(book))
     }
 }
 

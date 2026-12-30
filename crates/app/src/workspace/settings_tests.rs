@@ -170,3 +170,44 @@ async fn the_way_to_paste_is_kept(cx: &mut TestAppContext) {
         .update_in(cx, |this, window, cx| this.turn_back(window, cx));
     assert_eq!(cx.update(|_, cx| Pasting::get(cx)), Pasting::Plain);
 }
+
+#[gpui::test]
+fn opening_with_the_mac_is_off_until_it_is_asked_for(cx: &mut TestAppContext) {
+    use crate::at_login::{AtLogin, fake};
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    desk.show("a.md", cx);
+    cx.dispatch_action(OpenSettings);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace.read_with(cx, |this, _| this.at_login)
+    };
+    assert_eq!((shown(cx), fake::now()), (AtLogin::Closed, AtLogin::Closed));
+    let set = |opens, cx: &mut VisualTestContext| {
+        desk.workspace
+            .update(cx, |this, cx| this.open_at_login(opens, cx));
+    };
+    set(true, cx);
+    assert_eq!((shown(cx), fake::now()), (AtLogin::Opens, AtLogin::Opens));
+    // Original settings switch it off, and Undo on again.
+    let turn = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.turn_back(window, cx));
+    };
+    turn(cx);
+    assert_eq!(shown(cx), AtLogin::Closed);
+    turn(cx);
+    assert_eq!(shown(cx), AtLogin::Opens);
+    // It was changed in the system's own settings.
+    fake::elsewhere(AtLogin::Blocked);
+    desk.workspace.update(cx, |this, cx| this.look_at_login(cx));
+    assert_eq!(shown(cx), AtLogin::Blocked);
+    // The system may say no, and then nothing else is claimed.
+    fake::elsewhere(AtLogin::Closed);
+    fake::refuse();
+    set(true, cx);
+    assert_eq!(shown(cx), AtLogin::Closed);
+    assert!(
+        desk.workspace
+            .read_with(cx, |this, _| this.message.is_some())
+    );
+}

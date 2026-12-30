@@ -18,9 +18,10 @@ pub(super) struct Moves {
     /// The note's words coming up.
     page: Moving,
     /// Down from the binding: 0 is the tail alone, 1 the whole ribbon.
-    ribbon: Moving,
+    /// One for each page.
+    ribbon: [Moving; 2],
     /// The pointer on the tail.
-    warm: Moving,
+    warm: [Moving; 2],
     /// The formatting bar.
     bar: Moving,
     /// Its place under the page.
@@ -35,6 +36,8 @@ pub(super) struct Moves {
     colors: Option<(Theme, Theme, Moving)>,
     /// The same for how the writing is set.
     setting: Option<(Typography, Typography, Moving)>,
+    /// The page whose words come up. None is all of them.
+    faded: Option<usize>,
     /// What the last frame was of.
     before: Option<Before>,
 }
@@ -43,8 +46,8 @@ pub(super) struct Moves {
 struct Before {
     narrow: bool,
     quiet: bool,
-    note: Option<PathBuf>,
-    marked: bool,
+    notes: [Option<PathBuf>; 2],
+    marked: [bool; 2],
     /// What an empty page says.
     empty: Option<Empty>,
 }
@@ -56,8 +59,8 @@ pub(super) struct Now {
     pub width: f32,
     pub quiet: f32,
     pub page: f32,
-    pub ribbon: f32,
-    pub warm: f32,
+    pub ribbon: [f32; 2],
+    pub warm: [f32; 2],
     pub bar: f32,
     pub foot: f32,
     pub count: f32,
@@ -72,8 +75,8 @@ impl Default for Moves {
             width: Moving::at(1.),
             quiet: Moving::at(0.),
             page: Moving::at(1.),
-            ribbon: Moving::at(0.),
-            warm: Moving::at(0.),
+            ribbon: [Moving::at(0.); 2],
+            warm: [Moving::at(0.); 2],
             bar: Moving::at(0.),
             foot: Moving::at(0.),
             count: Moving::at(0.),
@@ -81,6 +84,7 @@ impl Default for Moves {
             dark: Moving::at(0.),
             colors: None,
             setting: None,
+            faded: None,
             before: None,
         }
     }
@@ -88,6 +92,27 @@ impl Default for Moves {
 
 fn part(on: bool) -> f32 {
     if on { 1. } else { 0. }
+}
+
+impl Moves {
+    /// How much of a page's words show.
+    pub fn strength(&self, side: usize, page: f32) -> f32 {
+        if self.faded.is_none_or(|faded| faded == side) {
+            page
+        } else {
+            1.
+        }
+    }
+
+    /// The page on the left is the one on the right from now on.
+    pub fn swap_sides(&mut self) {
+        self.ribbon.swap(0, 1);
+        self.warm.swap(0, 1);
+        if let Some(before) = &mut self.before {
+            before.notes.swap(0, 1);
+            before.marked.swap(0, 1);
+        }
+    }
 }
 
 impl Workspace {
@@ -101,12 +126,15 @@ impl Workspace {
         let count = part(self.counts_shown());
         let width = self.list_width(window);
         let glides = std::mem::take(&mut self.width_glides);
-        let note = self.note.as_ref().map(|note| &note.path);
+        let notes = [0, 1].map(|side| self.note_on(side).map(|note| note.path.clone()));
         let now = Before {
             narrow: self.narrow,
             quiet: self.quiet,
-            marked: note.is_some_and(|note| self.state.bookmarks.contains(note)),
-            note: note.cloned(),
+            marked: notes.each_ref().map(|note| {
+                let is_marked = |note| self.state.bookmarks.contains(note);
+                note.as_ref().is_some_and(is_marked)
+            }),
+            notes,
             empty: self.empty_for(),
         };
         let dark = part(crate::themes::is_dark(self.appearance(window)));
@@ -120,13 +148,15 @@ impl Workspace {
             }
             self.width = width;
         }
-        let (quiet, ribbon) = (part(now.quiet), part(now.marked));
+        let (quiet, ribbon) = (part(now.quiet), now.marked.map(part));
         match moves.before.take() {
             // The window opens with everything in its place.
             None => {
                 moves.list.jump(list);
                 moves.quiet.jump(quiet);
-                moves.ribbon.jump(ribbon);
+                for (moving, ribbon) in moves.ribbon.iter_mut().zip(ribbon) {
+                    moving.jump(ribbon);
+                }
                 moves.bar.jump(bar);
                 moves.foot.jump(foot);
                 moves.count.jump(count);
@@ -159,15 +189,17 @@ impl Workspace {
                 };
                 moves.foot.go(foot, feel, cx);
                 moves.count.go(count, motion::PANEL, cx);
-                let feel = if before.note != now.note {
-                    // Another note's ribbon, not one that was just let go.
-                    motion::SWITCH
-                } else if now.marked {
-                    motion::DROP
-                } else {
-                    motion::DRAW_BACK
-                };
-                moves.ribbon.go(ribbon, feel, cx);
+                for (side, moving) in moves.ribbon.iter_mut().enumerate() {
+                    let feel = if before.notes[side] != now.notes[side] {
+                        // Another note's ribbon, not one that was just let go.
+                        motion::SWITCH
+                    } else if now.marked[side] {
+                        motion::DROP
+                    } else {
+                        motion::DRAW_BACK
+                    };
+                    moving.go(ribbon[side], feel, cx);
+                }
             }
         }
         moves.dark.go(dark, motion::COLORS, cx);
@@ -183,8 +215,8 @@ impl Workspace {
             },
             quiet: moves.quiet.now(window, cx),
             page: moves.page.now(window, cx),
-            ribbon: moves.ribbon.now(window, cx),
-            warm: moves.warm.now(window, cx),
+            ribbon: moves.ribbon.each_mut().map(|it| it.now(window, cx)),
+            warm: moves.warm.each_mut().map(|it| it.now(window, cx)),
             bar: moves.bar.now(window, cx),
             foot: moves.foot.now(window, cx),
             count: moves.count.now(window, cx),
@@ -195,7 +227,12 @@ impl Workspace {
 
     /// Another note is on the page. While notes go by quickly, one fade serves
     /// them all.
-    pub(super) fn fade_in(&mut self, cx: &App) {
+    pub(super) fn fade_in(&mut self, side: Option<usize>, cx: &App) {
+        if self.moves.page.is_moving() && self.moves.faded != side {
+            self.moves.faded = None;
+        } else {
+            self.moves.faded = side;
+        }
         if !self.moves.page.is_moving() {
             self.moves.page.jump(FAINT);
             self.moves.page.go(1., motion::SWITCH, cx);
@@ -263,8 +300,8 @@ impl Workspace {
         }
     }
 
-    pub(super) fn warm_ribbon(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.moves.warm.go(part(on), motion::HOVER, cx);
+    pub(super) fn warm_ribbon(&mut self, side: usize, on: bool, cx: &mut Context<Self>) {
+        self.moves.warm[side].go(part(on), motion::HOVER, cx);
         cx.notify();
     }
 }

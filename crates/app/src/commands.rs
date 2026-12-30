@@ -4,7 +4,7 @@
 
 use crate::config::Pasting;
 use crate::editor::*;
-use crate::keys::{CloseWindow, EnterFullScreen, Minimize, Quit};
+use crate::keys::{CloseTab, CloseWindow, EnterFullScreen, Minimize, Quit};
 use crate::workspace::*;
 use gpui::Action;
 
@@ -134,11 +134,18 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("normal-size", "Normal Size", "zoom reset font text", Anywhere, Nothing, ZoomReset, ["main+0"]),
         command!("full-screen", "Full Screen", "window", Anywhere, Nothing, EnterFullScreen, FULL_SCREEN),
         command!("minimize", "Minimize", "window", Anywhere, Nothing, Minimize, ["main+m"]),
-        command!(fixed "close-window", "Close Window", "", Anywhere, Nothing, CloseWindow, ["main+w"]),
+        command!(fixed "close-tab", "Close Tab", "page", Anywhere, Nothing, CloseTab, ["main+w"]),
+        command!(fixed "close-window", "Close Window", "", Anywhere, Nothing, CloseWindow, ["main+shift+w"]),
         command!(fixed "quit", "Quit notanib", "close exit", Anywhere, Nothing, Quit, ["main+q"]),
     ]),
     ("View", &[
         command!("toggle-focus", "Toggle Focus Mode", "distraction free", Notes, Folder, ToggleFocus, ["main+shift+e"]),
+        command!("two-pages", "Two Pages", "side by side split pane beside second", Notes, Note, TwoPages, ["main+alt+\\"]),
+        command!("left-page", "Go to Left Page", "side by side pane", Notes, Note, LeftPage, ["main+alt+left"]),
+        command!("right-page", "Go to Right Page", "side by side pane", Notes, Note, RightPage, ["main+alt+right"]),
+        command!("new-tab", "New Tab\u{2026}", "open note", Notes, Note, NewTab, ["main+t"]),
+        command!("next-tab", "Next Tab", "", Notes, Note, NextTab, ["main+shift+]"]),
+        command!("previous-tab", "Previous Tab", "", Notes, Note, PreviousTab, ["main+shift+["]),
         command!("toggle-sidebar", "Toggle Sidebar", "show or hide notes list", Notes, Folder, ToggleSidebar, ["main+\\"]),
         command!("toggle-formatting-bar", "Toggle Formatting Bar", "show or hide tools", Notes, Folder, ToggleFormatBar, ["main+shift+b"]),
         command!("toggle-markdown", "Toggle Markdown", "show source plain text", Notes, Folder, ToggleSource, ["main+/"]),

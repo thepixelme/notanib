@@ -97,6 +97,20 @@ impl Command {
     }
 }
 
+impl What {
+    /// What does the same in the list.
+    fn keys(self) -> &'static str {
+        let mac = cfg!(target_os = "macos");
+        match self {
+            Self::Open if mac => "\u{21a9}",
+            Self::Open => "Enter",
+            Self::Beside if mac => "\u{2318}\u{21a9}",
+            Self::Beside => "Ctrl+Enter",
+            _ => "",
+        }
+    }
+}
+
 /// What the menu is for.
 struct On {
     /// It is a note, not one of the small fields.
@@ -106,6 +120,8 @@ struct On {
     words: bool,
     can_find: bool,
     pasting: Pasting,
+    /// There are two pages.
+    two: bool,
     styles: Styles,
 }
 
@@ -181,6 +197,8 @@ fn commands(on: &On) -> Vec<Command> {
         command("Find Selected Words", FindSelection)
             .dimmed_if(!on.can_find)
             .only_if(written),
+        Some(Command::Line),
+        command("Open a Note Beside\u{2026}", TwoPages).only_if(on.note && !on.words && !on.two),
     ];
     let mut kept: Vec<Command> = Vec::new();
     for command in all.into_iter().flatten() {
@@ -198,7 +216,10 @@ fn commands(on: &On) -> Vec<Command> {
 /// The menu while it is open.
 #[derive(Clone)]
 pub(super) struct ContextMenu {
-    editor: Entity<Editor>,
+    /// What it is about, unless that is a row of the list.
+    editor: Option<Entity<Editor>>,
+    /// The keyboard goes back there.
+    back: Option<gpui::WeakFocusHandle>,
     commands: Rc<[Command]>,
     /// Where the mouse was pressed.
     spot: Point<Pixels>,
@@ -216,6 +237,12 @@ impl ContextMenu {
             .iter()
             .map(|it| it.name().unwrap_or("-"))
             .collect()
+    }
+
+    fn let_go(&self, cx: &mut App) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |editor, cx| editor.hold(false, cx));
+        }
     }
 
     fn under(&self, row: usize) -> Option<&Rc<[Command]>> {
@@ -319,6 +346,7 @@ impl Workspace {
             return;
         };
         self.tools = None;
+        let two = self.state.open.is_two();
         let commands = editor.update(cx, |editor, cx| {
             editor.hold(true, cx);
             let styles = editor.styles();
@@ -328,9 +356,57 @@ impl Workspace {
                 words: styles.selected,
                 can_find: editor.selected_words().is_some(),
                 pasting: self.settings.paste,
+                two,
                 styles,
             })
         });
+        let back = editor.focus_handle(cx).downgrade();
+        self.open_context_menu(
+            commands,
+            Some(editor),
+            Some(back),
+            asked.position,
+            window,
+            cx,
+        );
+    }
+
+    /// The menu of a note in the list.
+    pub(super) fn show_note_menu(
+        &mut self,
+        note: &Path,
+        spot: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_renaming(window, cx);
+        let of = |name, what| {
+            let note = note.to_owned();
+            command(name, ForNote { note, what })
+        };
+        let marked = self.state.bookmarks.iter().any(|marked| marked == note);
+        let commands = vec![
+            of("Open", What::Open),
+            of("Open Beside", What::Beside),
+            of("Open in New Tab", What::Tab),
+            Command::Line,
+            of("Bookmark", What::Bookmark).ticked(marked),
+            of("Rename\u{2026}", What::Rename),
+            of("Move to Trash", What::Trash),
+        ];
+        let back = window.focused(cx).map(|focus| focus.downgrade());
+        self.open_context_menu(commands, None, back, spot, window, cx);
+    }
+
+    fn open_context_menu(
+        &mut self,
+        commands: Vec<Command>,
+        editor: Option<Entity<Editor>>,
+        back: Option<gpui::WeakFocusHandle>,
+        spot: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let menus = &mut self.context;
         menus.before = std::mem::take(&mut menus.whole);
         menus.resting = None;
@@ -338,8 +414,9 @@ impl Workspace {
         menus.unders.resize_with(commands.len(), There::default);
         menus.now = Some(ContextMenu {
             editor,
+            back,
             commands: commands.into(),
-            spot: asked.position,
+            spot,
             at: None,
             open: None,
             inner: None,
@@ -348,12 +425,33 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn do_for_note(
+        &mut self,
+        asked: &ForNote,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let note = &asked.note;
+        match asked.what {
+            What::Open => self.open_at(note, Spot::Here, true, window, cx),
+            What::Beside => self.open_at(note, Spot::Beside, true, window, cx),
+            What::Tab => self.open_at(note, Spot::Tab, true, window, cx),
+            What::Bookmark => self.mark(note.clone(), cx),
+            What::Rename => self.start_renaming(note.clone(), window, cx),
+            What::Trash => self.throw(note, window, cx),
+        }
+    }
+
     /// Closes it and gives the keyboard back to where it was opened.
     pub(super) fn close_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.context.resting = None;
         if let Some(menu) = self.context.now.take() {
-            menu.editor.update(cx, |editor, cx| editor.hold(false, cx));
-            window.focus(&menu.editor.focus_handle(cx), cx);
+            menu.let_go(cx);
+            let back = menu.back.as_ref().and_then(|back| back.upgrade());
+            match back {
+                Some(back) => window.focus(&back, cx),
+                None => self.focus_note(window, cx),
+            }
             cx.notify();
         }
     }
@@ -366,7 +464,7 @@ impl Workspace {
         }
         self.context.resting = None;
         if let Some(menu) = self.context.now.take() {
-            menu.editor.update(cx, |editor, cx| editor.hold(false, cx));
+            menu.let_go(cx);
         }
         let named = self.renaming.as_ref().map(|it| it.editor.focus_handle(cx));
         if named.is_some_and(|named| !named.is_focused(window)) {
@@ -549,15 +647,15 @@ impl Workspace {
         self.close_context_menu(window, cx);
         window.prevent_default();
         cx.stop_propagation();
-        if event.button == MouseButton::Right
-            && self.finder.is_none()
-            && let Some(note) = &self.note
-        {
-            note.editor.update(cx, |editor, cx| {
-                if editor.is_over(event.position) {
-                    editor.press_right(event.position, window, cx);
-                }
-            });
+        if event.button == MouseButton::Right && self.finder.is_none() {
+            let editors: Vec<_> = self.notes_shown().map(|note| note.editor.clone()).collect();
+            for editor in editors {
+                editor.update(cx, |editor, cx| {
+                    if editor.is_over(event.position) {
+                        editor.press_right(event.position, window, cx);
+                    }
+                });
+            }
         }
     }
 
@@ -685,7 +783,10 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         };
         let held = at == Some(row) && !off;
         let keys = match command {
-            Command::Do { action, .. } => shortcuts::hint(&**action, cx),
+            Command::Do { action, .. } => match action.as_any().downcast_ref::<ForNote>() {
+                Some(ForNote { what, .. }) => what.keys().to_owned(),
+                None => shortcuts::hint(&**action, cx),
+            },
             _ => String::new(),
         };
         let (all, all_up) = (Rc::clone(&commands), Rc::clone(&commands));

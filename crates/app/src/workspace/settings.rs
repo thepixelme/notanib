@@ -5,8 +5,9 @@
 use super::keys_page::KeysPage;
 use super::title_bar::{PRESS, press};
 use super::*;
+use crate::at_login::{self, AtLogin};
 use crate::config::{Counting, Pasting, TabStyle};
-use crate::ease::{Mark, beside, comes, goes, marks, slip, solid, underline};
+use crate::ease::{Mark, appearing, beside, comes, goes, marks, slip, solid, underline};
 use crate::icons::{self, Icon, icon};
 use crate::shortcuts::Shortcuts;
 use crate::themes::{DEFAULT, Entry};
@@ -75,12 +76,15 @@ pub(super) enum Kind {
     Appearance,
     Editing,
     Shortcuts,
+    /// What is about the app and not about notes.
+    General,
 }
 
-const KINDS: [Choice<Kind>; 3] = [
+const KINDS: [Choice<Kind>; 4] = [
     ("Appearance", &icons::DROP, Kind::Appearance),
     ("Editing", &icons::PENCIL, Kind::Editing),
     ("Shortcuts", &icons::KEYS, Kind::Shortcuts),
+    ("General", &icons::SLIDERS, Kind::General),
 ];
 
 /// How the screen is parted in a window of some width.
@@ -135,6 +139,7 @@ struct Before {
     theme: Option<String>,
     appearance: Appearance,
     tab_style: TabStyle,
+    opens: bool,
 }
 
 #[derive(Clone)]
@@ -198,6 +203,7 @@ impl Workspace {
             fonts_shut: None,
         });
         self.focus_note(window, cx);
+        self.look_at_login(cx);
         // The tabs may be about to go to the side.
         self.read_letters(cx);
         cx.notify();
@@ -270,6 +276,7 @@ impl Workspace {
             && self.themes.chosen_id() == DEFAULT
             && self.state.appearance == Appearance::System
             && self.state.tab_style == TabStyle::Index
+            && !self.opens_at_login()
     }
 
     /// Everything as it came, or, straight after that, as it was before.
@@ -293,6 +300,7 @@ impl Workspace {
                     theme: None,
                     appearance: Appearance::System,
                     tab_style: TabStyle::Index,
+                    opens: false,
                 },
                 Some(Before {
                     settings: self.settings.clone(),
@@ -300,6 +308,7 @@ impl Workspace {
                     theme: self.state.theme.clone(),
                     appearance: self.state.appearance,
                     tab_style: self.state.tab_style,
+                    opens: self.opens_at_login(),
                 }),
             ),
         };
@@ -311,10 +320,59 @@ impl Workspace {
             self.use_theme(&theme, window, cx);
         }
         self.use_appearance(to.appearance, window, cx);
+        if to.opens != self.opens_at_login() {
+            self.open_at_login(to.opens, cx);
+        }
         self.remember();
         if let Some(screen) = &mut self.screen {
             screen.before = before;
         }
+        cx.notify();
+    }
+
+    // Opening when the Mac starts, which the system looks after.
+
+    fn opens_at_login(&self) -> bool {
+        matches!(self.at_login, AtLogin::Opens | AtLogin::Blocked)
+    }
+
+    /// Asks the system how it is. It may have been changed there.
+    pub(super) fn look_at_login(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_spawn(async { at_login::now() });
+        self.asking_login = Some(cx.spawn(async move |this, cx| {
+            let now = now.await;
+            this.update(cx, |this, cx| {
+                if this.at_login != now {
+                    this.at_login = now;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    pub(super) fn open_at_login(&mut self, opens: bool, cx: &mut Context<Self>) {
+        // The choice shows at once. The system may take a moment, or refuse.
+        self.over(About::Settings);
+        self.at_login = if opens {
+            AtLogin::Opens
+        } else {
+            AtLogin::Closed
+        };
+        let set = cx.background_spawn(async move { at_login::set(opens) });
+        self.asking_login = Some(cx.spawn(async move |this, cx| {
+            let now = set.await;
+            this.update(cx, |this, cx| {
+                this.at_login = now;
+                if this.opens_at_login() != opens && now != AtLogin::Unknown {
+                    let text = "Your Mac didn\u{2019}t let notanib change that. You can change it in \
+                                System Settings, under Login Items.";
+                    this.message = Some((About::Settings, text.into()));
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
         cx.notify();
     }
 
@@ -573,7 +631,9 @@ impl Workspace {
                         Some(wide) => self
                             .settings_column(wide, kind, turns, theme, cx)
                             .into_any_element(),
-                        None => self.settings_line(kind, theme, cx).into_any_element(),
+                        None => self
+                            .settings_line(kind, window.viewport_size().width.into(), theme, cx)
+                            .into_any_element(),
                     })
                     .child(
                         div()
@@ -642,7 +702,7 @@ impl Workspace {
             let el = self
                 .kind_button(
                     name,
-                    sign,
+                    Some(sign),
                     one,
                     glow(theme.hover, 0., RING),
                     chosen,
@@ -693,16 +753,19 @@ impl Workspace {
     fn settings_line(
         &self,
         kind: Kind,
+        whole: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        // In the smallest windows there is room for the names, not for the signs.
+        let signs = whole >= 560.;
         let kinds = KINDS.map(|(name, sign, one)| {
             let chosen = one == kind;
             let ground = glow(theme.hover, 7., RING).held(chosen);
             let el = self
-                .kind_button(name, sign, one, ground, chosen, theme, cx)
+                .kind_button(name, signs.then_some(sign), one, ground, chosen, theme, cx)
                 .h(px(36.))
-                .px(px(10.))
+                .px(px(if signs { 10. } else { 8. }))
                 .gap(px(8.))
                 .rounded(px(7.));
             focus_ring(el, theme)
@@ -716,7 +779,7 @@ impl Workspace {
             .items_center()
             .gap(px(4.))
             .h(px(50.))
-            .px(px(16.))
+            .px(px(if signs { 16. } else { 12. }))
             .bg(theme.list)
             .border_b_1()
             .border_color(theme.line)
@@ -727,16 +790,18 @@ impl Workspace {
     fn kind_button(
         &self,
         name: &'static str,
-        sign: &'static Icon,
+        sign: Option<&'static Icon>,
         one: Kind,
         ground: crate::glow::Glow,
         chosen: bool,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let sign = icon(sign, theme.soft);
-        let sign = turned("sign", chosen, motion::MARK, sign, move |el, part| {
-            el.text_color(blend(theme.soft, theme.accent, part))
+        let sign = sign.map(|sign| {
+            let sign = icon(sign, theme.soft);
+            turned("sign", chosen, motion::MARK, sign, move |el, part| {
+                el.text_color(blend(theme.soft, theme.accent, part))
+            })
         });
         let word = div().child(name);
         let word = turned("word", chosen, motion::MARK, word, move |el, part| {
@@ -753,7 +818,7 @@ impl Workspace {
             .items_center()
             .cursor_pointer()
             .child(ground)
-            .child(sign)
+            .children(sign)
             .child(word)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -823,6 +888,7 @@ impl Workspace {
                     .child(self.counting_row(theme, cx)),
             ),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
+            Kind::General => el.child(rows(theme).child(self.login_row(theme, cx))),
         }
     }
 
@@ -941,6 +1007,44 @@ impl Workspace {
                 .child(tray),
             )
             .child(shown)
+    }
+
+    fn login_row(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        const NAME: &str = "Open when your Mac starts";
+        let says = match self.at_login {
+            AtLogin::Unknown => "This needs macOS 13 or later.",
+            AtLogin::Blocked => "Your Mac is stopping this. Allow notanib under Login Items.",
+            _ => "The menu bar and New Thought are ready at once.",
+        };
+        let row = line(NAME, Some(says), theme)
+            .border_b_1()
+            .border_color(theme.line);
+        if self.at_login == AtLogin::Unknown {
+            return row;
+        }
+        let tray = self.tray(
+            "at-login",
+            NAME,
+            [("Off", None, false), ("On", None, true)],
+            self.opens_at_login(),
+            theme,
+            cx,
+            |this, opens, _, cx| {
+                if let Some(screen) = &mut this.screen {
+                    screen.before = None;
+                }
+                this.open_at_login(opens, cx);
+            },
+        );
+        let blocked = self.at_login == AtLogin::Blocked;
+        let allow = blocked.then(|| {
+            quiet_button("login-items", "Open Login Items", theme)
+                .child("Open Login Items")
+                .on_click(|_, _, _| at_login::show_system_settings())
+        });
+        let allow = allow.map(|el| appearing("allow", motion::NOTICE, el));
+        let set = div().flex().flex_none().items_center().gap(px(8.));
+        row.child(set.children(allow).child(tray))
     }
 
     /// Whether the foot of the page counts, and what.

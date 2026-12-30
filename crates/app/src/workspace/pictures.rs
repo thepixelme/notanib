@@ -74,7 +74,8 @@ impl Workspace {
                 for picture in kept {
                     match picture {
                         Ok((name, address)) => {
-                            let Some(note) = this.note.as_ref().filter(|it| it.path == path) else {
+                            let mut shown = this.notes_shown();
+                            let Some(note) = shown.find(|it| it.path == path) else {
                                 return;
                             };
                             note.editor.update(cx, |editor, cx| {

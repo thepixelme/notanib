@@ -21,6 +21,9 @@ const NEAR: usize = 160;
 const BEFORE: usize = 32;
 const AROUND: usize = 200;
 
+/// A note on screen whose text is ahead of its file.
+pub type Ahead = (PathBuf, Arc<str>);
+
 /// One note, as searching sees it.
 #[derive(Debug)]
 struct Page {
@@ -133,16 +136,21 @@ impl Library {
         }
     }
 
-    /// With one note as it is on screen, ahead of its file.
-    pub fn with(&self, path: &Path, text: &str) -> Self {
+    /// With some notes as they are on screen, ahead of their files.
+    pub fn with(&self, ahead: &[Ahead]) -> Self {
+        if ahead.is_empty() {
+            return self.clone();
+        }
         let mut pages = (*self.pages).clone();
-        if let Some(page) = pages.iter_mut().find(|page| page.entry.path == path) {
-            let entry = NoteEntry {
-                // So that the file is read again once it is saved.
-                len: u64::MAX,
-                ..page.entry.clone()
-            };
-            *page = Arc::new(Page::new(entry, Some(text)));
+        for (path, text) in ahead {
+            if let Some(page) = pages.iter_mut().find(|page| page.entry.path == *path) {
+                let entry = NoteEntry {
+                    // So that the file is read again once it is saved.
+                    len: u64::MAX,
+                    ..page.entry.clone()
+                };
+                *page = Arc::new(Page::new(entry, Some(text)));
+            }
         }
         Self {
             pages: Arc::new(pages),
@@ -191,8 +199,8 @@ impl Library {
     /// Finds notes by name and by what they say. All the words have to be there,
     /// and best is where they are there as they were typed.
     ///
-    /// `open` is the note on screen, whose text may be ahead of its file.
-    pub fn search(&self, query: &Query, limit: usize, open: Option<(&Path, &str)>) -> Found {
+    /// `ahead` are the notes on screen whose text is ahead of their files.
+    pub fn search(&self, query: &Query, limit: usize, ahead: &[Ahead]) -> Found {
         if query.is_empty() {
             return Found::default();
         }
@@ -220,7 +228,7 @@ impl Library {
         found.sort_by(order);
         let hits = in_parallel(&found, |(_, page)| {
             let entry = &page.entry;
-            let live = open.filter(|(path, _)| *path == entry.path);
+            let live = ahead.iter().find(|(path, _)| *path == entry.path);
             let snippet = match live {
                 Some((_, text)) => wanted.snippet(text),
                 None if page.read && wanted.is_in(&page.text.plain) => store::load(&entry.path)
@@ -652,7 +660,7 @@ mod tests {
         }
 
         fn hits(&self, query: &str) -> Vec<Hit> {
-            self.library.search(&Query::new(query), 50, None).hits
+            self.library.search(&Query::new(query), 50, &[]).hits
         }
 
         fn titles(&self, query: &str) -> Vec<String> {
@@ -735,12 +743,13 @@ mod tests {
         assert!(desk.titles("first").is_empty() && desk.titles("second").is_empty());
         assert_eq!(desk.library.unread(), 1);
         // What is on screen counts before it is saved, and until then only.
-        let ahead = desk.library.with(&path, "unsaved line");
-        let found = ahead.search(&Query::new("unsaved"), 9, Some((&path, "unsaved line")));
+        let open = [(path, Arc::from("unsaved line"))];
+        let ahead = desk.library.with(&open);
+        let found = ahead.search(&Query::new("unsaved"), 9, &open);
         assert_eq!(found.hits[0].snippet.as_ref().unwrap().at, 0..7);
         let notes = store::scan(desk.dir.path()).unwrap();
         let back = ahead.refreshed(&notes);
-        assert_eq!(back.search(&Query::new("unsaved"), 9, None).total, 0);
+        assert_eq!(back.search(&Query::new("unsaved"), 9, &[]).total, 0);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::glow::glow;
 use crate::keys;
 use crate::motion;
+use crate::open::{Open, Spot};
 use crate::shortcuts;
 use crate::theme::{Theme, blend};
 use crate::themes::Themes;
@@ -19,24 +20,26 @@ use gpui::{
     actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::fold::Query;
-use notanib_core::library::Library;
+use notanib_core::library::{Ahead, Library};
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
 use notanib_core::{Rope, Selection, recovery, watch};
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
+mod columns;
 mod context_menu;
 mod counting;
 mod format_bar;
 mod keys_page;
 mod moves;
 mod organise;
+mod pages;
 mod pictures;
 mod rows;
 mod settings;
@@ -82,6 +85,13 @@ actions!(
         ConfirmName,
         CancelName,
         FindNote,
+        NewTab,
+        NextTab,
+        PreviousTab,
+        TwoPages,
+        LeftPage,
+        RightPage,
+        OpenRowBeside,
         Find,
         FindNext,
         FindPrevious,
@@ -142,6 +152,24 @@ actions!(
         NarrowList,
     ]
 );
+
+/// Something in the menu of a note in the list.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = notanib, no_json)]
+pub struct ForNote {
+    pub note: PathBuf,
+    pub what: What,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum What {
+    Open,
+    Beside,
+    Tab,
+    Bookmark,
+    Rename,
+    Trash,
+}
 
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = notanib, no_json)]
@@ -230,16 +258,6 @@ struct Loaded {
     recovered: Option<Rope>,
 }
 
-/// A note on its way to the screen. The one before it stays until then.
-struct Opening {
-    path: PathBuf,
-    /// The keyboard goes to the page with it.
-    to_page: bool,
-    /// What to select in it.
-    found: Option<Range<usize>>,
-    _task: Task<()>,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum About {
     Folder,
@@ -265,7 +283,7 @@ struct OpenNote {
     autosave: Option<Task<()>>,
     retry: Option<Task<()>>,
     tries: u32,
-    _edits: Subscription,
+    _follows: [Subscription; 2],
 }
 
 impl OpenNote {
@@ -314,9 +332,9 @@ pub struct Workspace {
     notes: Vec<NoteEntry>,
     /// Which of them the list shows, in its order.
     listed: Vec<usize>,
-    /// The open note and the date it had when it was opened. It keeps its
-    /// place in the list until it is left.
-    held: Option<(PathBuf, SystemTime)>,
+    /// The notes on screen and the dates they had when they were opened. They
+    /// keep their places in the list until they are left.
+    held: Vec<(PathBuf, SystemTime)>,
     /// The rows of the list, when it shows the folders. Empty otherwise.
     tree: Vec<sidebar::Branch>,
     /// The folder the keyboard is on in the list.
@@ -359,8 +377,24 @@ pub struct Workspace {
     words: String,
     trashed: Option<organise::Trashed>,
     offer: Option<Task<()>>,
+    /// The note that is written in, and the one on the page beside it.
     note: Option<OpenNote>,
-    opening: Option<Opening>,
+    other: Option<OpenNote>,
+    /// Something is being done with the other, in the place of the first.
+    behind: bool,
+    remember_soon: bool,
+    opening: Option<pages::Opening>,
+    /// The page that just closed.
+    /// Whether the system opens notanib by itself, as it last said.
+    at_login: crate::at_login::AtLogin,
+    asking_login: Option<Task<()>>,
+    gone: Option<columns::Gone>,
+    columns: columns::Columns,
+    /// A note was chosen on the page that is there for it, and is on its way.
+    picked: bool,
+    /// The row and the tab that the pointer is on.
+    warm_row: Option<u64>,
+    warm_tab: Option<u64>,
     renaming: Option<Renaming>,
     /// The window has no room for the list beside a note, so it hides by itself.
     narrow: bool,
@@ -429,12 +463,15 @@ impl Workspace {
                     this.reload_settings(window, cx);
                     this.reload_themes(window, cx);
                     this.reload_shortcuts(cx);
+                    if this.screen.is_some() {
+                        this.look_at_login(cx);
+                    }
                     this.look_at_disk(cx);
                 } else {
                     this.close_context_menu(window, cx);
                     this.stop_asking(window, cx);
-                    this.save(cx);
-                    this.keep_place(cx);
+                    this.on_each(|this| this.save(cx));
+                    this.keep_places(cx);
                     this.remember();
                 }
             }),
@@ -460,7 +497,7 @@ impl Workspace {
             folder: None,
             notes: Vec::new(),
             listed: Vec::new(),
-            held: None,
+            held: Vec::new(),
             tree: Vec::new(),
             on_folder: None,
             menu_focus: cx.focus_handle(),
@@ -501,7 +538,17 @@ impl Workspace {
             trashed: None,
             offer: None,
             note: None,
+            other: None,
+            behind: false,
+            remember_soon: false,
             opening: None,
+            at_login: Default::default(),
+            asking_login: None,
+            gone: None,
+            columns: columns::Columns::default(),
+            picked: false,
+            warm_row: None,
+            warm_tab: None,
             renaming: None,
             narrow: false,
             list_over: false,
@@ -523,17 +570,27 @@ impl Workspace {
             _subscriptions: subscriptions,
         };
         window.focus(&this.focus, cx);
-        let remembered = (this.state.folder.clone(), this.state.note.clone());
-        let (folder, note) = match open {
-            Some(path) if path.is_dir() => (Some(path), None),
-            Some(path) => (path.parent().map(Path::to_owned), Some(path)),
-            None => remembered,
+        let remembered = std::mem::take(&mut this.state.open);
+        let (folder, open) = match open {
+            Some(path) if path.is_dir() => (Some(path), Open::default()),
+            Some(path) => (path.parent().map(Path::to_owned), Open::only(path)),
+            // A file from before there were tabs has one note.
+            None if remembered.is_empty() => {
+                let note = this.state.note.clone();
+                let open = note.map(Open::only).unwrap_or_default();
+                (this.state.folder.clone(), open)
+            }
+            None => (this.state.folder.clone(), remembered),
         };
         if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
-            // Show the note first. The list can follow a moment later.
-            let kept = |note: &Path| recovery::read(&this.paths.recovery, note).is_some();
-            if let Some(note) = note.filter(|note| note.is_file() || kept(note)) {
-                this.open_first(note, window, cx);
+            // Show the notes first. The list can follow a moment later.
+            let recovery = &this.paths.recovery;
+            this.state.open = open;
+            this.state
+                .open
+                .keep(|note| note.is_file() || recovery::read(recovery, note).is_some());
+            if !this.state.open.is_empty() {
+                this.open_first(window, cx);
             }
             this.show_folder(folder, window, cx);
         }
@@ -661,8 +718,7 @@ impl Workspace {
             };
             let Some(folder) = folder else { return };
             Self::when_put_away(&this, cx, |this, window, cx| {
-                this.opening = None;
-                this.let_go(cx);
+                this.close_all(cx);
                 this.notes.clear();
                 this.library = Library::default();
                 this.library_read = false;
@@ -689,9 +745,11 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 match found {
                     Ok(notes) => {
-                        let open = this.note.as_ref().map(|note| &note.path);
                         this.kept = notes;
-                        this.kept.retain(|path| Some(path) != open);
+                        this.kept.retain(|path| {
+                            let shown = [&this.note, &this.other].into_iter().flatten();
+                            !shown.into_iter().any(|note| note.path == *path)
+                        });
                     }
                     Err(error) => {
                         this.say(format!(
@@ -727,16 +785,15 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let (folder, taken) = look.await;
             this.update_in(cx, |this, window, cx| {
-                if this.open_file(&file).is_none() {
-                    return;
-                }
-                if !folder {
-                    this.save_as(&SaveAs, window, cx);
-                } else if taken {
-                    this.keep_both(window, cx);
-                } else {
-                    this.keep_mine(cx);
-                }
+                this.on_file(&file, |this| {
+                    if !folder {
+                        this.save_as(&SaveAs, window, cx);
+                    } else if taken {
+                        this.keep_both(window, cx);
+                    } else {
+                        this.keep_mine(cx);
+                    }
+                });
             })
             .ok();
         })
@@ -749,191 +806,8 @@ impl Workspace {
         self.go_to(path, true, window, cx);
     }
 
-    /// Reads a note and puts it on screen. Until it is there, and until the words
-    /// of the one before it are safe, that one stays and can still be written in.
     fn go_to(&mut self, path: &Path, to_page: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(note) = &self.note
-            && note.path == path
-        {
-            self.opening = None;
-            if to_page {
-                window.focus(&note.editor.focus_handle(cx), cx);
-            }
-            cx.notify();
-            return;
-        }
-        if let Some(opening) = &mut self.opening
-            && opening.path == path
-        {
-            opening.to_page |= to_page;
-            return;
-        }
-        let task = cx.spawn_in(window, {
-            let path = path.to_owned();
-            async move |this, cx| {
-                loop {
-                    if !Self::put_away(&this, cx).await {
-                        let stay = |this: &mut Self, cx: &mut Context<Self>| {
-                            this.opening = None;
-                            cx.notify();
-                        };
-                        this.update(cx, stay).ok();
-                        return;
-                    }
-                    let Ok(load) = this.update(cx, |this, cx| this.load(path.clone(), cx)) else {
-                        return;
-                    };
-                    let loaded = load.await;
-                    let shown = this.update_in(cx, |this, window, cx| {
-                        // More may have been written in the meantime.
-                        let ready = this.note.as_ref().is_none_or(|note| note.can_go(cx));
-                        if ready {
-                            this.show(&path, loaded, window, cx);
-                        }
-                        ready
-                    });
-                    if shown.unwrap_or(true) {
-                        return;
-                    }
-                }
-            }
-        });
-        self.opening = Some(Opening {
-            path: path.to_owned(),
-            to_page,
-            found: None,
-            _task: task,
-        });
-        cx.notify();
-    }
-
-    fn load(&self, path: PathBuf, cx: &mut Context<Self>) -> Task<Loaded> {
-        let recovery = self.paths.recovery.clone();
-        cx.background_spawn(async move {
-            Loaded {
-                recovered: recovery::read(&recovery, &path),
-                file: NoteFile::open(&path),
-            }
-        })
-    }
-
-    /// The note the window opens with, there from the first frame unless the disk
-    /// is slow.
-    fn open_first(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let load = self.load(path.clone(), cx);
-        let executor = cx.foreground_executor().clone();
-        match executor.block_with_timeout(FIRST_NOTE_WITHIN, load) {
-            Ok(loaded) => self.show(&path, loaded, window, cx),
-            Err(load) => {
-                let task = cx.spawn_in(window, {
-                    let path = path.clone();
-                    async move |this, cx| {
-                        let loaded = load.await;
-                        let show =
-                            |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                                this.show(&path, loaded, window, cx);
-                            };
-                        this.update_in(cx, show).ok();
-                    }
-                });
-                self.opening = Some(Opening {
-                    path,
-                    to_page: true,
-                    found: None,
-                    _task: task,
-                });
-            }
-        }
-    }
-
-    fn show(&mut self, path: &Path, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
-        let opening = self.opening.take();
-        let found = opening.as_ref().and_then(|opening| opening.found.clone());
-        let to_page = opening.is_none_or(|opening| opening.to_page);
-        let Loaded { file, recovered } = loaded;
-        let mut trouble = None;
-        let file = match file {
-            Ok(file) => file,
-            Err(_) if recovered.is_some() => {
-                trouble = Some(Trouble::Orphaned);
-                NoteFile::without_a_file(path)
-            }
-            Err(error) => {
-                let title = store::title(path);
-                self.say(format!("Can't open \u{201c}{title}\u{201d}: {error}"));
-                cx.notify();
-                return;
-            }
-        };
-        let to_page = to_page
-            || self
-                .note
-                .as_ref()
-                .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
-        // The finder keeps the keyboard, and gives it to the page when it closes.
-        // So do the settings.
-        let to_page = to_page && self.finder.is_none() && self.screen.is_none();
-        self.let_go(cx);
-        self.over(About::Other);
-        let editor = cx.new(|cx| {
-            let mut editor = Editor::note(file.text().clone(), window, cx);
-            editor.set_placeholder("Start writing");
-            editor.set_formatted(!self.state.source, cx);
-            editor.set_quiet(self.quiet, cx);
-            if let Some(place) = self.state.place(path) {
-                editor.restore_place(as_kept(place));
-            }
-            editor
-        });
-        self.kept.retain(|kept| kept != path);
-        match recovered {
-            Some(text) if text != *file.text() => {
-                editor.update(cx, |editor, cx| editor.reload(&text, cx));
-                trouble.get_or_insert(Trouble::Recovered);
-            }
-            Some(_) => recovery::clear(&self.paths.recovery, path),
-            None => {}
-        }
-        let edits = cx.subscribe(&editor, |this, _, event, cx| match event {
-            EditorEvent::Edited => {
-                this.show_all();
-                this.schedule_save(cx);
-            }
-            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
-            EditorEvent::Pictures(pictures) => this.take_pictures(pictures.clone(), cx),
-        });
-        if let Some(place) = &found {
-            editor.update(cx, |editor, _| editor.go_to_place(place));
-        }
-        if self.find_bar.is_some() {
-            let query = Query::new(&self.words);
-            editor.update(cx, |editor, cx| editor.find(query, None, cx));
-        }
-        if to_page {
-            window.focus(&editor.focus_handle(cx), cx);
-        }
-        self.link_bar = None;
-        self.note = Some(OpenNote {
-            path: path.to_owned(),
-            file: Arc::new(Mutex::new(file)),
-            editor,
-            saved: 0,
-            safe: 0,
-            dirty_since: None,
-            trouble,
-            aside: None,
-            autosave: None,
-            retry: None,
-            tries: 0,
-            _edits: edits,
-        });
-        self.fade_in(cx);
-        // The note before it goes to where its date puts it.
-        self.sort();
-        self.relist();
-        self.scroll_to(path, ScrollStrategy::Nearest);
-        self.path_changed(window, cx);
-        cx.notify();
+        self.open_at(path, Spot::Here, to_page, window, cx);
     }
 
     fn path_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -945,85 +819,23 @@ impl Workspace {
             note.editor
                 .update(cx, |editor, cx| editor.set_folder(folder, root, cx));
         }
-        match &path {
-            Some(path) => window.set_window_title(&store::title(path)),
-            None => window.set_window_title("notanib"),
+        if !self.behind {
+            match &path {
+                Some(path) => window.set_window_title(&store::title(path)),
+                None => window.set_window_title("notanib"),
+            }
+            window.set_document_path(path.as_deref());
+            self.state.note = path;
         }
-        window.set_document_path(path.as_deref());
-        self.state.note = path;
         self.remember();
     }
 
-    /// Takes the note off the screen, once its words are safe.
-    fn let_go(&mut self, cx: &mut Context<Self>) {
-        if let Some(note) = self.note.take() {
-            self.state.keep_place(kept(&note, cx));
-            if note.dirty(cx) {
-                // In the recovery folder, and not in the file.
-                self.kept.push(note.path);
-            }
+    fn keep_places(&mut self, cx: &App) {
+        let places: Vec<_> = self.notes_shown().map(|note| kept(note, cx)).collect();
+        // The one that is written in is the latest.
+        for place in places.into_iter().rev() {
+            self.state.keep_place(place);
         }
-    }
-
-    fn keep_place(&mut self, cx: &App) {
-        if let Some(note) = &self.note {
-            self.state.keep_place(kept(note, cx));
-        }
-    }
-
-    /// Saves the note until nothing in it is unsaved. Text that can't be saved
-    /// goes to the recovery folder. If even that fails the answer is no, and the
-    /// note has to stay.
-    async fn put_away(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
-        let mut tried = false;
-        loop {
-            let saving = this.update(cx, |this, cx| {
-                let note = this.note.as_ref()?;
-                // Text the disk refused before gets one more chance.
-                let refused = matches!(note.trouble, Some(Trouble::Failed(_)));
-                let done = note.can_go(cx) && (tried || !refused);
-                if done { None } else { this.write_out(cx) }
-            });
-            match saving {
-                Ok(Some(saved)) => {
-                    if !saved.await.unwrap_or(false) {
-                        return false;
-                    }
-                }
-                Ok(None) => return true,
-                Err(_) => return false,
-            }
-            tried = true;
-        }
-    }
-
-    /// Puts the note away, then does something else with the window.
-    async fn when_put_away(
-        this: &WeakEntity<Self>,
-        cx: &mut AsyncWindowContext,
-        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
-    ) {
-        let mut then = Some(then);
-        while then.is_some() && Self::put_away(this, cx).await {
-            let went = this.update_in(cx, |this, window, cx| {
-                if this.note.as_ref().is_none_or(|note| note.can_go(cx))
-                    && let Some(then) = then.take()
-                {
-                    then(this, window, cx);
-                }
-            });
-            if went.is_err() {
-                return;
-            }
-        }
-    }
-
-    /// The open note, if it is still the one with this file. A path can change
-    /// while the disk works.
-    fn open_file(&mut self, file: &Arc<Mutex<NoteFile>>) -> Option<&mut OpenNote> {
-        self.note
-            .as_mut()
-            .filter(|note| Arc::ptr_eq(&note.file, file))
     }
 
     // Saving.
@@ -1032,9 +844,11 @@ impl Workspace {
         let Some(note) = &mut self.note else { return };
         let since = *note.dirty_since.get_or_insert_with(Instant::now);
         let wait = SAVE_AFTER.min(SAVE_WITHIN.saturating_sub(since.elapsed()));
+        let file = note.file.clone();
         note.autosave = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            this.update(cx, |this, cx| this.save(cx)).ok();
+            this.update(cx, |this, cx| this.on_file(&file, |this| this.save(cx)))
+                .ok();
         }));
         cx.notify();
     }
@@ -1067,11 +881,13 @@ impl Workspace {
             let safe = outcome.unkept.is_none();
             this.update(cx, |this, cx| {
                 this.redate(&file, outcome.written);
-                if let Some(note) = this.open_file(&file) {
-                    note.settle(outcome, version, blocked);
+                this.on_file(&file, |this| {
+                    if let Some(note) = &mut this.note {
+                        note.settle(outcome, version, blocked);
+                    }
                     this.try_again_later(cx);
                     cx.notify();
-                }
+                });
             })
             .ok();
             let _ = sender.send(safe);
@@ -1082,9 +898,12 @@ impl Workspace {
 
     /// Moves the note in the list after a save, which needs no look at the disk.
     fn redate(&mut self, file: &Arc<Mutex<NoteFile>>, written: Option<Stamp>) {
-        let Some(path) = self.open_file(file).map(|note| note.path.clone()) else {
+        let mut shown = self.notes_shown();
+        let Some(note) = shown.find(|note| Arc::ptr_eq(&note.file, file)) else {
             return;
         };
+        let path = note.path.clone();
+        drop(shown);
         if let Some(written) = written
             && let Some(entry) = self.notes.iter_mut().find(|entry| entry.path == path)
         {
@@ -1098,6 +917,12 @@ impl Workspace {
     /// Saves before returning, for when the note or the app is going away.
     /// False means the text is still nowhere but in memory.
     pub fn flush(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut safe = true;
+        self.on_each(|this| safe &= this.flush_note(cx));
+        safe
+    }
+
+    fn flush_note(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(note) = &mut self.note else {
             return true;
         };
@@ -1133,18 +958,18 @@ impl Workspace {
         }
         let wait = (RETRY_AFTER * 2_u32.pow(note.tries.min(10))).min(RETRY_WITHIN);
         note.tries += 1;
+        let file = note.file.clone();
         note.retry = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |this, cx| {
-                let reading = this
-                    .note
-                    .as_ref()
-                    .is_some_and(|note| matches!(note.trouble, Some(Trouble::Unreadable(_))));
-                if reading {
-                    this.look_at_note(cx);
-                } else {
-                    this.save(cx);
-                }
+                this.on_file(&file, |this| {
+                    let trouble = this.note.as_ref().and_then(|note| note.trouble.as_ref());
+                    if matches!(trouble, Some(Trouble::Unreadable(_))) {
+                        this.look_at_note(cx);
+                    } else {
+                        this.save(cx);
+                    }
+                });
             })
             .ok();
         }));
@@ -1193,11 +1018,11 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok(path) => {
-                        if let Some(note) = this.open_file(&file) {
-                            note.path = path;
+                        this.on_file(&file, |this| {
+                            this.moved_to(&path);
                             this.now_saved(version, cx);
                             this.path_changed(window, cx);
-                        }
+                        });
                         this.scan(cx);
                     }
                     Err(error) => this.say(format!("Couldn't save there: {error}")),
@@ -1207,6 +1032,19 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// The note has another file now, and its tab goes by that.
+    fn moved_to(&mut self, path: &Path) {
+        if let Some(note) = &mut self.note {
+            self.state.open.renamed(&note.path, path);
+            for strip in &mut self.columns.strips {
+                strip.renamed(&note.path, path);
+            }
+            note.path = path.to_owned();
+            // Saved over the note beside it, which is this one now.
+            self.other.take_if(|other| other.path == path);
+        }
     }
 
     /// The file holds this version, and whatever was wrong is over.
@@ -1224,19 +1062,21 @@ impl Workspace {
 
     /// Something changed in the folder. Our own saves are nothing new.
     fn noticed(&mut self, changed: Option<Vec<PathBuf>>, cx: &mut Context<Self>) {
-        let file = match (&changed, &self.note) {
-            (Some(_), Some(note)) => note.file.clone(),
-            _ => return self.look_at_disk(cx),
+        let files: Vec<_> = self.notes_shown().map(|note| note.file.clone()).collect();
+        let Some(changed) = changed.filter(|_| !files.is_empty()) else {
+            return self.look_at_disk(cx);
         };
         let ours = cx.background_spawn(async move {
-            let file = lock(&file);
-            // Events have links resolved.
-            let path = file.path().canonicalize().ok();
-            let only_it = changed
-                .iter()
-                .flatten()
-                .all(|changed| Some(changed) == path.as_ref());
-            only_it && file.is_as_written()
+            let mut known = HashSet::new();
+            for file in &files {
+                let file = lock(file);
+                if !file.is_as_written() {
+                    return false;
+                }
+                // Events have links resolved.
+                known.extend(file.path().canonicalize().ok());
+            }
+            changed.iter().all(|changed| known.contains(changed))
         });
         cx.spawn(async move |this, cx| {
             if !ours.await {
@@ -1246,10 +1086,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Checks the folder and the open note against the disk.
+    /// Checks the folder and the notes on screen against the disk.
     fn look_at_disk(&mut self, cx: &mut Context<Self>) {
         self.scan(cx);
-        self.look_at_note(cx);
+        self.on_each(|this| this.look_at_note(cx));
     }
 
     fn look_at_note(&mut self, cx: &mut Context<Self>) {
@@ -1271,8 +1111,10 @@ impl Workspace {
         });
         cx.spawn(async move |this, cx| {
             let found = look.await;
-            this.update(cx, |this, cx| this.found(&file, found, cx))
-                .ok();
+            this.update(cx, |this, cx| {
+                this.on_file(&file, |this| this.found(found, cx));
+            })
+            .ok();
         })
         .detach();
     }
@@ -1298,8 +1140,8 @@ impl Workspace {
         true
     }
 
-    fn found(&mut self, file: &Arc<Mutex<NoteFile>>, disk: Disk, cx: &mut Context<Self>) {
-        let Some(note) = self.open_file(file) else {
+    fn found(&mut self, disk: Disk, cx: &mut Context<Self>) {
+        let Some(note) = &mut self.note else {
             return;
         };
         let dirty = note.dirty(cx);
@@ -1362,17 +1204,18 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             this.update(cx, |this, cx| {
-                let Some(note) = this.open_file(&file) else {
-                    return;
-                };
-                match result {
+                this.on_file(&file, |this| match result {
                     Ok(()) => {
                         this.now_saved(version, cx);
                         // It may be back in the folder, or new in it.
                         this.scan(cx);
                     }
-                    Err(error) => note.aside = Some(format!("Couldn't save: {error}.")),
-                }
+                    Err(error) => {
+                        if let Some(note) = &mut this.note {
+                            note.aside = Some(format!("Couldn't save: {error}."));
+                        }
+                    }
+                });
                 cx.notify();
             })
             .ok();
@@ -1392,17 +1235,15 @@ impl Workspace {
                 });
                 let loaded = load.await;
                 let done = this.update(cx, |this, cx| {
-                    if this.open_file(&file).is_none() {
-                        return true;
-                    }
-                    cx.notify();
-                    match loaded {
+                    let taken = this.on_file(&file, |this| match loaded {
                         Ok(contents) => this.take(contents, cx),
                         Err(error) => {
                             this.say(format!("Can't read the file: {error}"));
                             true
                         }
-                    }
+                    });
+                    cx.notify();
+                    taken.unwrap_or(true)
                 });
                 if done.unwrap_or(true) {
                     return;
@@ -1433,12 +1274,14 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok(copy) => {
-                        if let Some(note) = this.open_file(&file) {
-                            note.path = copy.path().to_owned();
-                            note.file = Arc::new(Mutex::new(copy));
+                        this.on_file(&file, |this| {
+                            this.moved_to(copy.path());
+                            if let Some(note) = &mut this.note {
+                                note.file = Arc::new(Mutex::new(copy));
+                            }
                             this.now_saved(version, cx);
                             this.path_changed(window, cx);
-                        }
+                        });
                         this.scan(cx);
                     }
                     Err(error) => this.say(format!("Couldn't save a copy: {}", store::why(&error))),
@@ -1453,8 +1296,8 @@ impl Workspace {
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(note) = self.note.take() {
             recovery::clear(&self.paths.recovery, &note.path);
+            self.drop_note(&note.path, true, window, cx);
         }
-        self.path_changed(window, cx);
         self.focus_note(window, cx);
         cx.notify();
     }
@@ -1573,9 +1416,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let file = self
-            .note
-            .as_ref()
-            .filter(|note| note.path == path)
+            .notes_shown()
+            .find(|note| note.path == path)
             .map(|note| note.file.clone());
         let recovery = self.paths.recovery.clone();
         let work = cx.background_spawn({
@@ -1607,7 +1449,7 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok(renamed) => {
-                        if let Some(held) = this.held.as_mut().filter(|held| held.0 == path) {
+                        if let Some(held) = this.held.iter_mut().find(|held| held.0 == path) {
                             held.0.clone_from(&renamed);
                         }
                         let hits = this.search.iter_mut().flat_map(|search| &mut search.hits);
@@ -1639,11 +1481,15 @@ impl Workspace {
                                 place.note.clone_from(&renamed);
                             }
                         }
-                        if let Some(file) = &file
-                            && let Some(note) = this.open_file(file)
-                        {
-                            note.path = renamed;
-                            this.path_changed(window, cx);
+                        this.state.open.renamed(&path, &renamed);
+                        for strip in &mut this.columns.strips {
+                            strip.renamed(&path, &renamed);
+                        }
+                        if let Some(file) = &file {
+                            this.on_file(file, |this| {
+                                this.moved_to(&renamed);
+                                this.path_changed(window, cx);
+                            });
                         }
                         this.remember();
                         this.scan(cx);
@@ -1911,7 +1757,12 @@ impl Workspace {
         }
     }
 
-    fn remember(&self) {
+    fn remember(&mut self) {
+        if self.behind {
+            // The pages are the wrong way round for a moment.
+            self.remember_soon = true;
+            return;
+        }
         if let Err(error) = self.state.save(&self.paths) {
             log::warn!("couldn't remember the window: {error}");
         }
@@ -1919,7 +1770,7 @@ impl Workspace {
 
     /// For the window's own close button.
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.keep_place(cx);
+        self.keep_places(cx);
         let bounds = window.window_bounds().get_bounds();
         self.state.window = Some([
             bounds.origin.x.into(),
@@ -2013,12 +1864,17 @@ struct Notice {
     /// It is about words that aren't in their file.
     alarm: bool,
     buttons: &'static [NoticeButton],
+    /// The page it is about, of two.
+    side: Option<usize>,
 }
 
 impl PartialEq for Notice {
     fn eq(&self, other: &Self) -> bool {
         let names = |it: &Self| it.buttons.iter().map(|button| button.0).collect::<Vec<_>>();
-        self.text == other.text && self.alarm == other.alarm && names(self) == names(other)
+        self.side == other.side
+            && self.text == other.text
+            && self.alarm == other.alarm
+            && names(self) == names(other)
     }
 }
 
@@ -2085,7 +1941,7 @@ impl Render for Workspace {
             window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
         }
         let theme = Theme::get(cx);
-        let dirty = self.note.as_ref().is_some_and(|note| note.dirty(cx));
+        let dirty = self.notes_shown().any(|note| note.dirty(cx));
         window.set_window_edited(dirty);
         self.narrow = self.is_narrow(window);
         self.list_over &= self.narrow;
@@ -2093,13 +1949,16 @@ impl Render for Workspace {
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
         self.keep_context_menu(window, cx);
         self.now = self.set_moving(window, cx);
+        self.set_columns(window, cx);
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
+        // One that is about a page is over that page, when there are two.
+        let side = notice.as_ref().and_then(|(notice, ..)| notice.side);
         let mut notice = notice.map(|seen| self.draw_notice(seen, theme, cx));
         let now = self.now;
         let settings = self.settings_page(&mut notice, theme, window, cx);
         // Under the settings, once they are all there, nothing is drawn.
         let page = if self.screen.is_none() || now.screen < 1. {
-            Some(self.page(notice, theme, window, cx))
+            Some(self.page(notice, side, theme, window, cx))
         } else {
             self.rows.away();
             None
@@ -2122,7 +1981,8 @@ impl Render for Workspace {
         } else {
             Self::page_keys(el.key_context("Workspace").aria_label("notanib"), cx)
         };
-        let finder = self.finder.as_ref().map(|open| open.finder.clone());
+        let over = self.finder.as_ref().filter(|_| !self.is_picking());
+        let finder = over.map(|open| open.finder.clone());
         let finder = self.finders.follow(finder, motion::PANEL, window, cx);
         let context = self.context_menu(theme, window, cx);
         el.child(self.title_bar(theme, cx))
@@ -2154,6 +2014,7 @@ impl Workspace {
     fn page(
         &mut self,
         notice: Option<AnyElement>,
+        side: Option<usize>,
         theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2177,7 +2038,7 @@ impl Workspace {
             self.rows.away();
             None
         };
-        let (beside, over) = if self.narrow {
+        let (beside, list_over) = if self.narrow {
             (None, list)
         } else {
             let place = |list| {
@@ -2191,30 +2052,6 @@ impl Workspace {
             };
             (list.map(place), None)
         };
-        // The page has its new width from the first frame, so its lines break
-        // once, and their start glides from where it was to where it will be.
-        let mut page = whole;
-        if !self.narrow && self.folder.is_some() && self.list_shown() {
-            page -= px(self.width);
-        }
-        let there = if page == whole {
-            now.list == 0.
-        } else {
-            now.list == 1. && now.width == self.width
-        };
-        let aside = if self.narrow || there {
-            px(0.)
-        } else {
-            let height = window.viewport_size().height;
-            let typography = Typography::get(cx);
-            let start = |width| {
-                let page = Page::new(&typography, gpui::size(width, height), false, window);
-                (width - page.width) / 2.
-            };
-            let (alone, beside) = (start(whole), start(whole - px(now.width)));
-            let place = alone + (beside - alone) * now.list;
-            window.pixel_snap(place - start(page))
-        };
         let find = self.find_line(cx);
         let find = self.find_bars.follow(find, motion::NOTICE, window, cx);
         let find = find.map(|seen| self.find_bar(seen, theme, cx));
@@ -2223,7 +2060,15 @@ impl Workspace {
         let link = link.map(|seen| self.link_bar(seen, theme, cx));
         let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
         let (bar, menu) = self.format_bar(theme, window, cx).unzip();
-        let (count, count_place) = self.count_at_foot(theme, window, cx).unzip();
+        let whole = if self.narrow { whole } else { whole - out };
+        let count = self.count_at_foot(f32::from(whole), theme, window, cx);
+        let at = self.state.open.at();
+        let (over, mut news) = match (notice, side) {
+            (Some(notice), Some(side)) => (None, vec![(side, notice)]),
+            (notice, _) => (notice, Vec::new()),
+        };
+        news.extend(find.into_iter().chain(link).map(|el| (at, el)));
+        let pages = self.draw_columns(whole, news, theme, window, cx);
         // Gone before the settings come, as they share a place.
         let strength = (1. - now.screen * 2.2).clamp(0., 1.);
         let el = div()
@@ -2240,38 +2085,13 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .children(notice)
-                    .children(find)
-                    .children(link)
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left(aside)
-                                    .w(page)
-                                    .h_full()
-                                    .when(now.page < 1., |el| el.opacity(now.page))
-                                    .child(match &self.note {
-                                        Some(note) => note.editor.clone().into_any_element(),
-                                        None => match self.empty_for() {
-                                            Some(why) => self.empty(why, theme, window, cx),
-                                            None => div().into_any_element(),
-                                        },
-                                    }),
-                            )
-                            .children(self.ribbon(page, theme, window, cx)),
-                    )
-                    .children(count_place)
+                    .children(over)
+                    .child(pages)
                     .children(bar)
-                    .children(count.flatten())
+                    .children(count)
                     .children(menu.flatten()),
             )
-            .children(over)
+            .children(list_over)
             .children(edge);
         unless(self.screen.is_none(), el)
     }
@@ -2318,6 +2138,18 @@ impl Workspace {
                 this.step(-10, window, cx);
             }))
             .on_action(cx.listener(Self::find_note))
+            .on_action(cx.listener(Self::new_tab))
+            .on_action(cx.listener(Self::two_pages))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tabs(1, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| this.step_tabs(-1, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &LeftPage, window, cx| this.go_to_side(0, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &RightPage, window, cx| this.go_to_side(1, window, cx)),
+            )
+            .on_action(cx.listener(Self::open_row_beside))
+            .on_action(cx.listener(Self::do_for_note))
             .on_action(cx.listener(Self::find_in_note))
             .on_action(cx.listener(|this, _: &FindNext, window, cx| {
                 this.find_again(true, window, cx);
@@ -2406,8 +2238,15 @@ impl Workspace {
     /// One quiet line above the note, only when there is something to decide or
     /// to know.
     fn notice(&self) -> Option<Notice> {
-        let trouble = self.note.as_ref().and_then(|note| note.trouble.as_ref());
-        let aside = self.note.as_ref().and_then(|note| note.aside.as_ref());
+        let at = self.state.open.at();
+        let news = |note: &&OpenNote| note.trouble.is_some() || note.aside.is_some();
+        let (note, side) = match (self.note.as_ref(), self.other.as_ref().filter(news)) {
+            (note, Some(other)) if note.filter(news).is_none() => (Some(other), 1 - at),
+            (note, _) => (note, at),
+        };
+        let trouble = note.and_then(|note| note.trouble.as_ref());
+        let aside = note.and_then(|note| note.aside.as_ref());
+        let side = (trouble.is_some() && self.state.open.is_two()).then_some(side);
         let text: SharedString = match trouble {
             Some(Trouble::Changed) => {
                 "This note was changed by another program while you were writing.".into()
@@ -2496,6 +2335,7 @@ impl Workspace {
             text,
             alarm,
             buttons,
+            side,
         })
     }
 
@@ -2507,7 +2347,7 @@ impl Workspace {
     ) -> AnyElement {
         let this = cx.weak_entity();
         let text = notice.text.clone();
-        let alarm = notice.alarm;
+        let (alarm, side) = (notice.alarm, notice.side);
         let says = swap("says", notice, motion::MENU, move |notice| {
             let theme = if notice.alarm {
                 theme.on_alarm()
@@ -2521,7 +2361,13 @@ impl Workspace {
                     // is the text's.
                     .when(notice.alarm, |el| el.bg(theme.hover))
                     .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| press(this, window, cx)).ok();
+                        this.update(cx, |this, cx| {
+                            if let Some(side) = side {
+                                this.turn(side, window, cx);
+                            }
+                            press(this, window, cx);
+                        })
+                        .ok();
                     })
             });
             div()
@@ -2704,6 +2550,8 @@ fn button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful
 #[path = "workspace_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+mod columns_tests;
 #[cfg(test)]
 #[path = "workspace/context_menu_tests.rs"]
 mod context_menu_tests;

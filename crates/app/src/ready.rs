@@ -7,7 +7,7 @@ use crate::config::{Paths, State};
 use crate::open_desk;
 use crate::shortcuts::Shortcuts;
 use crate::workspace::{NewThought, OpenFolder, OpenSettings, OpenToday, Workspace, slip};
-use gpui::{Action, App, WindowHandle};
+use gpui::{Action, App, Context, Window, WindowHandle};
 use std::path::PathBuf;
 
 /// notanib's window, if it is open.
@@ -363,6 +363,22 @@ mod mac {
             assert!(keys("ctrl+é").is_none());
         }
     }
+}
+
+/// Closes a tab, if there are several, and else the window.
+pub fn close_tab(cx: &mut App) {
+    cx.defer(|cx| {
+        let closed = cx.active_window().and_then(|window| {
+            let window = window.downcast::<Workspace>()?;
+            let close = |desk: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
+                desk.close_tab(window, cx)
+            };
+            window.update(cx, close).ok()
+        });
+        if closed != Some(true) {
+            close_front(cx);
+        }
+    });
 }
 
 /// Closes a window as its button does. The app stays in the menu bar.

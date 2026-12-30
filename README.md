@@ -25,6 +25,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Opens each note where you left it.
 - Opens today's journal entry with `⌘J`, and starts meetings, projects and [your own templates](docs/TEMPLATES.md) with `⇧⌘N`.
 - Takes down a thought from any program with `⌃⇧Space` on a Mac, [on a slip of paper](docs/QUICK-CAPTURE.md), and waits in the menu bar when its window is closed.
+- Shows two notes side by side, each page with its own tabs, to read one while you write the other.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.
@@ -65,6 +66,11 @@ It has no telemetry and never uses the network.
 | `⇧⌘N` | New note from a template |
 | `⌘J` | Today's journal entry |
 | `⌃⇧Space` (Mac) | A slip of paper for a thought, from any program |
+| `⌥⌘\` | Two notes side by side, or one again |
+| `⌥⌘←`, `⌥⌘→` | Write on the left page, the right page |
+| `⌘T` | Open a note in a new tab |
+| `⇧⌘]`, `⇧⌘[` | Next, previous tab |
+| `⌘↩` in the list | Open the note beside the one that is open |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
 | `⇧⌘F` | Search the notes, in the list |
@@ -92,7 +98,7 @@ It has no telemetry and never uses the network.
 | `⌘+`, `⌘-`, `⌘0` | Text size |
 | `⇧⌥⌘V` | Paste the other way: with its style, or as plain text |
 | `⌘,` | Settings |
-| `⌘W`, `⌘Q` | Close the window, quit |
+| `⌘W`, `⇧⌘W`, `⌘Q` | Close the tab, or the window with only one note open. Close the window. Quit |
 
 In the text, keys do what they do in any Mac text view: `⌥` moves by word and paragraph, `⌘` to the ends of the row and the note, `⇧` selects, and `Home`, `End`, `Page Up` and `Page Down` look around without moving the caret. `⌃L` brings the caret to the middle.
 
@@ -100,7 +106,7 @@ A right-click in the text opens a menu for what is under the pointer: cut, copy 
 
 Pasting brings in only the words. *Paste and Match Style*, in that menu and in Edit, keeps headings, bold, lists and links too, in your note's own fonts. Settings can make that the usual way.
 
-The gear at the top of the window opens Settings. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and whether the foot of the page shows how many words or characters a note has, or how hard it is to read (in English). *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
+The gear at the top of the window opens Settings. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and whether the foot of the page shows how many words or characters a note has, or how hard it is to read (in English). *General* can open notanib when your Mac starts, which it doesn't until you ask. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

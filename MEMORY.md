@@ -111,3 +111,6 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - Templates are left out of the library, so search, tags and ⌘P don't know them. Anything new that goes through `self.notes` has to ask `is_listed` (2026-12-29).
 - The window can now be opened twice in one run. Anything done once for each program run must say so: adding the focus forwarder a second time panicked (2026-12-29). `NOTANIB_BENCH_THOUGHT=1` with the `profiler` feature closes and reopens the window by itself.
 - Copying a new build over a program that has run leaves macOS a broken signature, and it is killed without a word. Delete the old file first.
+- Opening at login goes through the Mac's own `SMAppService`, without a new dependency. It isn't tested: that changes the login items of the Mac it runs on, and tests use a stand-in (2026-12-29).
+- A page must be drawn while it is still zero wide if it has the keyboard, or the first letters typed on it are lost (2026-12-29).
+- Every key draws the list, so anything added to a row is paid for by each letter. A spring in every row cost 0.3 ms. Use `Few` in `ease.rs` for what only one row has (2026-12-29).

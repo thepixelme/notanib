@@ -1,0 +1,647 @@
+//! One page, or two side by side, each with its notes in tabs. Only the notes
+//! that show are read and in memory. `note` is the one that is written in, and
+//! `other` the one beside it.
+
+use super::*;
+use crate::open::{LEFT, RIGHT};
+use futures::future::join_all;
+
+/// What the tabs become, once the notes that will show are there. The tabs may
+/// change meanwhile, so it is worked out again then.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Step {
+    Open(PathBuf, Spot),
+    Close(PathBuf),
+    ClosePage(usize),
+    /// The note goes to the other page, and the second comes in its place.
+    Apart(PathBuf, PathBuf),
+    /// The tabs stay, and the notes in them come.
+    Restore,
+}
+
+impl Step {
+    fn from(&self, open: &Open) -> Open {
+        let mut open = open.clone();
+        match self {
+            Self::Open(note, spot) => open.open(note, *spot),
+            Self::Close(note) => {
+                open.close(note);
+            }
+            Self::ClosePage(side) => open.close_page(*side),
+            Self::Apart(note, before) => {
+                open.open(before, Spot::Here);
+                open.open(note, Spot::Beside);
+            }
+            Self::Restore => {}
+        }
+        open
+    }
+}
+
+/// A note on its way to the screen. The one before it stays until then.
+pub(super) struct Opening {
+    step: Step,
+    /// The note that will be written in.
+    pub path: PathBuf,
+    /// The keyboard goes to the page with it.
+    pub to_page: bool,
+    /// What to select in it.
+    pub found: Option<Range<usize>>,
+    _task: Task<()>,
+}
+
+/// What has to happen before the pages can be as they are planned.
+struct Before {
+    /// These go, so their words have to be safe.
+    leaving: Vec<Arc<Mutex<NoteFile>>>,
+    /// These have to be read.
+    missing: Vec<PathBuf>,
+}
+
+type Read = Vec<(PathBuf, Loaded)>;
+
+impl Workspace {
+    /// The note on a page.
+    pub(super) fn note_on(&self, side: usize) -> Option<&OpenNote> {
+        if side == self.state.open.at() {
+            self.note.as_ref()
+        } else {
+            self.other.as_ref()
+        }
+    }
+
+    /// The notes on screen, the one that is written in first.
+    pub(super) fn notes_shown(&self) -> impl Iterator<Item = &OpenNote> {
+        self.note.iter().chain(&self.other)
+    }
+
+    /// What is on screen and not in its file yet.
+    pub(super) fn ahead(&self, cx: &App) -> Vec<Ahead> {
+        let ahead = self.notes_shown().filter(|note| note.dirty(cx));
+        ahead
+            .map(|note| {
+                let text = note.editor.read(cx).text().to_string();
+                (note.path.clone(), text.into())
+            })
+            .collect()
+    }
+
+    // Doing something with the note beside.
+
+    /// What a note's saving and changing do is written for the one that is
+    /// written in. The other takes its place for as long as that lasts.
+    fn on_other<R>(&mut self, act: impl FnOnce(&mut Self) -> R) -> R {
+        let at = self.state.open.at();
+        let was = std::mem::replace(&mut self.behind, true);
+        std::mem::swap(&mut self.note, &mut self.other);
+        self.state.open.turn(1 - at);
+        let done = act(self);
+        // A note that got another file may be the only one now.
+        self.state.open.turn(at);
+        if self.state.open.is_two() {
+            std::mem::swap(&mut self.note, &mut self.other);
+        }
+        self.behind = was;
+        if !was && std::mem::take(&mut self.remember_soon) {
+            self.remember();
+        }
+        done
+    }
+
+    pub(super) fn on_each(&mut self, mut act: impl FnMut(&mut Self)) {
+        act(self);
+        if self.other.is_some() {
+            self.on_other(act);
+        }
+    }
+
+    /// Does it with the note that has this file, if it is still on screen. A
+    /// path can change while the disk works, and so can the page.
+    pub(super) fn on_file<R>(
+        &mut self,
+        file: &Arc<Mutex<NoteFile>>,
+        act: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        let has = |note: &OpenNote| Arc::ptr_eq(&note.file, file);
+        if self.note.as_ref().is_some_and(has) {
+            Some(act(self))
+        } else if self.other.as_ref().is_some_and(has) {
+            Some(self.on_other(act))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn on_editor<R>(
+        &mut self,
+        editor: &Entity<Editor>,
+        act: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        let mut shown = self.notes_shown();
+        let file = shown.find(|note| note.editor == *editor)?.file.clone();
+        drop(shown);
+        self.on_file(&file, act)
+    }
+
+    // Opening, closing and turning.
+
+    pub(super) fn open_at(
+        &mut self,
+        path: &Path,
+        spot: Spot,
+        to_page: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = &self.state.open;
+        let alone = open
+            .find(path)
+            .is_some_and(|(side, _)| side == open.at() && open.tabs(side).len() == 1);
+        if spot == Spot::Beside && alone {
+            // Beside what, if this is all there is? The one before it.
+            let mut before = self.state.places.iter().map(|place| &place.note);
+            let before = before.find(|note| !open.has(note) && self.is_known(note));
+            return match before.cloned() {
+                Some(before) => {
+                    let step = Step::Apart(path.to_owned(), before);
+                    self.arrange(step, to_page, window, cx);
+                }
+                None if !open.is_two() => self.pick_beside(window, cx),
+                None => {}
+            };
+        }
+        self.arrange(Step::Open(path.to_owned(), spot), to_page, window, cx);
+    }
+
+    fn is_known(&self, path: &Path) -> bool {
+        self.notes.iter().any(|entry| entry.path == path)
+    }
+
+    /// Reads the notes that will show and puts them on screen. Until they are
+    /// there, and until the words of those that go are safe, everything stays,
+    /// and can still be written in.
+    pub(super) fn arrange(
+        &mut self,
+        step: Step,
+        to_page: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(opening) = &mut self.opening
+            && opening.step == step
+        {
+            opening.to_page |= to_page;
+            return;
+        }
+        self.opening = None;
+        self.picked &= matches!(step, Step::Open(_, Spot::Beside));
+        let plan = step.from(&self.state.open);
+        let before = self.before(&plan, cx);
+        if before.leaving.is_empty() && before.missing.is_empty() {
+            self.set_pages(plan, Vec::new(), to_page, None, window, cx);
+            return;
+        }
+        let path = plan.current().unwrap_or(Path::new("")).to_owned();
+        let task = cx.spawn_in(window, {
+            let step = step.clone();
+            async move |this, cx| Self::bring(&this, step, cx).await
+        });
+        self.opening = Some(Opening {
+            step,
+            path,
+            to_page,
+            found: None,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    async fn bring(this: &WeakEntity<Self>, step: Step, cx: &mut AsyncWindowContext) {
+        loop {
+            let before = this.update(cx, |this, cx| {
+                let plan = step.from(&this.state.open);
+                this.before(&plan, cx)
+            });
+            let Ok(Before { leaving, missing }) = before else {
+                return;
+            };
+            for file in &leaving {
+                if !Self::put_away(this, file, cx).await {
+                    let stay = |this: &mut Self, cx: &mut Context<Self>| {
+                        this.opening = None;
+                        cx.notify();
+                    };
+                    this.update(cx, stay).ok();
+                    return;
+                }
+            }
+            let Ok(load) = this.update(cx, |this, cx| this.load(missing, cx)) else {
+                return;
+            };
+            let read = load.await;
+            let done = this.update_in(cx, |this, window, cx| this.finish(&step, read, window, cx));
+            if done.unwrap_or(true) {
+                return;
+            }
+        }
+    }
+
+    fn before(&self, plan: &Open, cx: &App) -> Before {
+        let shown = [LEFT, RIGHT].map(|side| plan.shown(side));
+        let leaving = self
+            .notes_shown()
+            .filter(|note| !shown.contains(&Some(&note.path)));
+        // One that the disk refused gets another chance first.
+        let refused = |note: &OpenNote| matches!(note.trouble, Some(Trouble::Failed(_)));
+        let leaving = leaving.filter(|note| !note.can_go(cx) || refused(note));
+        let live = |path: &Path| self.notes_shown().any(|note| note.path == path);
+        Before {
+            leaving: leaving.map(|note| note.file.clone()).collect(),
+            missing: shown
+                .into_iter()
+                .flatten()
+                .filter(|path| !live(path))
+                .map(Path::to_owned)
+                .collect(),
+        }
+    }
+
+    fn load(&self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Task<Read> {
+        let recovery = self.paths.recovery.clone();
+        let each = paths.into_iter().map(|path| {
+            let recovery = recovery.clone();
+            cx.background_spawn(async move {
+                let loaded = Loaded {
+                    recovered: recovery::read(&recovery, &path),
+                    file: NoteFile::open(&path),
+                };
+                (path, loaded)
+            })
+        });
+        let each: Vec<_> = each.collect();
+        cx.background_spawn(async move { join_all(each).await })
+    }
+
+    /// Puts what was read on screen. False if more has to be done first.
+    fn finish(
+        &mut self,
+        step: &Step,
+        read: Read,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut wanted = false;
+        let mut again = false;
+        for (path, loaded) in &read {
+            let Err(error) = &loaded.file else { continue };
+            if loaded.recovered.is_some() {
+                continue;
+            }
+            let title = store::title(path);
+            self.say(format!("Can't open \u{201c}{title}\u{201d}: {error}"));
+            // Its tab goes, and whatever else was asked for is still wanted.
+            again |= self.state.open.close(path);
+            wanted |= matches!(step, Step::Open(asked, _) if asked == path);
+        }
+        if wanted {
+            self.opening = None;
+            self.remember();
+            cx.notify();
+            return true;
+        }
+        let plan = step.from(&self.state.open);
+        let missing = self.before(&plan, cx).missing;
+        // More may have been written in the meantime, or a tab changed.
+        let shown = [LEFT, RIGHT].map(|side| plan.shown(side));
+        let is_ready = |note: &OpenNote| shown.contains(&Some(&note.path)) || note.can_go(cx);
+        let ready = self.notes_shown().all(is_ready)
+            && missing
+                .iter()
+                .all(|path| read.iter().any(|it| it.0 == *path));
+        if again || !ready {
+            return false;
+        }
+        let opening = self.opening.take();
+        let found = opening.as_ref().and_then(|opening| opening.found.clone());
+        let to_page = opening.is_none_or(|opening| opening.to_page);
+        self.set_pages(plan, read, to_page, found, window, cx);
+        true
+    }
+
+    /// The notes the window opens with, there from the first frame unless the
+    /// disk is slow.
+    pub(super) fn open_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let missing = self.before(&self.state.open, cx).missing;
+        let load = self.load(missing, cx);
+        let executor = cx.foreground_executor().clone();
+        match executor.block_with_timeout(FIRST_NOTE_WITHIN, load) {
+            Ok(read) => {
+                if !self.finish(&Step::Restore, read, window, cx) {
+                    self.arrange(Step::Restore, true, window, cx);
+                }
+            }
+            Err(_) => self.arrange(Step::Restore, true, window, cx),
+        }
+    }
+
+    /// Everything is there: the pages become what was planned.
+    fn set_pages(
+        &mut self,
+        plan: Open,
+        read: Read,
+        to_page: bool,
+        found: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focused = self
+            .notes_shown()
+            .any(|note| note.editor.focus_handle(cx).is_focused(window));
+        // The finder keeps the keyboard, and gives it to the page when it closes.
+        // So do the settings.
+        let to_page = (to_page || focused) && self.finder.is_none() && self.screen.is_none();
+        let same = plan == self.state.open && read.is_empty();
+        if same {
+            if to_page && let Some(note) = &self.note {
+                window.focus(&note.editor.focus_handle(cx), cx);
+            }
+            cx.notify();
+            return;
+        }
+        let was = self.note.as_ref().map(|note| note.editor.clone());
+        self.follow_pages(&plan, cx);
+        let shown = |path: &Path| {
+            [LEFT, RIGHT]
+                .into_iter()
+                .any(|side| plan.shown(side) == Some(path))
+        };
+        let mut live = Vec::new();
+        for note in [self.note.take(), self.other.take()].into_iter().flatten() {
+            if shown(&note.path) {
+                live.push(note);
+            } else {
+                self.let_go_of(note, cx);
+            }
+        }
+        if !read.is_empty() {
+            self.over(About::Other);
+        }
+        for (path, loaded) in read {
+            let known = live.iter().any(|note| note.path == path);
+            if shown(&path) && !known {
+                live.extend(self.make_note(&path, loaded, window, cx));
+            }
+        }
+        let mut take = |path: Option<&Path>| {
+            let ix = live.iter().position(|note| Some(&*note.path) == path)?;
+            Some(live.swap_remove(ix))
+        };
+        self.note = take(plan.current());
+        self.other = take(plan.shown(1 - plan.at()).filter(|_| plan.is_two()));
+        self.state.open = plan;
+        let now = self.note.as_ref().map(|note| note.editor.clone());
+        if was != now {
+            self.link_bar = None;
+            self.tools = None;
+            if self.find_bar.is_some() {
+                if let Some(was) = was {
+                    was.update(cx, |editor, cx| editor.stop_finding(cx));
+                }
+                if let Some(now) = &now {
+                    let query = Query::new(&self.words);
+                    now.update(cx, |editor, cx| editor.find(query, None, cx));
+                }
+            }
+        }
+        if let (Some(place), Some(now)) = (&found, &now) {
+            now.update(cx, |editor, _| editor.go_to_place(place));
+        }
+        if to_page && let Some(now) = &now {
+            window.focus(&now.focus_handle(cx), cx);
+        }
+        // Those before go to where their dates put them.
+        self.sort();
+        self.relist();
+        if let Some(path) = self.note.as_ref().map(|note| note.path.clone()) {
+            self.scroll_to(&path, ScrollStrategy::Nearest);
+        }
+        self.path_changed(window, cx);
+        cx.notify();
+    }
+
+    fn make_note(
+        &mut self,
+        path: &Path,
+        loaded: Loaded,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<OpenNote> {
+        let Loaded { file, recovered } = loaded;
+        let mut trouble = None;
+        let file = match file {
+            Ok(file) => file,
+            Err(_) if recovered.is_some() => {
+                trouble = Some(Trouble::Orphaned);
+                NoteFile::without_a_file(path)
+            }
+            Err(_) => return None,
+        };
+        let editor = cx.new(|cx| {
+            let mut editor = Editor::note(file.text().clone(), window, cx);
+            editor.set_placeholder("Start writing");
+            editor.set_formatted(!self.state.source, cx);
+            editor.set_quiet(self.quiet, cx);
+            // Its pictures are beside it.
+            let folder = path.parent().map(Path::to_owned);
+            editor.set_folder(folder, self.folder.clone(), cx);
+            if let Some(place) = self.state.place(path) {
+                editor.restore_place(as_kept(place));
+            }
+            editor
+        });
+        self.kept.retain(|kept| kept != path);
+        match recovered {
+            Some(text) if text != *file.text() => {
+                editor.update(cx, |editor, cx| editor.reload(&text, cx));
+                trouble.get_or_insert(Trouble::Recovered);
+            }
+            Some(_) => recovery::clear(&self.paths.recovery, path),
+            None => {}
+        }
+        let edits = cx.subscribe(&editor, |this, editor, event, cx| match event {
+            EditorEvent::Edited => {
+                this.on_editor(&editor, |this| {
+                    this.show_all();
+                    this.schedule_save(cx);
+                });
+            }
+            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
+            EditorEvent::Pictures(pictures) => {
+                this.on_editor(&editor, |this| this.take_pictures(pictures.clone(), cx));
+            }
+        });
+        // The keyboard may come to it without the mouse.
+        let id = editor.entity_id();
+        let turns = cx.on_focus(&editor.focus_handle(cx), window, move |this, window, cx| {
+            let other = this.other.as_ref();
+            if other.is_some_and(|note| note.editor.entity_id() == id) {
+                this.turn(1 - this.state.open.at(), window, cx);
+            }
+        });
+        Some(OpenNote {
+            path: path.to_owned(),
+            file: Arc::new(Mutex::new(file)),
+            editor,
+            saved: 0,
+            safe: 0,
+            dirty_since: None,
+            trouble,
+            aside: None,
+            autosave: None,
+            retry: None,
+            tries: 0,
+            _follows: [edits, turns],
+        })
+    }
+
+    /// The tabs as they will be, once what is on its way is there.
+    pub(super) fn tabs_soon(&self) -> Open {
+        let opening = self.opening.as_ref();
+        opening.map_or_else(
+            || self.state.open.clone(),
+            |opening| opening.step.from(&self.state.open),
+        )
+    }
+
+    /// To the next tab of this page, or the one before.
+    pub(super) fn step_tabs(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut open = self.tabs_soon();
+        open.step(by);
+        if let Some(next) = open.current() {
+            self.open_at(next, Spot::Here, true, window, cx);
+        }
+    }
+
+    /// The other page is the one to write on. The keyboard stays where it is.
+    pub(super) fn turn(&mut self, side: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut plan = self.state.open.clone();
+        if side == plan.at() || !plan.turn(side) {
+            return;
+        }
+        self.opening = None;
+        self.set_pages(plan, Vec::new(), false, None, window, cx);
+    }
+
+    /// And the keyboard goes with it.
+    pub(super) fn go_to_side(&mut self, side: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.turn(side, window, cx);
+        self.focus_note(window, cx);
+    }
+
+    /// Takes a note off the screen, once its words are safe.
+    pub(super) fn let_go_of(&mut self, note: OpenNote, cx: &mut Context<Self>) {
+        self.state.keep_place(kept(&note, cx));
+        if note.dirty(cx) {
+            // In the recovery folder, and not in the file.
+            self.kept.push(note.path);
+        }
+    }
+
+    /// Lets go of every note, for another folder.
+    pub(super) fn close_all(&mut self, cx: &mut Context<Self>) {
+        self.opening = None;
+        for note in [self.note.take(), self.other.take()].into_iter().flatten() {
+            self.let_go_of(note, cx);
+        }
+        self.state.open = Open::default();
+        self.gone = None;
+    }
+
+    /// A note that isn't there any more goes with its tab, and what is left takes
+    /// its place. False if nothing is.
+    pub(super) fn drop_note(
+        &mut self,
+        path: &Path,
+        to_page: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.note.take_if(|note| note.path == path);
+        self.other.take_if(|note| note.path == path);
+        let mut plan = self.state.open.clone();
+        plan.close(path);
+        if plan.is_empty() {
+            self.state.open = plan;
+            self.path_changed(window, cx);
+            return false;
+        }
+        self.arrange(Step::Close(path.to_owned()), to_page, window, cx);
+        true
+    }
+
+    // Keeping words safe.
+
+    /// Saves a note until nothing in it is unsaved. Text that can't be saved
+    /// goes to the recovery folder. If even that fails the answer is no, and the
+    /// note has to stay.
+    pub(super) async fn put_away(
+        this: &WeakEntity<Self>,
+        file: &Arc<Mutex<NoteFile>>,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let mut tried = false;
+        loop {
+            let saving = this.update(cx, |this, cx| {
+                this.on_file(file, |this| {
+                    let note = this.note.as_ref()?;
+                    // Text the disk refused before gets one more chance.
+                    let refused = matches!(note.trouble, Some(Trouble::Failed(_)));
+                    let done = note.can_go(cx) && (tried || !refused);
+                    if done { None } else { this.write_out(cx) }
+                })
+                .flatten()
+            });
+            match saving {
+                Ok(Some(saved)) => {
+                    if !saved.await.unwrap_or(false) {
+                        return false;
+                    }
+                }
+                Ok(None) => return true,
+                Err(_) => return false,
+            }
+            tried = true;
+        }
+    }
+
+    /// Puts every note away, then does something else with the window.
+    pub(super) async fn when_put_away(
+        this: &WeakEntity<Self>,
+        cx: &mut AsyncWindowContext,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) {
+        let mut then = Some(then);
+        while then.is_some() {
+            let files = this.update(cx, |this, _| {
+                let files = this.notes_shown().map(|note| note.file.clone());
+                files.collect::<Vec<_>>()
+            });
+            let Ok(files) = files else { return };
+            for file in &files {
+                if !Self::put_away(this, file, cx).await {
+                    return;
+                }
+            }
+            let went = this.update_in(cx, |this, window, cx| {
+                if this.notes_shown().all(|note| note.can_go(cx))
+                    && let Some(then) = then.take()
+                {
+                    then(this, window, cx);
+                }
+            });
+            if went.is_err() {
+                return;
+            }
+        }
+    }
+}

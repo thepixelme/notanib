@@ -127,6 +127,11 @@ impl Moving {
         };
     }
 
+    /// Where it is, or is going.
+    pub fn goal(&self) -> f32 {
+        self.to
+    }
+
     pub fn is_moving(&self) -> bool {
         self.since.is_some()
     }

@@ -17,6 +17,7 @@ actions!(
     app,
     [
         Quit,
+        CloseTab,
         CloseWindow,
         Hide,
         HideOthers,
@@ -61,17 +62,18 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys(bindings);
     // After them, so that a field takes what it needs first.
     cx.bind_keys(fixed());
-    cx.bind_keys(on_a_slip());
+    cx.bind_keys(in_small_places());
     cx.set_global(shortcuts);
     ready::follow_shortcuts(cx);
 }
 
-/// On a slip of paper, where few commands mean anything. A command may have the
-/// same keys everywhere else.
-fn on_a_slip() -> [KeyBinding; 10] {
+/// On a slip of paper and in the list, where few commands mean anything. A
+/// command may have the same keys everywhere else.
+fn in_small_places() -> [KeyBinding; 11] {
     const SLIP: Option<&str> = Some("Slip");
     const THOUGHT: Option<&str> = Some("Slip > Editor");
     [
+        KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("List")),
         KeyBinding::new("escape", CloseSlip, SLIP),
         KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
         KeyBinding::new(main_key!("enter"), KeepThought, SLIP),
@@ -427,6 +429,13 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Find a Note\u{2026}", FindNote),
             MenuItem::action("Show Folder or Tag\u{2026}", ShowFolderOrTag),
+            MenuItem::separator(),
+            MenuItem::action("Two Pages", TwoPages).checked(state.open.is_two()),
+            MenuItem::action("Go to Left Page", LeftPage),
+            MenuItem::action("Go to Right Page", RightPage),
+            MenuItem::action("New Tab\u{2026}", NewTab),
+            MenuItem::action("Next Tab", NextTab),
+            MenuItem::action("Previous Tab", PreviousTab),
             MenuItem::separator(),
             MenuItem::action("Previous Note", PreviousNote),
             MenuItem::action("Next Note", NextNote),

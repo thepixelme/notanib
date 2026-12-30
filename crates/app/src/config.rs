@@ -3,6 +3,7 @@
 //! their own lines and comments as they left them.
 
 use crate::fonts;
+use crate::open::Open;
 use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -397,6 +398,10 @@ const PLACES: usize = 200;
 pub struct State {
     pub folder: Option<PathBuf>,
     pub note: Option<PathBuf>,
+    /// The notes in the tabs. `note` is the one that is written in.
+    pub open: Open,
+    /// How much of the room for two pages the left one has. None is half.
+    pub page_share: Option<f32>,
     pub sidebar_hidden: bool,
     /// None is ours.
     pub sidebar_width: Option<f32>,

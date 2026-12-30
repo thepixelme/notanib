@@ -234,7 +234,7 @@ impl Strip {
     }
 }
 
-fn wide(word: &SharedString, font: &Font, size: f32, window: &Window) -> f32 {
+pub(super) fn wide(word: &SharedString, font: &Font, size: f32, window: &Window) -> f32 {
     let run = TextRun {
         len: word.len(),
         font: font.clone(),
@@ -250,7 +250,11 @@ fn wide(word: &SharedString, font: &Font, size: f32, window: &Window) -> f32 {
 }
 
 /// As much of a word as fits.
-fn cut(word: &SharedString, room: f32, wide: impl Fn(&SharedString) -> f32) -> SharedString {
+pub(super) fn cut(
+    word: &SharedString,
+    room: f32,
+    wide: impl Fn(&SharedString) -> f32,
+) -> SharedString {
     if wide(word) <= room {
         return word.clone();
     }
@@ -765,10 +769,16 @@ pub(super) fn fold(theme: Theme) -> gpui::Hsla {
 
 /// Takes the colour of the text around it, as a word does.
 #[derive(IntoElement)]
-struct Sideways {
+pub(super) struct Sideways {
     word: SharedString,
     long: f32,
     family: SharedString,
+}
+
+impl Sideways {
+    pub(super) fn new(word: SharedString, long: f32, family: SharedString) -> Self {
+        Self { word, long, family }
+    }
 }
 
 impl gpui::RenderOnce for Sideways {
