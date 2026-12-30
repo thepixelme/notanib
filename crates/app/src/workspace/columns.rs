@@ -591,6 +591,18 @@ impl Workspace {
         }
     }
 
+    /// How wide the page is that is written on.
+    pub(super) fn width_of_page(&self, whole: f32) -> f32 {
+        let laid = self.columns.now;
+        if laid.shape == Shape::One {
+            whole
+        } else if self.place_of(self.state.open.at()) == RIGHT {
+            whole * (1. - laid.split)
+        } else {
+            whole * laid.split
+        }
+    }
+
     /// The pages, in the room beside the list.
     pub(super) fn draw_columns(
         &mut self,
@@ -776,7 +788,7 @@ impl Workspace {
         let away = (f32::from(wide) - FOLDED) / (laid.room - 2. * FOLDED).max(1.);
         let fold = if fold { 1. - away.clamp(0., 1.) } else { 0. };
         let strip = (fold > 0.).then(|| self.folded(place, side, fold, theme, window, cx));
-        let count = self.count_place(theme, window);
+        let count = self.statistics_place(theme, window);
         let el = div()
             .id(("column", place))
             .role(Role::Group)

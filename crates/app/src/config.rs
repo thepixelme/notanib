@@ -25,9 +25,9 @@ const TEMPLATE: &str = "\
 # What Paste does with formatted words: \"plain\" or \"match-style\".
 # paste = \"plain\"
 
-# What the foot of the page counts: \"off\", \"words\", \"characters\", \"both\"
-# or, for notes in English, \"reading-level\".
-# word-count = \"off\"
+# What the foot of the page says about a note, any of these: \"words\",
+# \"characters\" and, for notes in English, \"reading-level\".
+# writing-statistics = []
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -39,31 +39,60 @@ pub struct Settings {
     pub code_font_family: String,
     pub line_length: f32,
     pub paste: Pasting,
-    pub word_count: Counting,
+    pub writing_statistics: Statistics,
 }
 
-/// What is at the foot of the page.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+/// What the foot of the page says about a note: any of these, or nothing.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(from = "Vec<Statistic>")]
+pub struct Statistics([bool; 3]);
+
+/// In the order in which they are said.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-pub enum Counting {
-    #[default]
-    Off,
+pub enum Statistic {
     Words,
     Characters,
-    Both,
     /// How hard it is to read, if it is in English.
     ReadingLevel,
 }
 
-impl Counting {
+impl Statistic {
+    pub const ALL: [Self; 3] = [Self::Words, Self::Characters, Self::ReadingLevel];
+
     fn key(self) -> &'static str {
         match self {
-            Self::Off => "off",
             Self::Words => "words",
             Self::Characters => "characters",
-            Self::Both => "both",
             Self::ReadingLevel => "reading-level",
         }
+    }
+}
+
+impl From<Vec<Statistic>> for Statistics {
+    fn from(chosen: Vec<Statistic>) -> Self {
+        Self(Statistic::ALL.map(|one| chosen.contains(&one)))
+    }
+}
+
+impl Statistics {
+    pub fn has(self, one: Statistic) -> bool {
+        self.0[one as usize]
+    }
+
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    /// With one more, or without it.
+    pub fn turn(&mut self, one: Statistic) {
+        self.0[one as usize] ^= true;
+    }
+
+    fn written(self) -> String {
+        let chosen = Statistic::ALL.into_iter().filter(|one| self.has(*one));
+        let keys: Vec<String> = chosen.map(|one| format!("\"{}\"", one.key())).collect();
+        format!("[{}]", keys.join(", "))
     }
 }
 
@@ -116,14 +145,15 @@ impl Default for Settings {
             code_font_family: fonts::CODE.into(),
             line_length: 93.0,
             paste: Pasting::default(),
-            word_count: Counting::default(),
+            writing_statistics: Statistics::default(),
         }
     }
 }
 
 impl Settings {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let settings: Self = toml::from_str(text).map_err(|error| error.message().to_owned())?;
+        let settings: Self =
+            toml::from_str(&renamed(text)).map_err(|error| error.message().to_owned())?;
         Ok(Self {
             font_size: settings.font_size.clamp(8.0, 72.0),
             line_height: settings.line_height.clamp(1.0, 3.0),
@@ -148,7 +178,7 @@ impl Settings {
     /// The file's text with these settings in it, and nothing else changed.
     fn written_into(&self, text: &str) -> Option<String> {
         let before = Self::parse(text).ok()?;
-        let mut text = text.to_owned();
+        let mut text = renamed(text);
         for ((key, old), (_, new)) in before.lines().into_iter().zip(self.lines()) {
             if old != new {
                 text = with_line(&text, key, &new);
@@ -167,7 +197,7 @@ impl Settings {
             ("code-font-family", quoted(&self.code_font_family)),
             ("line-length", self.line_length.to_string()),
             ("paste", quoted(&self.paste.key().to_owned())),
-            ("word-count", quoted(&self.word_count.key().to_owned())),
+            ("writing-statistics", self.writing_statistics.written()),
         ]
     }
 }
@@ -195,6 +225,40 @@ pub fn edit_file(
         .find(|aside| !aside.exists());
     fs::copy(&path, aside.unwrap_or_default())?;
     write(&path, &change(template).ok_or(io::ErrorKind::InvalidData)?)
+}
+
+/// Settings from before 2026-12-30 had one word where any of three can be now.
+/// They are read as what they were, and written the new way.
+fn renamed(text: &str) -> String {
+    const OLD: &str = "word-count";
+    const NEW: &str = "writing-statistics";
+    const EXPLAINED: &str = "\
+# What the foot of the page counts: \"off\", \"words\", \"characters\", \"both\"
+# or, for notes in English, \"reading-level\".
+# word-count = \"off\"
+";
+    let explains = TEMPLATE.rsplit("\n\n").next().unwrap_or_default();
+    let text = text.replace(EXPLAINED, explains);
+    let is_new = text.lines().any(|line| sets(line, NEW));
+    let lines = text.split_inclusive('\n').filter_map(|line| {
+        if !sets(line, OLD) {
+            return Some(line.to_owned());
+        }
+        let (_, old) = line.split_once('=')?;
+        let value = old.trim_start();
+        let said = |word: &str| value.starts_with(&format!("\"{word}\""));
+        let new = match () {
+            _ if said("off") => "[]",
+            _ if said("words") => r#"["words"]"#,
+            _ if said("characters") => r#"["characters"]"#,
+            _ if said("both") => r#"["words", "characters"]"#,
+            _ if said("reading-level") => r#"["reading-level"]"#,
+            _ => return Some(line.to_owned()),
+        };
+        let ending = &line[line.trim_end().len()..];
+        (!is_new).then(|| format!("{NEW} = {new}{}{ending}", comment(old).trim_end()))
+    });
+    lines.collect()
 }
 
 /// Whether a line sets this.
@@ -539,6 +603,34 @@ mod tests {
         assert_eq!(views(text), [Bookmarks, Timeline, Folders]);
         let text = "tab-order = [\"folders\", \"bookmarks\", \"timeline\", \"folders\"]";
         assert_eq!(views(text), [Folders, Bookmarks, Timeline]);
+    }
+
+    #[test]
+    fn what_was_chosen_as_a_word_count_carries_over() {
+        for (old, new) in [
+            ("off", "[]"),
+            ("words", "[\"words\"]"),
+            ("both", "[\"words\", \"characters\"]"),
+            ("reading-level", "[\"reading-level\"]"),
+        ] {
+            let text =
+                format!("font-size = 24\nword-count = \"{old}\"  # mine\npaste = \"plain\"\n");
+            let settings = Settings::parse(&text).unwrap();
+            assert_eq!(settings.writing_statistics.written(), new);
+            let kept = Settings {
+                font_size: 25.,
+                ..settings
+            }
+            .written_into(&text)
+            .unwrap();
+            let lines = format!("writing-statistics = {new}  # mine\npaste = \"plain\"\n");
+            assert_eq!(kept, format!("font-size = 25\n{lines}"));
+        }
+        let both = "word-count = \"both\"\nwriting-statistics = []\n";
+        assert!(Settings::parse(both).unwrap().writing_statistics.is_empty());
+        assert!(Settings::parse("word-count = \"lots\"").is_err());
+        let old = TEMPLATE.replace("writing-statistics = []", "word-count = \"off\"");
+        assert_eq!(Settings::parse(&old).unwrap(), Settings::default());
     }
 
     #[test]

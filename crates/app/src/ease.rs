@@ -2,11 +2,10 @@
 //! comes and goes, what takes another's place, and what slides to a new one.
 
 use crate::motion::{Feel, Moving};
-use crate::theme::Theme;
 use gpui::{
-    AnimationExt, AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Element, ElementId,
-    GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, SharedString,
-    SpringAnimation, Style, Window, div, fill, hsla, point, prelude::*, px, quad, relative, size,
+    AnimationExt, AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hsla,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, SpringAnimation, Style,
+    Window, div, fill, point, prelude::*, px, relative, size,
 };
 use std::cell::Cell;
 use std::panic::Location;
@@ -229,8 +228,8 @@ enum Look {
     Line(Hsla),
     /// A stroke as long and as wide as its mark, in a column.
     Stroke(Hsla),
-    /// A slip of paper behind it, with its edge.
-    Slip(Hsla, Hsla),
+    /// A slip behind it.
+    Slip(Hsla),
 }
 
 /// What slides from one choice to the next. A line or a stroke is the last child
@@ -252,9 +251,8 @@ pub fn beside(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Fee
     slides(mark, under, Look::Stroke(color), feel)
 }
 
-pub fn slip(mark: Mark, under: impl Into<SharedString>, theme: Theme, feel: Feel) -> Underline {
-    let edge = theme.edge.unwrap_or(theme.soft.opacity(0.35));
-    slides(mark, under, Look::Slip(theme.paper, edge), feel)
+pub fn slip(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
+    slides(mark, under, Look::Slip(color), feel)
 }
 
 fn slides(mark: Mark, under: impl Into<SharedString>, look: Look, feel: Feel) -> Underline {
@@ -612,26 +610,11 @@ impl Element for Underline {
                     let stroke = Bounds::new(at, size(mark.size.width, long));
                     window.paint_quad(fill(stroke, color.opacity(strength)));
                 }
-                Look::Slip(paper, edge) => {
+                Look::Slip(color) => {
                     let at = point(left, mark.top());
                     let slip = Bounds::new(at, size(long, mark.size.height));
-                    let corners = px(7.).into();
-                    let shadow = BoxShadow {
-                        color: hsla(0.07, 0.3, 0.1, 0.08 * strength),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(2.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    };
-                    window.paint_drop_shadows(slip, corners, &[shadow]);
-                    window.paint_quad(quad(
-                        slip,
-                        corners,
-                        paper.opacity(strength),
-                        px(1.),
-                        edge.opacity(strength),
-                        BorderStyle::Solid,
-                    ));
+                    let slip = fill(slip, color.opacity(strength));
+                    window.paint_quad(slip.corner_radii(px(7.)));
                 }
             }
         }

@@ -336,7 +336,7 @@ The fifth of a millisecond is the search field and the views, which are now in e
 
 The differences between the two are no larger than between two runs of one. The icon and the shortcut are set up a quarter of a second after the first frame, so that the window doesn't wait for them.
 
-A slip is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as the word count is.
+A slip is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as all the writing statistics are.
 
 ## After two pages
 

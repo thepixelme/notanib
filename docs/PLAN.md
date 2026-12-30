@@ -147,14 +147,14 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] **The ribbon** thicker, and tucked under the top row on a note without a bookmark, chosen by the owner from mock-ups on 2026-12-29. [How it works](DESIGN.md#the-ribbon)
 - [x] **Movement**, from the owner's list, with the ribbon first. [What moves](DESIGN.md#what-moves), and [what it costs](PERFORMANCE.md#after-the-animations). Looked at frame by frame off screen
 - [x] **Everything else that jumped**, after the owner found gaps on 2026-12-29: the stroke in the list, its views, Settings and all that is in it, menus, bars, messages and more
-- [x] **System, Light and Dark** in Settings
+- [x] **Light, System and Dark** in Settings
 - [x] **Tabs for the list's views**, in two styles and any order, and **Settings as a page of contents**, chosen by the owner from mock-ups on 2026-12-29. [The list](DESIGN.md#the-list), [Settings](DESIGN.md#settings)
 - [x] **The rest of Markdown**, asked for by the owner on 2026-12-29: lines, underlined headings, tables, pictures, footnotes, plain addresses, HTML, character codes, note boxes. [How it works](EDITOR.md#tables), and [how it looks](DESIGN.md#formatted-text). Every kind was typed, edited and looked at in the app's own drawing, off screen
 - [x] **Keyboard mastery**, asked for by the owner on 2026-12-29: every command by name, shortcuts for the gaps, shortcuts shown in menus and tooltips, and a page in Settings to look them up and change them. [How it works](SHORTCUTS.md)
 - [x] **Daily notes and templates**, asked for by the owner on 2026-12-29. [How they work](TEMPLATES.md). Looked at off screen, in light, dark and a narrow window
-- [x] **Word count** at the foot of the page, asked for and chosen by the owner on 2026-12-29, and off until someone turns it on. [How it looks](DESIGN.md#the-word-count), [what it counts](EDITOR.md#counting-words). Looked at off screen, in light, dark and a narrow window
+- [x] **Writing statistics** at the foot of the page, asked for and chosen by the owner on 2026-12-29, and off until someone turns it on. [How it looks](DESIGN.md#writing-statistics), [what it counts](EDITOR.md#counting-words). Looked at off screen, in light, dark and a narrow window
 - [x] **Quick capture**, asked for and chosen by the owner on 2026-12-29: a slip of paper from any program, and a nib in the menu bar. [How it works](QUICK-CAPTURE.md)
-- [x] **Reading level** for notes in English, asked for by the owner on 2026-12-29, in the same setting as the word count. [How it is worked out](EDITOR.md#how-hard-it-is-to-read)
+- [x] **Reading level** for notes in English, asked for by the owner on 2026-12-29, as one of the writing statistics. Any of the three can be chosen together. [How it is worked out](EDITOR.md#how-hard-it-is-to-read)
 - [x] **Two notes side by side**, with tabs on each page, asked for and chosen by the owner on 2026-12-29. [How it works](DESIGN.md#two-notes-side-by-side), and [what it costs](PERFORMANCE.md#after-two-pages). Looked at off screen, in light, dark and a narrow window
 - [x] **General** in Settings, with opening when the Mac starts, off by default, asked for by the owner on 2026-12-29. The Mac's own list of login items was left alone, so **that switch has not been tried on a real Mac**
 

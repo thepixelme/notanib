@@ -34,7 +34,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod columns;
 mod context_menu;
-mod counting;
 mod format_bar;
 mod keys_page;
 mod moves;
@@ -45,6 +44,7 @@ mod rows;
 mod settings;
 mod sidebar;
 pub mod slip;
+mod statistics;
 mod tabs;
 mod templates;
 mod title_bar;
@@ -417,7 +417,7 @@ pub struct Workspace {
     /// The cross that empties the search.
     clears: There<()>,
     tool_menus: There<format_bar::ToolsNow>,
-    counts: counting::Counts,
+    statistics: statistics::Found,
     finders: There<Entity<crate::finder::Finder>>,
     /// Notes whose unsaved text is in the recovery folder and not on screen.
     kept: Vec<PathBuf>,
@@ -530,7 +530,7 @@ impl Workspace {
             link_bars: There::default(),
             clears: There::default(),
             tool_menus: There::default(),
-            counts: counting::Counts::default(),
+            statistics: statistics::Found::default(),
             finders: There::default(),
             find_bar: None,
             link_bar: None,
@@ -2061,7 +2061,7 @@ impl Workspace {
         let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
         let (bar, menu) = self.format_bar(theme, window, cx).unzip();
         let whole = if self.narrow { whole } else { whole - out };
-        let count = self.count_at_foot(f32::from(whole), theme, window, cx);
+        let count = self.statistics_at_foot(f32::from(whole), theme, window, cx);
         let at = self.state.open.at();
         let (over, mut news) = match (notice, side) {
             (Some(notice), Some(side)) => (None, vec![(side, notice)]),
@@ -2556,7 +2556,7 @@ mod columns_tests;
 #[path = "workspace/context_menu_tests.rs"]
 mod context_menu_tests;
 #[cfg(test)]
-mod counting_tests;
+mod statistics_tests;
 
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]

@@ -129,6 +129,9 @@ async fn the_original_settings_come_back_and_can_be_undone(cx: &mut TestAppConte
 async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     cx.dispatch_action(OpenSettings);
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.show_kind(settings::Kind::Appearance, window, cx);
+    });
     let open = |cx: &mut VisualTestContext| {
         desk.workspace.update_in(cx, |this, window, cx| {
             this.show_fonts(

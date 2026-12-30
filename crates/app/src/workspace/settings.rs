@@ -6,8 +6,8 @@ use super::keys_page::KeysPage;
 use super::title_bar::{PRESS, press};
 use super::*;
 use crate::at_login::{self, AtLogin};
-use crate::config::{Counting, Pasting, TabStyle};
-use crate::ease::{Mark, appearing, beside, comes, goes, marks, slip, solid, underline};
+use crate::config::{Pasting, Statistic, TabStyle};
+use crate::ease::{Mark, appearing, beside, comes, eased, goes, marks, slip, solid, underline};
 use crate::icons::{self, Icon, icon};
 use crate::shortcuts::Shortcuts;
 use crate::themes::{DEFAULT, Entry};
@@ -42,8 +42,9 @@ const FONTS: [&str; 8] = [
 
 const SPACINGS: [(&str, f32); 3] = [("Close", 1.4), ("Normal", 1.57), ("Open", 1.8)];
 const APPEARANCES: [Choice<Appearance>; 3] = [
-    ("System", &icons::HALF, Appearance::System),
     ("Light", &icons::SUN, Appearance::Light),
+    // Between the two, as it can be either.
+    ("System", &icons::HALF, Appearance::System),
     ("Dark", &icons::MOON, Appearance::Dark),
 ];
 const TAB_STYLES: [Choice<TabStyle>; 2] = [
@@ -58,12 +59,10 @@ const PASTINGS: [Choice<Pasting>; 2] = [
         Pasting::MatchStyle,
     ),
 ];
-const COUNTINGS: [(&str, Option<&Icon>, Counting); 5] = [
-    ("Off", None, Counting::Off),
-    ("Words", None, Counting::Words),
-    ("Characters", None, Counting::Characters),
-    ("Both", None, Counting::Both),
-    ("Reading level", None, Counting::ReadingLevel),
+const STATISTICS: [(&str, Statistic); 3] = [
+    ("Words", Statistic::Words),
+    ("Characters", Statistic::Characters),
+    ("Reading level", Statistic::ReadingLevel),
 ];
 const LENGTHS: [(&str, f32); 3] = [("Short", 60.), ("Medium", 75.), ("Long", 93.)];
 
@@ -73,18 +72,18 @@ type Choice<T> = (&'static str, &'static Icon, T);
 /// line in `KINDS`, and its place in `Workspace::settings_of`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Kind {
+    /// What is about the app and not about notes.
+    General,
     Appearance,
     Editing,
     Shortcuts,
-    /// What is about the app and not about notes.
-    General,
 }
 
 const KINDS: [Choice<Kind>; 4] = [
+    ("General", &icons::SLIDERS, Kind::General),
     ("Appearance", &icons::DROP, Kind::Appearance),
     ("Editing", &icons::PENCIL, Kind::Editing),
     ("Shortcuts", &icons::KEYS, Kind::Shortcuts),
-    ("General", &icons::SLIDERS, Kind::General),
 ];
 
 /// How the screen is parted in a window of some width.
@@ -173,7 +172,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_screen(Kind::Appearance, window, cx);
+        self.open_screen(Kind::General, window, cx);
     }
 
     pub(super) fn open_screen(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
@@ -885,7 +884,7 @@ impl Workspace {
             Kind::Editing => el.child(
                 rows(theme)
                     .child(self.pasting_row(width, theme, cx))
-                    .child(self.counting_row(theme, cx)),
+                    .child(self.statistics_row(theme, cx)),
             ),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
             Kind::General => el.child(rows(theme).child(self.login_row(theme, cx))),
@@ -931,24 +930,28 @@ impl Workspace {
         };
         const WORDS: [&str; 3] = ["Winter walks", " and ", "the long way"];
         let [strong, and, link] = WORDS;
-        // A page from the web, whatever the theme is.
-        let web = sheet(gpui::white())
+        // A page from the web, light or dark as the window is.
+        let web = |light: u32, dark: u32| {
+            let (light, dark) = (gpui::rgb(light).into(), gpui::rgb(dark).into());
+            blend(light, dark, self.now.dark)
+        };
+        let (words, title, address) = (
+            web(0x333333, 0xd6d6d6),
+            web(0xc2410c, 0xf0a070),
+            web(0x1a56db, 0x8ab4f8),
+        );
+        let web = sheet(web(0xffffff, 0x2a2a2a))
             .font_family("Helvetica Neue")
             .text_size(px(14.))
-            .text_color(gpui::rgb(0x333333))
+            .text_color(words)
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(gpui::rgb(0xc2410c))
+                    .text_color(title)
                     .child(strong),
             )
             .child(div().whitespace_nowrap().child(and.replace(' ', "\u{a0}")))
-            .child(
-                div()
-                    .underline()
-                    .text_color(gpui::rgb(0x1a56db))
-                    .child(link),
-            );
+            .child(div().underline().text_color(address).child(link));
         let font = Typography::get(cx).text;
         let comes_in = swap(
             "comes-in",
@@ -1025,7 +1028,7 @@ impl Workspace {
         let tray = self.tray(
             "at-login",
             NAME,
-            [("Off", None, false), ("On", None, true)],
+            [("On", None, true), ("Off", None, false)],
             self.opens_at_login(),
             theme,
             cx,
@@ -1047,27 +1050,29 @@ impl Workspace {
         row.child(set.children(allow).child(tray))
     }
 
-    /// Whether the foot of the page counts, and what.
-    fn counting_row(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tray = self.tray(
-            "word-count",
-            "Word Count",
-            COUNTINGS,
-            self.settings.word_count,
-            theme,
-            cx,
-            |this, what, window, cx| {
-                this.change_settings(window, cx, |settings| settings.word_count = what);
-            },
-        );
-        let says = match self.settings.word_count {
-            Counting::ReadingLevel => "At the foot of the page, for notes in English.",
-            _ => "At the foot of the page.",
-        };
-        line("Word Count", Some(says), theme)
+    /// What the foot of the page says about a note. Any of them, or none.
+    fn statistics_row(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        const NAME: &str = "Writing Statistics";
+        let chosen = self.settings.writing_statistics;
+        let boxes = STATISTICS.map(|(name, one)| {
+            check(name, chosen.has(one), theme).on_click(cx.listener(move |this, _, window, cx| {
+                this.change_settings(window, cx, |settings| settings.writing_statistics.turn(one));
+            }))
+        });
+        let boxes = div()
+            .id("writing-statistics")
+            .role(Role::Group)
+            .aria_label(NAME)
+            .flex()
+            .flex_none()
+            .gap(px(4.))
+            .mx(px(-8.))
+            .children(boxes.map(|el| focus_ring(el, theme)));
+        let says = "At the foot of the page. Reading level is for notes in English.";
+        line(NAME, Some(says), theme)
             .border_b_1()
             .border_color(theme.line)
-            .child(tray)
+            .child(boxes)
     }
 
     fn theme_cards(
@@ -1237,8 +1242,8 @@ impl Workspace {
             .child(row("Line length", None, length.into_any_element()))
     }
 
-    /// A few things to choose one from, each with its sign, in a tray. A slip of
-    /// paper slides under the chosen one.
+    /// A few things to choose one from, each with its sign, in a tray. A slip in
+    /// the accent slides under the chosen one, so that it can't be missed.
     #[expect(clippy::too_many_arguments)]
     fn tray<T: Copy + PartialEq + 'static, const N: usize>(
         &self,
@@ -1251,8 +1256,6 @@ impl Workspace {
         set: fn(&mut Self, T, &mut Window, &mut Context<Self>),
     ) -> impl IntoElement + use<T, N> {
         let mark = Mark::default();
-        // Five have to fit the smallest window.
-        let side = if N > 4 { 6. } else { 11. };
         let current = choices.iter().find(|(.., value)| *value == now);
         let current = current.map_or("", |(name, ..)| *name);
         let choices = choices.into_iter().enumerate();
@@ -1262,17 +1265,20 @@ impl Workspace {
             let sign = sign.map(|sign| {
                 let sign = icon(sign, theme.soft);
                 turned("sign", chosen, motion::MARK, sign, move |el, part| {
-                    el.text_color(blend(theme.soft, theme.accent, part))
+                    el.text_color(blend(theme.soft, theme.paper, part))
                 })
             });
+            // Chosen, it is as light as the paper. Under the pointer it is ink.
+            let to = match (chosen, warm) {
+                (true, _) => -1.,
+                (_, true) => 1.,
+                _ => 0.,
+            };
             let word = div().child(name);
-            let word = turned(
-                "word",
-                chosen || warm,
-                motion::MARK,
-                word,
-                move |el, part| el.text_color(blend(theme.soft, theme.ink, part)),
-            );
+            let word = eased("word", to, motion::MARK, word, move |el, part| {
+                let to = if part < 0. { theme.paper } else { theme.ink };
+                el.text_color(blend(theme.soft, to, part.abs().min(1.)))
+            });
             let place = div().absolute().inset(px(-RING)).child(marks(&mark));
             let el = div()
                 .id((id, ix))
@@ -1286,7 +1292,7 @@ impl Workspace {
                 .items_center()
                 .gap(px(7.))
                 .h(px(32.))
-                .px(px(side))
+                .px(px(11.))
                 .rounded(px(7.))
                 .whitespace_nowrap()
                 .cursor_pointer()
@@ -1318,7 +1324,7 @@ impl Workspace {
             .border_1()
             .border_color(theme.edge.unwrap_or(theme.line))
             .bg(theme.list)
-            .child(slip(mark, current, theme, motion::MARK))
+            .child(slip(mark, current, theme.accent, motion::MARK))
             .children(choices)
     }
 
@@ -1682,6 +1688,51 @@ fn line(name: &'static str, says: Option<&'static str>, theme: Theme) -> gpui::D
                     says.text_color(theme.soft)
                 })),
         )
+}
+
+/// A box that is ticked or not, with its name. Any number of them can be.
+fn check(name: &'static str, on: bool, theme: Theme) -> gpui::Stateful<gpui::Div> {
+    let square = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(18.))
+        .rounded(px(5.))
+        .border_1();
+    let square = turned("box", on, motion::MARK, square, move |el, part| {
+        let tick = icon(&icons::CHECK, theme.paper).opacity(part);
+        el.border_color(blend(theme.soft, theme.accent, part))
+            .bg(theme.accent.opacity(part))
+            .child(tick)
+    });
+    let word = turned(
+        "word",
+        on,
+        motion::MARK,
+        div().child(name),
+        move |el, part| el.text_color(blend(theme.soft, theme.ink, part)),
+    );
+    div()
+        .id(name)
+        .role(Role::CheckBox)
+        .aria_label(name)
+        .aria_toggled(on.into())
+        .tab_index(0)
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .h(px(34.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .text_size(px(15.))
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .child(glow(theme.hover, 6., 0.))
+        .child(square)
+        .child(word)
 }
 
 fn quiet_button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {

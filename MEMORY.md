@@ -23,7 +23,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **A note without a bookmark shows the tail of the ribbon, on the left** (the owner, 2026-12-29), not an outline, which looked odd. Hanging it halfway between the list and the text was tried and turned down.
 - **The ribbon hangs 23 from the line, as the dates do on its other side** (the owner, 2026-12-29). 12 and 18 were too close and 30 too far.
 - **Whatever appears, goes or changes is animated, without being asked for one by one** (the owner, 2026-12-29). Anything new gets its movement with it, from `ease.rs`, and a line in the list in [DESIGN](docs/DESIGN.md#what-moves). What stays instant is there too, with the reason.
-- **System, Light and Dark in Settings, System by default** (the owner, 2026-12-29). The word is System, not Auto.
+- **Light, System and Dark in Settings, in that order, System by default** (the owner, 2026-12-29 and 30). The word is System, not Auto.
 - **Everything moves on one kind of spring, and only the ribbon bounces** (2026-12-29). The owner asked for movement that feels like a fountain pen's mechanism, can be interrupted, never delays a key and draws nothing at rest. A spring keeps its speed when it is turned round, which a fixed curve can't. Its state is always the target: how far it has come is only for drawing.
 - **The way out of Focus is a sign, not words** (the owner, 2026-12-29), to keep it clean.
 - **No wordmark in the top row, in any view** (the owner, 2026-12-29), since it takes up space and attention.
@@ -71,7 +71,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **A right-click menu, kept short and easy to add to** (the owner, 2026-12-29). What is in it was approved item by item: [DESIGN](docs/DESIGN.md#the-right-click-menu). Searching the web from it was left out, since the app sends nothing out.
 - **Paste is plain text unless the writer chooses otherwise** (the owner, 2026-12-29). The other way is always in the right-click menu. Plain means the same for what was copied inside notanib.
 - **Settings are laid out like a page of contents** (the owner, 2026-12-29), with Appearance and Editing on the left. What Paste does is called *Default Pasting* and must stay low, since more controls will come to Editing.
-- **The word count is at the foot of the page, and off unless the writer turns it on** (the owner, 2026-12-29). They choose words, characters or both. The foot shows just that, with nothing to press. A reading level is one more choice there, in plain words and for English only (the owner, the same day).
+- **Writing statistics are at the foot of the page, and none unless the writer chooses them** (the owner, 2026-12-29). Words, characters and reading level, in any combination. The foot shows just those, with nothing to press.
+- **What is chosen has to be plain at a glance**, in every theme, light and dark (the owner, 2026-12-30).
 - **A thought goes on a slip of paper, from any program** (the owner, 2026-12-29), and the nib is in the menu bar. The app outlives its window only while the nib is there: nobody may be left with an app they can't see or quit. ⌃⇧N in the mock-up became ⌃⇧Space, because it selects text on every Mac: [QUICK-CAPTURE](docs/QUICK-CAPTURE.md#the-shortcut).
 - **The three views are tabs that can be dragged** (the owner, 2026-12-29): Index tabs by default, Side tabs in Settings, one order for both. This ended the hold on the list's design.
 

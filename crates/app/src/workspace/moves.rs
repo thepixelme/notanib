@@ -26,7 +26,7 @@ pub(super) struct Moves {
     bar: Moving,
     /// Its place under the page.
     foot: Moving,
-    /// The place of what counts the words, over that.
+    /// The place of the writing statistics, over that.
     count: Moving,
     /// The settings over the page.
     screen: Moving,
@@ -123,7 +123,7 @@ impl Workspace {
         // In Focus the place is kept, so that the bar neither moves the page nor
         // covers a word when it comes.
         let foot = part(self.state.format_bar || self.quiet);
-        let count = part(self.counts_shown());
+        let count = part(self.statistics_shown());
         let width = self.list_width(window);
         let glides = std::mem::take(&mut self.width_glides);
         let notes = [0, 1].map(|side| self.note_on(side).map(|note| note.path.clone()));

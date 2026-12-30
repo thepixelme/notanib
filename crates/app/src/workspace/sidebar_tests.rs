@@ -433,6 +433,14 @@ fn everything(
     step("a message goes", cx);
     act(OpenSettings, cx);
     step("the settings open", cx);
+    update(cx, &|this, _, cx| this.open_at_login(true, cx));
+    step("opening with the Mac", cx);
+    update(cx, &|this, _, cx| this.open_at_login(false, cx));
+    step("and not", cx);
+    update(cx, &|this, window, cx| {
+        this.show_kind(settings::Kind::Appearance, window, cx);
+    });
+    step("the settings for appearance", cx);
     update(cx, &|this, window, cx| {
         this.use_theme("original", window, cx)
     });
@@ -479,6 +487,18 @@ fn everything(
         this.change_settings(window, cx, |it| it.paste = it.paste.other());
     });
     step("the way to paste", cx);
+    use crate::config::Statistic;
+    for (says, one) in [
+        ("the words", Statistic::Words),
+        ("the characters", Statistic::Characters),
+        ("without the words", Statistic::Words),
+        ("without either", Statistic::Characters),
+    ] {
+        update(cx, &|this, window, cx| {
+            this.change_settings(window, cx, |it| it.writing_statistics.turn(one));
+        });
+        step(says, cx);
+    }
     keys("escape", cx);
     step("the settings close", cx);
     update(cx, &|this, _, cx| this.use_tab_style(TabStyle::Side, cx));

@@ -92,8 +92,9 @@ pub const RIBBON: Icon = Icon {
     height: RIBBON_HEIGHT,
 };
 
-/// The ribbon and the nib, for the menu bar.
-pub const MENU_BAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M2.750 .5h12.500v17L9 14.900l-6.250 2.600zM9 2.700C9.300 5.400 12.300 6.800 12.300 9.700c0 1.600-.9 2.400-1.150 3.300h-4.300C6.600 12.100 5.700 11.300 5.700 9.700 5.700 6.800 8.700 5.400 9 2.700z"/><path d="M8.550 4.500h.9v4.100a1.250 1.250 0 1 1-.9 0z"/></svg>"#;
+/// The nib, for the menu bar. Its slit is over two pixels wide there, or it
+/// would be lost.
+pub const MENU_BAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M9 .3C9.600 4.200 14.700 6.500 14.700 10.900c0 2.700-1.500 3.900-1.900 6.800H5.200C4.800 14.800 3.300 13.600 3.300 10.900 3.300 6.500 8.400 4.200 9 .3zM8.350 4.800v4.700a1.900 1.900 0 1 0 1.300 0V4.800z"/></svg>"#;
 
 pub fn icon(icon: &Icon, color: Hsla) -> Svg {
     svg()

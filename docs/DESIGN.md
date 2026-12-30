@@ -247,7 +247,7 @@ When words are selected the formatting bar fades in under the page, whether it i
 Asked for and chosen by the owner from mock-ups on 2026-12-29: named pages, with tabs on top.
 
 - **One note open:** nothing is different. There is no tab, only an open book in the top row that asks which note to put beside this one.
-- **Two pages at most,** each with its own tabs. Both are on the same paper, just as easy to read. The page that is written on has its tab at full strength, and the other page's is fainter. The formatting bar, Focus, the word count and the ribbon at full strength follow the one that is written on.
+- **Two pages at most,** each with its own tabs. Both are on the same paper, just as easy to read. The page that is written on has its tab at full strength, and the other page's is fainter. The formatting bar, Focus, the writing statistics and the ribbon at full strength follow the one that is written on.
 - **A note opens beside** from the open book, the small book beside its name in the list, a right-click, ⌘↩ in the list, or by dragging it from the list onto a side. A mark shows where it will land.
 - **A note is never open twice.** Asking for one that is open goes to it.
 - **Tabs** are as long as their names. When there are many the long ones are cut, but never under 136, and then the row scrolls. They are dragged to another place or to the other page. ⌘T, or ⌘ and a press in the list, opens a new one. A page whose last tab closes gives its room to the other.
@@ -291,20 +291,20 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
-It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are four parts: **Appearance**, **Editing**, **Shortcuts** and **General**.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are four parts, in the owner's order (2026-12-30): **General**, **Appearance**, **Editing** and **Shortcuts**. It opens on the first.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
-- **Light and dark.** System, Light or Dark. System is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
+- **Light and dark.** Light, System or Dark. System is in the middle, as it can be either (the owner, 2026-12-30). It is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
 - **Sidebar tabs.** Index tabs or Side tabs, in `state.toml` too.
 - **Font.** Eight first, drawn in themselves: Source Serif 4, and seven that come with a Mac, read well at length and have every Vietnamese letter. Everything else installed comes after them.
 - **Text size, space between lines** (Close 1.4, Normal 1.57, Open 1.8) **and line length** (Short 60, Medium 75, Long 93). Words, not numbers, except the size. A value set by hand that is none of these leaves all three unmarked.
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
 - **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
-- **Word Count**, in Editing: Off, Words, Characters or Both. Off is the default (the owner, 2026-12-29).
-- **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
+- **Writing Statistics**, in Editing: Words, Characters and Reading level, each with a box to tick. Any of them can be chosen together (the owner, 2026-12-30). None is the default.
+- **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). On, then Off. Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
-- **A choice between a few things, with or without a sign,** lies in a tray, where a slip of paper slides under the chosen one. In Appearance, a choice between plain words has the accent line.
+- **A choice between a few things, with or without a sign,** lies in a tray, where a slip in the accent slides under the chosen one, and its word is in the colour of the paper. A slip of paper there was too hard to tell from the tray (the owner, 2026-12-30). Things of which several can be chosen have boxes, filled with the accent when ticked. In Appearance, a choice between plain words has the accent line.
 - In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
@@ -356,12 +356,12 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 - The page moves only when asked. Changing the window's width or the text size keeps the caret's row still, or the top row if the caret is out of view.
 - The scroll bar keeps one size for a note and can be pulled.
 
-### The word count
+### Writing statistics
 
 Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it in Settings.
 
-- Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words*, *312 characters*, or both.
-- Or how hard the note is to read, for notes in English: *Easy to read*. It says it in words and never as a score. In other languages the foot stays empty.
+- Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words, 312 characters, easy to read*, or any part of that, always in this order. In a narrow page the line gets a little smaller before anything is cut.
+- How hard the note is to read is for notes in English. It says it in words and never as a score. In other languages that part is left out.
 - With words selected it says *12 of 65 words*.
 - It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
 - It counts what a reader sees. Markdown's marks, bullets and pictures aren't counted. [The rules](EDITOR.md#counting-words).
@@ -373,7 +373,7 @@ Chosen by the owner from mock-ups on 2026-12-29. [What it does](QUICK-CAPTURE.md
 - 580 wide, with the ribbon at 24 and the words at 68 from its left edge. The words are 20 on 30 whatever size the page has, in the page's own font.
 - It is as high as its words, from three lines to ten, and grows with the key that needs it. Then the words scroll.
 - Under them, where it goes, with the same red line as in Settings, and *Close* and *Save* with their keys.
-- In the menu bar, the nib cut out of the ribbon. The system colours it.
+- In the menu bar, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
 
 ### What moves
 
@@ -405,8 +405,9 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Where a dragged note will land | The mark comes and goes, and slides from place to place | 100 ms |
 | The other page, folded or given room | Closes to its strip, or opens from it | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| Appearance, Editing, Shortcuts, General | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
-| Light and dark, tabs, pasting, word count, opening with the Mac | The slip of paper slides under the chosen one | 200 ms |
+| General, Appearance, Editing, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| Light and dark, tabs, pasting, opening with the Mac | The slip slides under the chosen one, and the words change colour with it | 200 ms |
+| A box that is ticked | It fills with the accent as the tick comes | 200 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
@@ -414,7 +415,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
-| The word count | Fades at the first key, and is back, counted again, once nothing was typed for 0.9 seconds. It rides on the formatting bar | 180 ms |
+| Writing statistics | They fade at the first key, and are back, counted again, once nothing was typed for 0.9 seconds. They ride on the formatting bar | 180 ms |
 | The slip of paper | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |
 | Where a thought goes | The line slides to the chosen word | 200 ms |
 | What became of a thought, near the menu bar | Fades in, and away after seven seconds | 180 ms |

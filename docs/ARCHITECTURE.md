@@ -52,11 +52,11 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `workspace/context_menu` | The right-click menu. `commands` is the whole list: a new command is one line there |
-| `workspace/counting` | The word count or the reading level at the foot of the page |
+| `workspace/statistics` | Writing statistics at the foot of the page: words, characters, reading level |
 | `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
-| `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, the word count, back to the original |
+| `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, writing statistics, back to the original |
 | `config` | Settings and state: reading and writing both files |
 | `at_login` | Whether the Mac opens notanib by itself. The Mac keeps that, not a file |
 | `clipboard` | What other programs copied, with its style |
