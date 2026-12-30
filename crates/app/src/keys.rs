@@ -38,6 +38,27 @@ macro_rules! main_key {
     };
 }
 
+/// Keys as a test has them, which is how they are on a Mac, as they are on this
+/// computer.
+#[cfg(test)]
+pub fn here(keys: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return keys.to_owned();
+    }
+    let here = keys.split(' ').map(|keys| match keys {
+        "cmd-up" => "ctrl-home".to_owned(),
+        "cmd-down" => "ctrl-end".to_owned(),
+        "cmd-left" => "home".to_owned(),
+        "cmd-right" => "end".to_owned(),
+        "alt-shift-left" => "ctrl-shift-left".to_owned(),
+        "alt-shift-right" => "ctrl-shift-right".to_owned(),
+        "cmd-{" => "ctrl-shift-[".to_owned(),
+        "cmd-}" => "ctrl-shift-]".to_owned(),
+        keys => keys.replace("cmd-", "ctrl-"),
+    });
+    here.collect::<Vec<_>>().join(" ")
+}
+
 /// Puts every shortcut in its place, as they are now.
 pub fn bind(cx: &mut App) {
     let shortcuts = Shortcuts::get(cx);

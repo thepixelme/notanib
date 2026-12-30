@@ -20,7 +20,7 @@ fn act(action: impl Action, cx: &mut VisualTestContext) {
 }
 
 fn press(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     wait(cx);
 }
 

@@ -42,7 +42,7 @@ fn on_first_line(desk: &Desk, cx: &mut VisualTestContext) -> gpui::Point<gpui::P
 }
 
 fn keys(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     cx.run_until_parked();
 }
 
@@ -170,7 +170,13 @@ fn the_pointer_opens_a_second_menu_and_chooses_in_it(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_millis(80));
     come_to_rest(cx);
     // Beside it is Bold, and Italic under that.
-    let italic = row + point(px(200.), px(28. + 6.));
+    // The menu is wider where shortcuts are words.
+    let over = if cfg!(target_os = "macos") {
+        200.
+    } else {
+        254.
+    };
+    let italic = row + point(px(over), px(28. + 6.));
     cx.simulate_mouse_move(italic, None, Modifiers::none());
     come_to_rest(cx);
     cx.simulate_click(italic, Modifiers::none());

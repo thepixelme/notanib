@@ -75,7 +75,7 @@ fn two_notes_are_open_and_the_words_go_to_the_right_one(cx: &mut TestAppContext)
     assert_eq!(pages(&desk, cx), "[a] | [b]*");
     cx.simulate_input("B");
     // The first one is written in before the second is saved.
-    cx.simulate_keystrokes("cmd-alt-left");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left"));
     assert_eq!(pages(&desk, cx), "[a]* | [b]");
     cx.simulate_input("A");
     desk.wait(cx);
@@ -83,7 +83,7 @@ fn two_notes_are_open_and_the_words_go_to_the_right_one(cx: &mut TestAppContext)
     assert!(a.contains('A') && !a.contains('B'), "{a}");
     assert!(b.contains('B') && !b.contains('A'), "{b}");
     // Undo is each note's own.
-    cx.simulate_keystrokes("cmd-z cmd-alt-right");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-z cmd-alt-right"));
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "one");
     assert!(desk.read("b.md").contains('B'));
@@ -150,9 +150,9 @@ fn everything_is_there_again_the_next_time(cx: &mut TestAppContext) {
     put(&desk, "b.md", Spot::Tab, cx);
     put(&desk, "c.md", Spot::Beside, cx);
     put(&desk, "d.md", Spot::Tab, cx);
-    cx.simulate_keystrokes("cmd-{");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-{"));
     cx.run_until_parked();
-    cx.simulate_keystrokes("cmd-alt-left");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left"));
     assert_eq!(pages(&desk, cx), "a [b]* | [c] d");
     desk.workspace.update(cx, |this, cx| this.flush(cx));
     cx.run_until_parked();
@@ -180,7 +180,7 @@ fn another_program_changes_the_note_beside(cx: &mut TestAppContext) {
     put(&desk, "a.md", Spot::Here, cx);
     cx.simulate_input("mine ");
     fs::write(desk.path("a.md"), "theirs").unwrap();
-    cx.simulate_keystrokes("cmd-alt-right");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-right"));
     desk.look(cx);
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "theirs");
@@ -275,7 +275,7 @@ fn the_line_between_is_dragged_and_remembered(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_page_is_there_to_choose_the_second_note(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-alt-\\");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-\\"));
     come_to_rest(cx);
     assert!(desk.workspace.read_with(cx, |this, _| this.is_picking()));
     // Escape is the way back.
@@ -285,7 +285,7 @@ fn a_page_is_there_to_choose_the_second_note(cx: &mut TestAppContext) {
     assert_eq!(pages(&desk, cx), "[a]*");
     cx.simulate_input("!");
     assert!(desk.text(cx).contains('!'));
-    cx.simulate_keystrokes("cmd-alt-\\");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-\\"));
     cx.simulate_input("c");
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
@@ -295,7 +295,7 @@ fn a_page_is_there_to_choose_the_second_note(cx: &mut TestAppContext) {
     cx.simulate_input("?");
     assert!(desk.text(cx).contains('?'));
     // The same keys go back to one page, with the note that is written on.
-    cx.simulate_keystrokes("cmd-alt-\\");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-\\"));
     come_to_rest(cx);
     assert_eq!(pages(&desk, cx), "[c]*");
 }
@@ -326,9 +326,9 @@ fn it_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
     moves("the tabs come", cx);
     put(&desk, "c.md", Spot::Beside, cx);
     moves("the page comes", cx);
-    cx.simulate_keystrokes("cmd-alt-left");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left"));
     moves("the other page", cx);
-    cx.simulate_keystrokes("cmd-{");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-{"));
     moves("the tab before", cx);
     let turn_off = |this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
         this.close_tab(window, cx)

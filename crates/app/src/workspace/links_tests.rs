@@ -13,7 +13,7 @@ fn wait(cx: &mut VisualTestContext) {
 }
 
 fn press(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     cx.run_until_parked();
 }
 
@@ -79,6 +79,11 @@ fn spot(desk: &Desk, words: &str, cx: &mut VisualTestContext) -> Point<Pixels> {
         let place = editor.place_of(&(at..at + words.len())).unwrap();
         point(place.center().x, place.center().y)
     })
+}
+
+/// ⌘, or Ctrl where that is the main one.
+fn main(cx: &mut VisualTestContext) -> Modifiers {
+    cx.update(|_, cx| Modifiers::secondary_key(cx))
 }
 
 fn click(at: Point<Pixels>, modifiers: Modifiers, cx: &mut VisualTestContext) {
@@ -171,12 +176,12 @@ async fn a_press_goes_where_a_link_leads(cx: &mut TestAppContext) {
     wait(cx);
     let at = spot(&desk, "two words", cx);
     // With ⌘ beside this one, and again only goes there.
-    click(at, Modifiers::command(), cx);
+    click(at, main(cx), cx);
     assert_eq!(name(&desk, cx), "b");
     assert_eq!(beside(&desk, cx).unwrap(), "a");
     act(LeftPage, cx);
     let at = spot(&desk, "two words", cx);
-    click(at, Modifiers::command(), cx);
+    click(at, main(cx), cx);
     assert_eq!(name(&desk, cx), "b");
     act(LeftPage, cx);
     act(TwoPages, cx);
@@ -200,7 +205,7 @@ async fn a_press_goes_where_a_link_leads(cx: &mut TestAppContext) {
     let at = spot(&desk, "two words", cx);
     click(at, Modifiers::none(), cx);
     assert_eq!(name(&desk, cx), "a");
-    click(at, Modifiers::command(), cx);
+    click(at, main(cx), cx);
     assert_eq!(name(&desk, cx), "b");
 }
 

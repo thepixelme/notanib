@@ -89,7 +89,7 @@ async fn typing_is_counted_after_a_pause(cx: &mut TestAppContext) {
     pause(cx);
     assert_eq!(line(&desk, cx).unwrap(), "4 words");
     // A part of it, and then all of it again at once.
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-a"));
     pause(cx);
     assert_eq!(line(&desk, cx).unwrap(), "4 of 4 words");
     cx.simulate_keystrokes("left");

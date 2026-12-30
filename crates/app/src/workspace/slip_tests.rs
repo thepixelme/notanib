@@ -27,7 +27,7 @@ fn hang(cx: &mut VisualTestContext) -> VisualTestContext {
 }
 
 fn press(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     for _ in 0..3 {
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(400));
@@ -195,8 +195,8 @@ fn on(cx: &mut VisualTestContext) -> (String, String) {
 }
 
 fn choose(name: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes("cmd-shift-n");
-    cx.simulate_keystrokes(name);
+    cx.simulate_keystrokes(&crate::keys::here("cmd-shift-n"));
+    cx.simulate_keystrokes(&crate::keys::here(name));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 }
@@ -225,13 +225,13 @@ async fn a_template_is_chosen_for_one_note(cx: &mut TestAppContext) {
     choose("p", slip);
     assert_eq!(on(slip), is("Anh rang\n\nSteps\n", "Plan"));
     // Undo takes back a choice, and its name.
-    slip.simulate_keystrokes("cmd-z");
+    slip.simulate_keystrokes(&crate::keys::here("cmd-z"));
     assert_eq!(on(slip), is("Anh rang\n\n- \n", "Call"));
     slip.simulate_input("at ten");
     choose("b", slip);
     assert_eq!(on(slip), is("Anh rang\n\n- at ten\n", ""));
     // Esc only shuts the menu, and then puts the note away.
-    slip.simulate_keystrokes("cmd-shift-n escape");
+    slip.simulate_keystrokes(&crate::keys::here("cmd-shift-n escape"));
     slip.simulate_input("!");
     press("escape", slip);
     assert!(others::<Slip>(cx).is_empty());

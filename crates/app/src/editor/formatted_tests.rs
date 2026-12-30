@@ -330,7 +330,7 @@ fn copies_words_and_keeps_their_style_here(cx: &mut TestAppContext) {
 fn an_address_over_words_makes_a_link(cx: &mut TestAppContext) {
     let (editor, cx) = formatted("|here", cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("https://a.example".into()));
-    cx.simulate_keystrokes("alt-shift-right");
+    cx.simulate_keystrokes(&crate::keys::here("alt-shift-right"));
     cx.simulate_keystrokes(&key("v"));
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.text().to_string(), "[here](https://a.example)");

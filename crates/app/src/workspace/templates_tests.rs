@@ -6,7 +6,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use std::fs;
 
 fn press(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     cx.run_until_parked();
 }
 

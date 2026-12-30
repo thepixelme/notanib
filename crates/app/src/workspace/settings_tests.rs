@@ -215,7 +215,7 @@ fn opening_with_the_mac_is_off_until_it_is_asked_for(cx: &mut TestAppContext) {
 
 /// A button is pressed when the key comes up.
 pub(super) fn keys(keys: &'static str, cx: &mut VisualTestContext) {
-    for key in keys.split(' ') {
+    for key in crate::keys::here(keys).leak().split(' ') {
         let keystroke = gpui::Keystroke::parse(key).unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -275,11 +275,13 @@ async fn the_way_out_is_where_the_way_in_was(cx: &mut TestAppContext) {
     use gpui::{Modifiers, point, px, size};
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     desk.show("a.md", cx);
+    // Clear of the buttons that a Mac has there.
+    let corner = if cfg!(target_os = "macos") { 166. } else { 96. };
     for (width, away, spot) in [
         (1040., false, point(40., 700. - 25.)),
         (420., false, point(40., 700. - 25.)),
-        (1040., true, point(166., 25.)),
-        (420., true, point(166., 25.)),
+        (1040., true, point(corner, 25.)),
+        (420., true, point(corner, 25.)),
     ] {
         cx.simulate_resize(size(px(width), px(700.)));
         super::sidebar_tests::come_to_rest(cx);

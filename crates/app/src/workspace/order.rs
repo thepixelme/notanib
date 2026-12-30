@@ -802,7 +802,7 @@ mod tests {
         let all = ["Project", "Boat", "Journal", "a", "Meeting"];
         assert_eq!(names(&desk, cx), all);
         // The chooser has them in the same order.
-        cx.simulate_keystrokes("escape cmd-shift-n enter");
+        cx.simulate_keystrokes(&crate::keys::here("escape cmd-shift-n enter"));
         cx.run_until_parked();
         let open = desk
             .workspace

@@ -35,12 +35,12 @@ fn a_note_beside_itself_is_one_note(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
     put(&desk, "a.md", Spot::Beside, cx);
     assert_eq!(pages(&desk, cx), "[a] | [a]*");
-    cx.simulate_keystrokes("cmd-down");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-down"));
     cx.simulate_input(" two");
     // It is there at once, and the place on the other page stays.
     assert_eq!(seen(&desk, LEFT, cx), ("one two".into(), 0));
     assert_eq!(seen(&desk, RIGHT, cx), ("one two".into(), 7));
-    cx.simulate_keystrokes("cmd-alt-left");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left"));
     assert_eq!(pages(&desk, cx), "[a]* | [a]");
     cx.simulate_input("X");
     assert_eq!(seen(&desk, LEFT, cx), ("Xone two".into(), 1));
@@ -48,10 +48,10 @@ fn a_note_beside_itself_is_one_note(cx: &mut TestAppContext) {
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "Xone two");
     // One history: what was written on either page is taken back from this one.
-    cx.simulate_keystrokes("cmd-z cmd-z cmd-z");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-z cmd-z cmd-z"));
     assert_eq!(seen(&desk, LEFT, cx).0, "one");
     assert_eq!(seen(&desk, RIGHT, cx).0, "one");
-    cx.simulate_keystrokes("cmd-alt-right cmd-shift-z cmd-shift-z");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-right cmd-shift-z cmd-shift-z"));
     assert_eq!(seen(&desk, LEFT, cx).0, "one two");
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "one two");
@@ -69,7 +69,7 @@ fn markdown_is_for_one_tab(cx: &mut TestAppContext) {
     cx.dispatch_action(ToggleSource);
     assert_eq!(formatted(&desk, cx), [Some(true), Some(false)]);
     // What is made on one page is Markdown on the other.
-    cx.simulate_keystrokes("cmd-alt-left cmd-a cmd-b");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left cmd-a cmd-b"));
     assert_eq!(seen(&desk, RIGHT, cx).0, "**one**");
     assert_eq!(formatted(&desk, cx), [Some(true), Some(false)]);
     // Another tab starts as this one is, and changes alone.
@@ -77,7 +77,7 @@ fn markdown_is_for_one_tab(cx: &mut TestAppContext) {
     assert_eq!(formatted(&desk, cx), [Some(true), Some(false)]);
     cx.dispatch_action(ToggleSource);
     assert_eq!(formatted(&desk, cx), [Some(false), Some(false)]);
-    cx.simulate_keystrokes("cmd-{");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-{"));
     cx.run_until_parked();
     assert_eq!(pages(&desk, cx), "[a]* b | [a]");
     assert_eq!(formatted(&desk, cx), [Some(true), Some(false)]);
@@ -114,7 +114,7 @@ fn either_page_can_close_and_the_other_goes_on(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
     for goes in [LEFT, RIGHT] {
         put(&desk, "a.md", Spot::Beside, cx);
-        cx.simulate_keystrokes("cmd-down");
+        cx.simulate_keystrokes(&crate::keys::here("cmd-down"));
         let stays = 1 - goes;
         let editor = desk
             .workspace
@@ -143,15 +143,15 @@ fn either_page_can_close_and_the_other_goes_on(cx: &mut TestAppContext) {
 fn each_tab_comes_back_to_its_own_place(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
     put(&desk, "a.md", Spot::Beside, cx);
-    cx.simulate_keystrokes("cmd-down");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-down"));
     assert_eq!(seen(&desk, RIGHT, cx).1, 3);
     // Another note on the left, and back.
-    cx.simulate_keystrokes("cmd-alt-left right");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left right"));
     put(&desk, "b.md", Spot::Tab, cx);
     assert_eq!(pages(&desk, cx), "a [b]* | [a]");
-    cx.simulate_keystrokes("cmd-alt-right");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-right"));
     cx.simulate_input("!");
-    cx.simulate_keystrokes("cmd-alt-left cmd-{");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-left cmd-{"));
     cx.run_until_parked();
     assert_eq!(pages(&desk, cx), "[a]* b | [a]");
     assert_eq!(seen(&desk, LEFT, cx), ("one!".into(), 1));
@@ -198,7 +198,7 @@ fn the_disk_and_a_new_name_reach_both(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_note_itself_can_be_picked_for_the_other_page(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-alt-\\");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-\\"));
     come_to_rest(cx);
     cx.simulate_input("a");
     cx.run_until_parked();
@@ -209,7 +209,7 @@ fn the_note_itself_can_be_picked_for_the_other_page(cx: &mut TestAppContext) {
     // The keyboard is on the new page.
     cx.simulate_input("?");
     assert_eq!(seen(&desk, LEFT, cx).0, "?one");
-    cx.simulate_keystrokes("cmd-alt-\\");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-\\"));
     come_to_rest(cx);
     assert_eq!(pages(&desk, cx), "[a]*");
     cx.simulate_input("!");
@@ -283,7 +283,7 @@ fn any_keys_on_either_page(cx: &mut TestAppContext) {
                 4 => cx.dispatch_action(Heading2),
                 5 => cx.dispatch_action(InsertTable),
                 6..=12 => cx.simulate_input(["x", "*", "`", "#", "-", " ", "é"][what - 6]),
-                _ => cx.simulate_keystrokes(keys[pick(keys.len())]),
+                _ => cx.simulate_keystrokes(&crate::keys::here(keys[pick(keys.len())])),
             }
             desk.workspace.read_with(cx, |this, cx| {
                 let [left, right] = [LEFT, RIGHT].map(|it| this.editor_on(it).unwrap().read(cx));
@@ -295,7 +295,7 @@ fn any_keys_on_either_page(cx: &mut TestAppContext) {
         desk.wait(cx);
         assert_eq!(desk.read("a.md"), desk.text(cx));
         for _ in 0..150 {
-            cx.simulate_keystrokes("cmd-z");
+            cx.simulate_keystrokes(&crate::keys::here("cmd-z"));
         }
         assert_eq!(seen(&desk, LEFT, cx).0, text, "{seed}");
         assert_eq!(seen(&desk, RIGHT, cx).0, text, "{seed}");

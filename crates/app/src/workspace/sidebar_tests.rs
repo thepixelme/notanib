@@ -44,7 +44,7 @@ impl Desk {
                     let root = this.root_of(path).unwrap();
                     let path = path.strip_prefix(root.parent().unwrap()).unwrap();
                     let open = if *open { "/" } else { "" };
-                    format!("{}{}{open}", " ".repeat(*level), path.display())
+                    format!("{}{}{open}", " ".repeat(*level), store::with_slashes(path))
                 }
                 Branch::Note { ix, level } => format!("{}{}", " ".repeat(*level), title(ix)),
                 Branch::Away { second, .. } => format!("away {second}"),
@@ -77,7 +77,7 @@ impl Desk {
 }
 
 fn keys(keys: &str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::keys::here(keys));
     cx.run_until_parked();
 }
 
@@ -560,7 +560,7 @@ fn what_is_typed_never_waits_for_a_movement(cx: &mut TestAppContext) {
     };
     // No clock has run between the key and the letter after it.
     for before in ["cmd-shift-e", "cmd-d", "cmd-\\", "cmd-shift-e"] {
-        cx.simulate_keystrokes(before);
+        cx.simulate_keystrokes(&crate::keys::here(before));
         let was = text(cx).len();
         cx.simulate_input("q");
         assert_eq!(text(cx).len(), was + 1, "{before}");

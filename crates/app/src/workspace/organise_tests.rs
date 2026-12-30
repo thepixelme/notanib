@@ -11,7 +11,7 @@ impl Desk {
     }
 
     fn press(keys: &str, cx: &mut VisualTestContext) {
-        cx.simulate_keystrokes(keys);
+        cx.simulate_keystrokes(&crate::keys::here(keys));
         cx.run_until_parked();
     }
 
@@ -19,7 +19,7 @@ impl Desk {
         self.workspace.read_with(cx, |this, _| {
             let path = &this.note.as_ref()?.path;
             let root = this.state.folder.as_ref()?;
-            Some(path.strip_prefix(root).ok()?.to_string_lossy().into_owned())
+            Some(store::with_slashes(path.strip_prefix(root).ok()?))
         })
     }
 
@@ -65,7 +65,7 @@ async fn a_remembered_phrase_opens_its_note_there(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "first"), ("b.md", &long)], cx);
     desk.show("a.md", cx);
     // Faster than the notes are read, and with Return right behind.
-    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_keystrokes(&crate::keys::here("cmd-shift-f"));
     cx.simulate_input("thuyen giay");
     cx.simulate_keystrokes("enter");
     Desk::read_all(cx);
