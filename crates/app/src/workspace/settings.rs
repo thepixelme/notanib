@@ -606,7 +606,7 @@ impl Workspace {
         // The screen's own words keep the face the app came with, so that a
         // font of only signs can't hide the way back.
         let own = gpui::Font {
-            family: Settings::default().font_family.into(),
+            family: crate::fonts::here(crate::fonts::WRITING).into(),
             ..Typography::get(cx).text
         };
         // In a small window the way back is after everything else.

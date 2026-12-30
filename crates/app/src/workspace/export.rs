@@ -359,7 +359,7 @@ impl Workspace {
         let el = self.comes_up();
         // The screen's own words keep the face the app came with.
         let own = gpui::Font {
-            family: Settings::default().font_family.into(),
+            family: crate::fonts::here(crate::fonts::WRITING).into(),
             ..Typography::get(cx).text
         };
         let el = el.font(own).children(notice.take_if(|_| live)).child(pages);

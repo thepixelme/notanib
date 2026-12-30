@@ -177,7 +177,7 @@ impl Workspace {
                 let button = press("done", says, theme)
                     .tooltip(tip(says, "Esc".into(), theme))
                     // Readable whatever font the writer tries.
-                    .font_family(Settings::default().font_family)
+                    .font_family(crate::fonts::here(crate::fonts::WRITING))
                     .child(says)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_settings(&CloseSettings, window, cx);

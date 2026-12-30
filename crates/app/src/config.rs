@@ -495,10 +495,11 @@ impl Typography {
         let size = (settings.font_size + zoom as f32).clamp(8.0, 72.0);
         // Settings can come from another computer, with a font that isn't here.
         let chosen = |family: &str, ours: &'static str| {
+            let family = fonts::here(family);
             let family = if fonts::is_here(family, system) {
                 family.to_owned()
             } else {
-                ours.to_owned()
+                fonts::here(ours).to_owned()
             };
             Font {
                 fallbacks: Some(FontFallbacks::from_fonts(vec![

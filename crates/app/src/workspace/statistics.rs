@@ -192,7 +192,7 @@ impl Workspace {
         line.map(|(line, strength, live)| {
             let full = line.clone();
             // Both with some words selected are long for a narrow page.
-            let mut font = gpui::font(crate::fonts::WRITING);
+            let mut font = gpui::font(crate::fonts::here(crate::fonts::WRITING));
             font.style = gpui::FontStyle::Italic;
             let long = tabs::wide(&line, &font, SIZE, window);
             let text = SIZE * (room / long.max(1.)).clamp(0.7, 1.);
@@ -209,7 +209,7 @@ impl Workspace {
                 .absolute()
                 .right(px(right))
                 .bottom(window.pixel_snap(px(PLACE - LINE + under)))
-                .font_family(crate::fonts::WRITING)
+                .font_family(crate::fonts::here(crate::fonts::WRITING))
                 .italic()
                 .text_size(px(text))
                 .line_height(px(LINE))

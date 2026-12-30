@@ -256,7 +256,8 @@ impl Workspace {
         let word = swap("says", name, motion::SEARCH, move |name| {
             let word = div().truncate().child(name.clone());
             word.when(is_face, |el| {
-                el.font_family(name.clone()).text_size(px(15.))
+                el.font_family(crate::fonts::here(name).to_owned())
+                    .text_size(px(15.))
             })
             .into_any_element()
         });
@@ -300,7 +301,8 @@ impl Workspace {
                 let by_key = matches!(event, ClickEvent::Keyboard(_));
                 let mut options = options.clone();
                 if options.faces.is_some() {
-                    options = this.font_options(cx.text_system().all_font_names());
+                    options = this
+                        .font_options(crate::fonts::installed(cx.text_system().all_font_names()));
                 }
                 let room = window.viewport_size().height;
                 options.up = place.get().is_some_and(|button| {
@@ -535,7 +537,9 @@ impl Workspace {
         // Only our typefaces are drawn in themselves: among the rest are signs.
         let word = div().child(name.clone());
         let word = match menu.faces {
-            Some(ours) if ix < ours => word.font_family(name.clone()).text_size(px(15.)),
+            Some(ours) if ix < ours => word
+                .font_family(crate::fonts::here(&name).to_owned())
+                .text_size(px(15.)),
             Some(_) => word.text_color(theme.soft),
             None => word,
         };

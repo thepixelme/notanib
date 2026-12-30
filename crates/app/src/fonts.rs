@@ -4,10 +4,18 @@
 use gpui::{App, AssetSource, Font, FontStyle, FontWeight, SharedString, TextSystem, font};
 use std::borrow::Cow;
 
-/// Notes, and the titles in the list.
+/// Notes, and the titles in the list. This is what people see and what settings
+/// say, on every system. To draw with it, ask for [`here`].
 pub const WRITING: &str = "Source Serif 4";
-/// Buttons, menus and messages.
-pub const INTERFACE: &str = "Inter 18pt";
+/// Windows adds the size that a typeface was designed for to its name.
+const WRITING_ON_WINDOWS: &str = "Source Serif 4 14pt";
+/// Buttons, menus and messages. The name has that size already, and Windows adds
+/// it all the same.
+pub const INTERFACE: &str = if cfg!(windows) {
+    "Inter 18pt 18pt"
+} else {
+    "Inter 18pt"
+};
 /// Code in notes.
 pub const CODE: &str = "Source Code Pro";
 
@@ -42,12 +50,32 @@ const FILES: [&[u8]; 12] = [
     font!("SourceCodePro", "BoldItalic"),
 ];
 
+/// What this system calls a typeface.
+pub fn here(family: &str) -> &str {
+    match family {
+        WRITING if cfg!(windows) => WRITING_ON_WINDOWS,
+        family => family,
+    }
+}
+
+/// The typefaces there are, by the names that people see.
+pub fn installed(names: Vec<String>) -> Vec<String> {
+    let names = names.into_iter().map(|name| {
+        if cfg!(windows) && name == WRITING_ON_WINDOWS {
+            WRITING.to_owned()
+        } else {
+            name
+        }
+    });
+    names.collect()
+}
+
 /// The file of a style, if it is one of ours.
 pub fn file(font: &Font) -> Option<&'static [u8]> {
     let leans = usize::from(font.style != FontStyle::Normal);
     let bold = font.weight >= FontWeight::SEMIBOLD;
     let ix = match font.family.as_ref() {
-        WRITING => leans + if bold { 2 } else { 0 },
+        WRITING | WRITING_ON_WINDOWS => leans + if bold { 2 } else { 0 },
         CODE => 8 + leans + if bold { 2 } else { 0 },
         INTERFACE if bold => 7,
         INTERFACE if leans == 1 => 5,
@@ -158,5 +186,42 @@ mod tests {
             .collect();
         // One is bold and two is italic.
         assert_eq!(styles, [0, 2, 1, 3, 0, 2, 0, 1, 0, 2, 1, 3]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_finds_every_style_of_ours() {
+        let system = gpui_platform::current_platform(false).text_system();
+        let files = FILES.into_iter().map(Into::into).collect();
+        system.add_fonts(files).unwrap();
+        let mut faces = std::collections::HashSet::new();
+        for family in [here(WRITING), INTERFACE, here(CODE)] {
+            for weight in [FontWeight::NORMAL, FontWeight::BOLD] {
+                for style in [FontStyle::Normal, FontStyle::Italic] {
+                    let font = Font {
+                        weight,
+                        style,
+                        ..font(family.to_owned())
+                    };
+                    assert!(file(&font).is_some(), "{font:?}");
+                    let id = system.font_id(&font).expect("it is there");
+                    // Drawn in no other way, each has its own letters.
+                    let size = |c| {
+                        let letter = system.glyph_for_char(id, c).unwrap();
+                        system.typographic_bounds(id, letter).unwrap()
+                    };
+                    let shape = format!("{family} {:?} {:?}", size('g'), size('W'));
+                    let known = !faces.insert(shape);
+                    // Inter's bold italic isn't one of the files, so it is made up.
+                    let made_up = family == INTERFACE
+                        && weight == FontWeight::BOLD
+                        && style == FontStyle::Italic;
+                    assert!(made_up || !known, "{font:?} looks like another");
+                }
+            }
+        }
+        let names = installed(system.all_font_names());
+        assert!(names.iter().any(|name| name == WRITING));
+        assert!(!names.iter().any(|name| name == WRITING_ON_WINDOWS));
     }
 }

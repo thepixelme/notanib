@@ -235,7 +235,7 @@ fn typography(size: f32, row: f32, cx: &App) -> Typography {
         (&mut typography.code, fonts::CODE),
     ] {
         if !print::can_print(font) {
-            font.family = ours.into();
+            font.family = fonts::here(ours).into();
         }
     }
     typography.size = px(size * SET_ROW / row);
