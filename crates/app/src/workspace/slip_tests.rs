@@ -1,8 +1,9 @@
 use super::slip::Slip;
 use super::tests::Desk;
 use super::*;
+use crate::config::QuickNoteSave;
 use crate::ready;
-use gpui::{AnyWindowHandle, TestAppContext, VisualTestContext};
+use gpui::{AnyWindowHandle, EntityInputHandler, TestAppContext, VisualTestContext};
 use std::fs;
 
 /// Everything open that isn't notanib's own window.
@@ -269,4 +270,63 @@ async fn a_quick_note_goes_on_in_the_window(cx: &mut TestAppContext) {
     assert_eq!(on(slip).0, "");
     go_on(slip);
     assert_ne!(open(cx), desk.path("Long story.md"));
+}
+
+fn saved_by_return(desk: &Desk, cx: &mut VisualTestContext) {
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_settings(window, cx, |settings| {
+            settings.quick_note_save = QuickNoteSave::Return;
+        });
+    });
+}
+
+#[gpui::test]
+async fn return_can_save_a_quick_note(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    saved_by_return(&desk, cx);
+    let slip = &mut hang(cx);
+    slip.simulate_input("Buy ink");
+    press("cmd-enter", slip);
+    slip.simulate_input("Blue");
+    press("shift-enter", slip);
+    slip.simulate_input("Black");
+    assert_eq!(others::<Slip>(cx).len(), 1);
+    press("enter", slip);
+    assert_eq!(desk.read("Buy ink.md"), "Buy ink\nBlue\nBlack\n");
+    assert!(others::<Slip>(cx).is_empty());
+    // In a note, Return is a new line as ever.
+    desk.show("Buy ink.md", cx);
+    press("cmd-down enter", cx);
+    desk.wait(cx);
+    assert_eq!(desk.read("Buy ink.md"), "Buy ink\nBlue\nBlack\n\n");
+}
+
+#[gpui::test]
+async fn return_that_ends_a_word_does_not_save(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    saved_by_return(&desk, cx);
+    let slip = &mut hang(cx);
+    let write = |marked: bool, slip: &mut VisualTestContext| {
+        let window = slip.window_handle().downcast::<Slip>().unwrap();
+        let editor = window
+            .read_with(slip, |slip, _| slip.words_editor())
+            .unwrap();
+        editor.update_in(slip, |editor, window, cx| {
+            if marked {
+                editor.replace_and_mark_text_in_range(None, "vi\u{1ec7}t", None, window, cx);
+            } else {
+                editor.replace_text_in_range(None, "vi\u{1ec7}t", window, cx);
+            }
+            // The same press, after the input method had its turn.
+            editor.is_composing()
+        })
+    };
+    assert!(write(true, slip));
+    press("enter", slip);
+    assert_eq!(others::<Slip>(cx).len(), 1);
+    assert!(write(false, slip));
+    slip.run_until_parked();
+    press("enter", slip);
+    assert!(others::<Slip>(cx).is_empty());
+    assert_eq!(desk.read("vi\u{1ec7}t.md"), "vi\u{1ec7}t\n");
 }

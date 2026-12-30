@@ -85,15 +85,19 @@ pub fn bind(cx: &mut App) {
 
 /// In a Quick Note and in the list, where few commands mean anything. A
 /// command may have the same keys everywhere else.
-fn in_small_places() -> [KeyBinding; 11] {
+fn in_small_places() -> [KeyBinding; 13] {
     const SLIP: Option<&str> = Some("Slip");
     const WORDS: Option<&str> = Some("Slip > Editor");
+    const BY_RETURN: Option<&str> = Some("SavedByReturn > Editor");
     [
         KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("List")),
         KeyBinding::new("escape", CloseSlip, SLIP),
         KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
         KeyBinding::new(main_key!("enter"), KeepQuickNote, SLIP),
         KeyBinding::new(main_key!("enter"), KeepQuickNote, WORDS),
+        // After the two that they take the place of.
+        KeyBinding::new("enter", KeepByReturn, BY_RETURN),
+        KeyBinding::new(main_key!("enter"), NewLine, BY_RETURN),
         KeyBinding::new("tab", FocusNext, SLIP),
         KeyBinding::new("shift-tab", FocusPrevious, SLIP),
         KeyBinding::new("tab", Indent, WORDS),

@@ -2,7 +2,8 @@
 
 ⌃⇧Space, in any program, brings a small card for what can't wait. notanib's window needn't be open.
 
-- ⌘↩ or *Save* saves it. Esc puts it away, and so does going on with something else.
+- ⌘↩ or *Save* saves it. With *Return* chosen in **Settings, Editing**, Return saves it and ⌘↩ starts a new line. ⇧↩ always starts one. A Return that ends a word of an input method never saves.
+- Esc puts it away, and so does going on with something else.
 - What was written on one that was put away is still there the next time, even after quitting.
 - It becomes a note at the top of the Timeline, named after its first words.
 - If it can't be saved, it stays with the words on it and says why.

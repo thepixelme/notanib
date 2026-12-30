@@ -50,6 +50,10 @@ const PASTINGS: [(&str, Pasting); 2] = [
     (Pasting::Plain.name(), Pasting::Plain),
     (Pasting::MatchStyle.name(), Pasting::MatchStyle),
 ];
+const SAVES: [(&str, QuickNoteSave); 2] = [
+    (QuickNoteSave::CmdReturn.name(), QuickNoteSave::CmdReturn),
+    (QuickNoteSave::Return.name(), QuickNoteSave::Return),
+];
 const STATISTICS: [(&str, Statistic); 3] = [
     ("Words", Statistic::Words),
     ("Characters", Statistic::Characters),
@@ -818,6 +822,7 @@ impl Workspace {
                 vec![
                     self.pasting_row(width, &options, theme, cx),
                     self.statistics_row(theme, cx),
+                    self.save_row(&options, theme, cx),
                 ],
             )),
             Kind::Templates => el.child(self.templates_page(width, &options, theme, cx)),
@@ -891,6 +896,25 @@ impl Workspace {
             });
         };
         let menu = self.menu("number-format", NAME, NUMBERS, now, seen, theme, cx, pick);
+        line(NAME, Some(small(says, theme)), Some(menu)).into_any_element()
+    }
+
+    fn save_row(&self, seen: &Seen, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        const NAME: &str = "Save Quick Note with";
+        let now = self.settings.quick_note_save;
+        let says = swap("save-example", now, motion::SEARCH, |now| {
+            let says = format!("{} starts a new line.", now.other().name());
+            div().child(says).into_any_element()
+        });
+        let pick = |this: &mut Self,
+                    (ix, _): (usize, SharedString),
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            this.change_settings(window, cx, |settings| {
+                settings.quick_note_save = SAVES[ix].1
+            });
+        };
+        let menu = self.menu("quick-note-save", NAME, SAVES, now, seen, theme, cx, pick);
         line(NAME, Some(small(says, theme)), Some(menu)).into_any_element()
     }
 

@@ -761,7 +761,6 @@ impl Workspace {
         };
         let strength = self.moves.strength(side, self.now.page);
         let ribbon = (!closing && !picking).then(|| self.ribbon(side, whole, theme, window, cx));
-        let offer = (!closing && !picking).then(|| self.offer(side, whole, theme, window, cx));
         let page = div()
             .id("page")
             .relative()
@@ -772,13 +771,6 @@ impl Workspace {
                 el.capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
                     this.turn(side, window, cx);
                 }))
-                .capture_action(cx.listener(
-                    move |this, _: &crate::editor::MoveDown, window, cx| {
-                        if this.go_to_offer(side, window, cx) {
-                            cx.stop_propagation();
-                        }
-                    },
-                ))
             })
             .child(
                 div()
@@ -789,8 +781,7 @@ impl Workspace {
                     .h_full()
                     .when(!closing && strength < 1., |el| el.opacity(strength))
                     .child(page)
-                    .children(ribbon.flatten())
-                    .children(offer.flatten()),
+                    .children(ribbon.flatten()),
             );
         // Folded, only a strip of it is left, with its name.
         let fold = matches!(laid.shape, Shape::Folded(at) if self.place_of(at) != place);

@@ -303,38 +303,13 @@ async fn the_plus_has_everything_there_is_to_start(cx: &mut TestAppContext) {
     assert!(in_settings(&desk, cx));
 }
 
-/// Down and up again, as a button needs it.
-fn push(key: &'static str, cx: &mut VisualTestContext) {
-    let keystroke = gpui::Keystroke::parse(key).unwrap();
-    cx.simulate_event(gpui::KeyDownEvent {
-        keystroke: keystroke.clone(),
-        is_held: false,
-        prefer_character_input: false,
-    });
-    cx.simulate_event(gpui::KeyUpEvent { keystroke });
-    cx.run_until_parked();
-}
-
-fn offering(desk: &Desk, cx: &mut VisualTestContext) -> bool {
-    desk.workspace.read_with(cx, |this, cx| {
-        let side = this.state.open.at();
-        this.is_offering(side, cx)
-    })
-}
-
 #[gpui::test]
 async fn an_empty_note_takes_a_template(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "a"), ("Meeting.md", "mine")], cx);
-    desk.show("a.md", cx);
-    assert!(!offering(&desk, cx));
-    press("down", cx);
     press("cmd-n", cx);
     desk.look(cx);
     assert_eq!(open_path(&desk, cx), desk.path("Untitled.md"));
-    assert!(offering(&desk, cx));
-    // From the keyboard, past the first to the second.
-    press("down right", cx);
-    push("enter", cx);
+    press("cmd-shift-n right enter", cx);
     desk.wait(cx);
     desk.look(cx);
     // The same note, with the name it would have had.
@@ -342,7 +317,6 @@ async fn an_empty_note_takes_a_template(cx: &mut TestAppContext) {
     assert!(!desk.path("Untitled.md").exists());
     assert_eq!(desk.read("Meeting.md"), "mine");
     assert_eq!(listed(&desk, cx), ["Meeting", "Meeting 2", "a"]);
-    assert!(!offering(&desk, cx));
     // The keyboard is where the first words belong.
     cx.simulate_input("An");
     desk.wait(cx);
@@ -355,7 +329,7 @@ async fn an_empty_note_takes_a_template(cx: &mut TestAppContext) {
 async fn an_empty_note_with_a_name_keeps_it(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("Tuesday.md", "")], cx);
     desk.show("Tuesday.md", cx);
-    with(&desk, "Meeting", cx, Workspace::fill_from);
+    with(&desk, "Meeting", cx, Workspace::start_from);
     desk.wait(cx);
     assert_eq!(open_path(&desk, cx), desk.path("Tuesday.md"));
     assert!(desk.read("Tuesday.md").starts_with("# Tuesday\n"));
@@ -363,31 +337,15 @@ async fn an_empty_note_with_a_name_keeps_it(cx: &mut TestAppContext) {
     press("cmd-z", cx);
     desk.wait(cx);
     assert_eq!(desk.read("Tuesday.md"), "");
-    assert!(offering(&desk, cx));
 }
 
 #[gpui::test]
 async fn a_note_with_words_is_never_filled(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "")], cx);
     desk.show("a.md", cx);
-    press("down up", cx);
     cx.simulate_input("x");
-    assert!(!offering(&desk, cx));
-    with(&desk, "Meeting", cx, Workspace::fill_from);
+    with(&desk, "Meeting", cx, Workspace::start_from);
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "x");
-}
-
-#[gpui::test]
-async fn all_the_templates_can_fill_an_empty_note(cx: &mut TestAppContext) {
-    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
-    press("cmd-n", cx);
-    desk.look(cx);
-    press("down right right right right", cx);
-    push("enter", cx);
-    cx.simulate_input("proj");
-    press("enter", cx);
-    desk.wait(cx);
-    assert_eq!(open_path(&desk, cx), desk.path("Project.md"));
-    assert!(!desk.path("Untitled.md").exists());
+    assert_eq!(open_path(&desk, cx), desk.path("Meeting.md"));
 }

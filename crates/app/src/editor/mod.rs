@@ -289,6 +289,9 @@ pub struct Editor {
     /// The column that up and down try to keep.
     goal: Option<Pixels>,
     marked: Option<Range<usize>>,
+    /// An input method just finished a word, and the key that did it may still
+    /// be on its way to us.
+    composed: Option<Task<()>>,
     /// Its menu is open.
     held: bool,
     highlights: Highlights,
@@ -474,6 +477,7 @@ impl Editor {
             upstream: false,
             goal: None,
             marked: None,
+            composed: None,
             held: false,
             highlights: Highlights::default(),
             parsing: None,

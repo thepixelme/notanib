@@ -1,7 +1,9 @@
 //! The window: a list of notes, the note being written, and the rules for
 //! keeping what is on screen and what is on disk the same.
 
-use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
+use crate::config::{
+    Appearance, Pasting, Paths, Place, QuickNoteSave, Settings, Shown, State, Typography, View,
+};
 use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::formats::Formats;
@@ -40,7 +42,6 @@ mod context_menu;
 mod format_bar;
 mod keys_page;
 mod moves;
-mod offer;
 mod options;
 mod order;
 mod organise;
@@ -110,6 +111,7 @@ actions!(
         MoveNote,
         QuickNote,
         KeepQuickNote,
+        KeepByReturn,
         CloseSlip,
         NewFromTemplate,
         SaveAsTemplate,
@@ -401,7 +403,6 @@ pub struct Workspace {
     made: Option<PathBuf>,
     /// The strips over templates on the pages.
     strips: [strip::Strip; 2],
-    offers: [offer::Offer; 2],
     /// The name of the template that comes on screen is to be typed next.
     name_next: bool,
     /// The template that was opened to be changed, and the note before it.
@@ -603,7 +604,6 @@ impl Workspace {
             reading_sheets: None,
             made: None,
             strips: Default::default(),
-            offers: Default::default(),
             name_next: false,
             before_template: None,
             plus: ease::Mark::default(),

@@ -38,6 +38,10 @@ const TEMPLATE: &str = "\
 
 # What a Quick Note starts with: \"blank\", or the file of a template.
 # quick-note-template = \"blank\"
+
+# What saves a Quick Note: \"cmd-return\" or \"return\". The other one starts a
+# new line. On Windows and Linux, cmd is Ctrl.
+# quick-note-save = \"cmd-return\"
 ";
 
 /// A line in the file that means nothing here is left as it is. It may be from an
@@ -56,6 +60,7 @@ pub struct Settings {
     pub number_format: NumberFormat,
     /// The key of a template, or `BLANK`.
     pub quick_note_template: String,
+    pub quick_note_save: QuickNoteSave,
 }
 
 /// No template. One always has the ending of its file.
@@ -115,6 +120,50 @@ impl Statistics {
     }
 }
 
+/// What saves a Quick Note. The other one starts a new line in it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuickNoteSave {
+    #[default]
+    CmdReturn,
+    Return,
+}
+
+impl QuickNoteSave {
+    pub fn other(self) -> Self {
+        match self {
+            Self::CmdReturn => Self::Return,
+            Self::Return => Self::CmdReturn,
+        }
+    }
+
+    /// As its key is called where it is chosen.
+    pub const fn name(self) -> &'static str {
+        match (self, cfg!(target_os = "macos")) {
+            (Self::CmdReturn, true) => "\u{2318}Return",
+            (Self::Return, true) => "Return",
+            (Self::CmdReturn, false) => "Ctrl+Enter",
+            (Self::Return, false) => "Enter",
+        }
+    }
+
+    /// As it is on the button.
+    pub const fn sign(self) -> &'static str {
+        match (self, cfg!(target_os = "macos")) {
+            (Self::CmdReturn, true) => "\u{2318}\u{21a9}",
+            (Self::Return, true) => "\u{21a9}",
+            _ => self.name(),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::CmdReturn => "cmd-return",
+            Self::Return => "return",
+        }
+    }
+}
+
 /// What Paste does with words that are formatted.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -168,6 +217,7 @@ impl Default for Settings {
             date_format: DateFormat::default(),
             number_format: NumberFormat::default(),
             quick_note_template: BLANK.into(),
+            quick_note_save: QuickNoteSave::default(),
         }
     }
 }
@@ -217,7 +267,7 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 10] {
+    fn lines(&self) -> [(&'static str, String); 11] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -233,6 +283,10 @@ impl Settings {
                 quoted(&self.number_format.key().to_owned()),
             ),
             ("quick-note-template", quoted(&self.quick_note_template)),
+            (
+                "quick-note-save",
+                quoted(&self.quick_note_save.key().to_owned()),
+            ),
         ]
     }
 }
@@ -653,7 +707,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 10);
+        assert_eq!(uncommented.lines().count(), 11);
         Settings::parse(&uncommented).unwrap();
     }
 

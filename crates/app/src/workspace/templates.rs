@@ -160,12 +160,18 @@ impl Workspace {
         }
     }
 
+    /// Fills the note that is open if there is nothing in it, and otherwise
+    /// starts another.
     pub(super) fn start_from(
         &mut self,
         template: &Template,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let here = self.opening.is_none() && !self.picked;
+        if here && self.is_empty_note(self.state.open.at(), cx) {
+            return self.fill_from(template, window, cx);
+        }
         let (Some(root), Some(mut folder)) = (self.folder.clone(), self.place_for_new(cx)) else {
             return;
         };
@@ -182,6 +188,73 @@ impl Workspace {
             made.map_err(LoadError::Io)
         };
         self.start("Can't start from this template", make, window, cx);
+    }
+
+    fn is_empty_note(&self, side: usize, cx: &App) -> bool {
+        self.note_on(side).is_some_and(|note| {
+            note.trouble.is_none()
+                && !self.is_template(&note.path)
+                && note.editor.read(cx).text().byte_len() == 0
+        })
+    }
+
+    /// Puts what a template says in the empty note that is open. One that has
+    /// anything in it is never touched.
+    fn fill_from(&mut self, template: &Template, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_note(window, cx);
+        let on_screen = self.text_on_screen(template.path.as_deref(), cx);
+        let Some(note) = &self.note else { return };
+        let (editor, template) = (note.editor.clone(), template.clone());
+        let read = cx.background_spawn(async move {
+            let text = on_screen.map_or_else(|| template.text(), Ok);
+            (template.name, text)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (name, text) = read.await;
+            this.update_in(cx, |this, window, cx| {
+                let side = this.state.open.at();
+                let same = this.note.as_ref().is_some_and(|note| note.editor == editor);
+                if !same || !this.is_empty_note(side, cx) {
+                    return;
+                }
+                match text {
+                    Ok(text) => this.fill(&name, &text, window, cx),
+                    Err(error) => this.say(format!("Can't start from this template: {error}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn fill(&mut self, name: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = &self.note else { return };
+        let (path, editor) = (note.path.clone(), note.editor.clone());
+        // Without a name of its own it gets the one it would have had.
+        let title = store::title(&path);
+        let named = store::is_unnamed(&title).then(|| self.free_title(&path, name));
+        let title = named.as_ref().unwrap_or(&title);
+        let text = templates::fill(text, title, &self.moment());
+        editor.update(cx, |editor, cx| {
+            editor.begin_with(&text, templates::first_gap(&text), cx);
+        });
+        if let Some(title) = named {
+            self.change_place(path, Change::Title(title), window, cx);
+        }
+    }
+
+    /// This title, or the next one that no other note in the folder has.
+    fn free_title(&self, path: &Path, name: &str) -> String {
+        let folder = path.parent();
+        let taken = |title: &str| {
+            let beside = self.notes.iter().filter(|it| it.path.parent() == folder);
+            let mut titles = beside.map(|it| it.title.to_lowercase());
+            titles.any(|it| it == title.to_lowercase())
+        };
+        let more = (2..).map(|number| format!("{name} {number}"));
+        let mut all = std::iter::once(name.to_owned()).chain(more);
+        all.find(|title| !taken(title)).unwrap_or_default()
     }
 
     // Managing them.

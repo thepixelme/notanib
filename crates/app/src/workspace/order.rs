@@ -1,10 +1,10 @@
 //! The templates in the settings, and the writer's own order of them: a row is
-//! dragged by its handle or anywhere on its words, or goes up and down with its
-//! arrows. Everything that offers templates has them in this order.
+//! dragged by its handle or anywhere on its words, or goes up and down with the
+//! small arrows over and under the handle. Everything that offers templates has them in this order.
 
 use super::options::{Options, Seen, ground, line, quiet_card, shade, small};
 use super::settings::{Kind, quiet_button, section};
-use super::title_bar::{PRESS, press, tip};
+use super::title_bar::{PRESS, press};
 use super::*;
 use crate::config::BLANK;
 use crate::icons::{self, Icon, icon};
@@ -25,6 +25,9 @@ const HIGH_NARROW: f32 = HIGH + PRESS + 2.;
 const WIDE: f32 = 540.;
 /// The handle, and where the words begin.
 const GRIP: f32 = 25.;
+const GRIP_WIDE: f32 = 9.;
+/// What there is to press for an arrow, which is much smaller itself.
+const ARROW: (f32, f32) = (30., 21.);
 /// A press that moves less than this is a click.
 const STEADY: f32 = 4.;
 /// A spring rests within a thousandth of what it counts in.
@@ -576,20 +579,27 @@ impl Workspace {
                     }),
                 )
             });
+        // Over and under the handle, as one thing with it.
         let arrows = many.then(|| {
             div()
+                .absolute()
+                .top(px(1.))
+                .bottom(px(1.))
+                .left(px((GRIP_WIDE - ARROW.0) / 2.))
                 .flex()
-                .flex_none()
+                .flex_col()
+                .justify_between()
                 .child(self.arrow(&key, name, true, ix > 0, theme, cx))
                 .child(self.arrow(&key, name, false, ix + 1 < count, theme, cx))
         });
         let first = div()
+            .relative()
             .flex()
             .items_center()
             .gap(px(12.))
             .h(px(HIGH))
             .child(handle)
-            .children(arrows.map(|el| el.when(narrow, |el| el.mr(px(-8.)))));
+            .children(arrows);
         let up = self.order.lifted.as_ref() == Some(&key);
         // What it passes over is covered.
         let sheet = ground(theme, self.now.dark);
@@ -651,12 +661,12 @@ impl Workspace {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let (id, says, sign, keys, by): (_, _, &Icon, _, _) = if up {
-            ("up", "Move up", &icons::MOVE_UP, "alt+up", -1)
+        // No tooltip: it would lie on the handle and the other arrow.
+        let (id, sign, by): (_, &Icon, _) = if up {
+            ("up", &icons::MOVE_UP, -1)
         } else {
-            ("down", "Move down", &icons::MOVE_DOWN, "alt+down", 1)
+            ("down", &icons::MOVE_DOWN, 1)
         };
-        let keys = shortcuts::Keys::parse(keys).map_or_else(String::new, |keys| keys.shown());
         let key = key.to_owned();
         let sign = div().child(icon(sign, theme.soft));
         let sign = turned("sign", can, motion::HOVER, sign, |el, part| {
@@ -674,9 +684,11 @@ impl Workspace {
             .tab_index(0)
             .flex()
             .flex_none()
-            .items_center()
             .justify_center()
-            .size(px(PRESS))
+            .when(up, |el| el.items_end().pb(px(3.)))
+            .when(!up, |el| el.items_start().pt(px(3.)))
+            .w(px(ARROW.0))
+            .h(px(ARROW.1))
             .rounded(px(6.))
             .child(glow(
                 if can {
@@ -694,7 +706,6 @@ impl Workspace {
             })
             .when(can, |el| {
                 el.cursor_pointer()
-                    .tooltip(tip(says, keys, theme))
                     .on_click(cx.listener(move |this, _, _, cx| this.move_row(&key, by, cx)))
             });
         focus_ring(el, theme)

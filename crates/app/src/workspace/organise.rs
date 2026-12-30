@@ -50,8 +50,6 @@ pub(super) struct OpenFinder {
     spot: Spot,
     /// It is on a page of its own, and not over the window.
     pub beside: bool,
-    /// A template that is chosen fills the empty note, and starts no other.
-    pub fills: bool,
     _events: Subscription,
 }
 
@@ -407,7 +405,6 @@ impl Workspace {
             from_list,
             spot,
             beside: spot == Spot::Beside,
-            fills: false,
             _events: events,
         });
         self.read_notes(cx);
@@ -483,7 +480,6 @@ impl Workspace {
                 | FinderEvent::Manage
         );
         let spot = self.finder.as_ref().map_or(Spot::Here, |open| open.spot);
-        let fills = self.finder.as_ref().is_some_and(|open| open.fills);
         self.picked = !back && self.is_picking();
         self.close_finder(back, window, cx);
         match event {
@@ -520,7 +516,6 @@ impl Workspace {
             FinderEvent::Do(command) => self.carry_out(command, window, cx),
             FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
             FinderEvent::Theme(id) => self.use_theme(id, window, cx),
-            FinderEvent::Template(template) if fills => self.fill_from(template, window, cx),
             FinderEvent::Template(template) => self.start_from(template, window, cx),
             FinderEvent::Manage => {
                 self.focus_note(window, cx);

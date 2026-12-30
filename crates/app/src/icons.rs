@@ -41,10 +41,10 @@ icon!(DOWN, 9 x 6, "1", r#"<path d="M0.6 0.8L4.5 5.1L8.4 0.8"/>"#);
 icon!(UP, 9 x 6, "1", r#"<path d="M0.6 5.1L4.5 0.8L8.4 5.1"/>"#);
 icon!(RIGHT, 6 x 9, "1", r#"<path d="M0.8 0.6L5.1 4.5L0.8 8.4"/>"#);
 icon!(LEFT, 6 x 9, "1", r#"<path d="M5.2 0.6L0.9 4.5L5.2 8.4"/>"#);
-// What a row is dragged by, and its way up and down without that.
+// What a row is dragged by, and over and under it its way up and down.
 icon!(GRIP, 9 x 15, "2", r#"<path d="M2 2h.01M7 2h.01M2 7.500h.01M7 7.500h.01M2 13h.01M7 13h.01"/>"#);
-icon!(MOVE_UP, 12 x 14, "1.2", r#"<path d="M6 13.100V1M1.300 5.600L6 0.900l4.700 4.700"/>"#);
-icon!(MOVE_DOWN, 12 x 14, "1.2", r#"<path d="M6 0.900V13M1.300 8.400L6 13.100l4.700-4.700"/>"#);
+icon!(MOVE_UP, 9 x 6, "1.1", r#"<path d="M1 4.800L4.500 1.200L8 4.800"/>"#);
+icon!(MOVE_DOWN, 9 x 6, "1.1", r#"<path d="M1 1.200L4.500 4.800L8 1.200"/>"#);
 // Out of a small window into the whole of notanib.
 icon!(GROW, 14 x 14, "1.2", r#"<path d="M8.500 0.900h4.600v4.600M13.100 0.900L8.200 5.800M5.500 13.100H0.900V8.500M0.900 13.100l4.900-4.900"/>"#);
 icon!(FOLDER, 16 x 13, "1.1", r#"<path d="M0.9 12V1.2h5.3l1.6 1.6h7.3V12z"/>"#);

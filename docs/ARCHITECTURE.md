@@ -44,7 +44,6 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/templates` | [Notes from templates](TEMPLATES.md), and what is done with templates. The files are core's `templates` |
-| `workspace/offer` | The line on an empty note that offers the templates |
 | `workspace/strip` | The strip over a template on the page |
 | `workspace/options` | The rows, switches and small menus that Settings is made of |
 | `workspace/order` | The templates in Settings, and the writer's order of them |

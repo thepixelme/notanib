@@ -82,6 +82,7 @@ pub struct Wanted {
     formatted: bool,
     /// The key of the template that each starts with, or `BLANK`.
     template: String,
+    save: QuickNoteSave,
     order: Vec<String>,
     dates: DateFormat,
 }
@@ -92,6 +93,7 @@ impl Wanted {
             place: paths.quick_note.clone(),
             formatted: !state.source,
             template: settings.quick_note_template.clone(),
+            save: settings.quick_note_save,
             order: state.template_order.clone(),
             dates: settings.date_format,
         }
@@ -283,6 +285,11 @@ impl Slip {
     }
 
     #[cfg(test)]
+    pub fn words_editor(&self) -> Entity<Editor> {
+        self.editor.clone()
+    }
+
+    #[cfg(test)]
     pub fn seen(&self, cx: &App) -> (String, String) {
         let text = self.editor.read(cx).text().to_string();
         (text, self.start.name().to_owned())
@@ -370,6 +377,13 @@ impl Slip {
 
     fn keep(&mut self, _: &KeepQuickNote, window: &mut Window, cx: &mut Context<Self>) {
         self.save(false, window, cx);
+    }
+
+    /// The Return that ends a word of an input method belongs to the word.
+    fn keep_by_return(&mut self, _: &KeepByReturn, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editor.read(cx).is_composing() {
+            self.save(false, window, cx);
+        }
     }
 
     /// Goes on with it in notanib. A template that nothing was added to goes
@@ -484,11 +498,7 @@ impl Slip {
     }
 
     fn foot(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let keys = if cfg!(target_os = "macos") {
-            "\u{2318}\u{21a9}"
-        } else {
-            "Ctrl+Enter"
-        };
+        let keys = self.wanted.save.sign();
         let close = press("close", "Close", theme)
             .gap(px(7.))
             // Its word is in line with the others.
@@ -595,7 +605,10 @@ impl Render for Slip {
         });
         let slip = div()
             .id("slip")
-            .key_context("Slip")
+            .key_context(match self.wanted.save {
+                QuickNoteSave::CmdReturn => "Slip",
+                QuickNoteSave::Return => "Slip SavedByReturn",
+            })
             .role(Role::Dialog)
             .aria_label("Quick Note")
             .relative()
@@ -619,6 +632,7 @@ impl Render for Slip {
             }))
             .on_action(cx.listener(Self::close))
             .on_action(cx.listener(Self::keep))
+            .on_action(cx.listener(Self::keep_by_return))
             .on_action(cx.listener(Self::choose_template))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))

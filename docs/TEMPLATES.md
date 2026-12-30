@@ -6,17 +6,17 @@ A template is what a new note begins with. It is an ordinary Markdown file, so a
 
 - **The plus** over the list opens a menu: *Blank Note*, *Choose a Template…*, up to eight templates by name, and *Manage Templates…*.
 - **⇧⌘N** opens *Choose a Template*, where each is a small sheet that shows what is in it. The arrows go through them in every direction, typing finds one by name, Return starts the note, and Esc closes.
-- **⌘N** starts a blank note at once. While it is empty, a quiet line under its first line offers the templates: *Start with* and their names, as many as fit, then *Templates…* for all of them. Choosing one fills that same note. ↓ goes to the line, ← and → along it, Return chooses, and ↑ or Esc goes back.
+- **⌘N** starts a blank note at once. A template that is chosen while the note is still empty fills that same note. Otherwise it starts another.
 
 The new note is named after its template, and goes where a new note would. An empty note that is filled gets that name too, if it was still called *Untitled*. One with a name keeps it. ⌘Z empties it again.
 
-The line is no part of the note. It goes as soon as something is written, and a note with anything in it is never filled. Focus doesn't show it. All templates are alike: none is chosen beforehand, and each starts a new note every time.
+An empty note is an empty page: nothing on it offers the templates. A note with anything in it is never filled. All templates are alike: none is chosen beforehand, and each starts a new note every time.
 
 ## Making and changing them
 
 **Settings, Templates** has them all, with *Change*, *Duplicate* and *Delete* beside each, and *New template…* under them. Dragging a row by its dots or its name puts it elsewhere, and so do its arrows. From the keyboard, ⌥↑ and ⌥↓ move the row that has the focus. Esc puts a row that is being dragged back.
 
-That order is the order everywhere: ⇧⌘N, the plus, the line on an empty note, and Quick Note. A new template goes last, a copy goes under its original, and another name changes nothing. The order is in `state.toml`, not in the files.
+That order is the order everywhere: ⇧⌘N, the plus and Quick Note. A new template goes last, a copy goes under its original, and another name changes nothing. The order is in `state.toml`, not in the files.
 
 Above them is the template that each [Quick Note](QUICK-NOTE.md) starts with.
 

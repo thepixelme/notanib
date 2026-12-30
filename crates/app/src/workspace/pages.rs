@@ -574,12 +574,6 @@ impl Workspace {
     ) -> [Subscription; 2] {
         let edits = cx.subscribe(editor, |this, editor, event, cx| match event {
             EditorEvent::Edited => {
-                // The line on an empty note goes, or comes back.
-                for side in [LEFT, RIGHT] {
-                    if this.offers[side].is_live() != this.is_offering(side, cx) {
-                        cx.notify();
-                    }
-                }
                 this.on_editor(&editor, |this| {
                     this.show_all();
                     this.schedule_save(cx);

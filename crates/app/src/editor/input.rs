@@ -6,6 +6,19 @@ use notanib_core::{Merge, Selection};
 use std::ops::Range;
 
 impl Editor {
+    /// Whether a key now would belong to an input method and its unfinished word.
+    pub fn is_composing(&self) -> bool {
+        self.marked.is_some() || self.composed.is_some()
+    }
+
+    fn composed(&mut self, cx: &mut Context<Self>) {
+        if self.marked.is_some() {
+            self.composed = Some(cx.spawn(async |this, cx| {
+                this.update(cx, |this, _| this.composed = None).ok();
+            }));
+        }
+    }
+
     fn bytes(&self, range: &Range<usize>) -> Range<usize> {
         let start = self.buffer.from_utf16(range.start);
         start..self.buffer.from_utf16(range.end).max(start)
@@ -65,6 +78,7 @@ impl EntityInputHandler for Editor {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.composed(cx);
         self.marked = None;
         cx.notify();
     }
@@ -76,6 +90,7 @@ impl EntityInputHandler for Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.composed(cx);
         let range = range
             .map(|range| self.bytes(&range))
             .or(self.marked.take())
