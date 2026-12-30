@@ -1,7 +1,7 @@
 //! Draws the note: only the lines on screen are ever shaped.
 
 use super::layout::{Cell, Formatted, Grid, Line, Setting, Sign};
-use super::part::{Parts, Shift, Sizes};
+use super::part::{Part, Parts, Shift, Sizes};
 use super::picture::{self, Look};
 use super::{Editor, Mode, past};
 use crate::config::Typography;
@@ -9,11 +9,11 @@ use crate::motion;
 use crate::theme::{Theme, blend};
 use gpui::{
     A11ySubtreeBuilder, AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle,
-    DispatchPhase, Element, ElementId, ElementInputHandler, Entity, FontStyle, FontWeight,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, PathBuilder, Pixels, Role,
-    ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun, UnderlineStyle, Window,
-    accesskit, fill, point, px, relative, size,
+    DispatchPhase, Element, ElementId, ElementInputHandler, Entity, FontFeatures, FontStyle,
+    FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, PathBuilder, Pixels,
+    Role, ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun, UnderlineStyle,
+    Window, accesskit, fill, point, px, relative, size,
 };
 use notanib_core::formatted::{Gone, Hidden, LineKind, LineView, Mark};
 use notanib_core::markdown;
@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 // How the page is set. The writer's own choices, the fonts, the size, the line
@@ -42,6 +43,17 @@ const HEADINGS: [(markdown::Style, f32, f32); 4] = [
     (markdown::Style::LEVEL_3, 1.15, 0.45),
     (markdown::Style::HEADING, 1., 0.3),
 ];
+/// Their sizes on paper, where the third is bold instead.
+const PRINTED_HEADINGS: [f32; 4] = [22. / 11.5, 17. / 11.5, 1., 1.];
+/// How far in a quote stands on paper, with its line at the edge.
+pub const PRINTED_QUOTE: Pixels = px(26.);
+/// The size of code and of tables on paper, next to the words around them.
+const PRINTED_CODE: f32 = 9.5 / 11.5;
+const PRINTED_TABLE: f32 = 10.5 / 11.5;
+/// A row of code on paper, next to an ordinary one.
+const PRINTED_CODE_ROW: f32 = 15. / 17.;
+/// Around code on paper, whose ground is as wide as the words.
+pub const PRINTED_EDGE: Pixels = px(19.4);
 /// How much closer letters stand in the two largest, next to their size.
 const TIGHT: [(f32, f32); 2] = [(HEADINGS[0].1, 0.045), (HEADINGS[1].1, 0.015)];
 /// Space next to a row of ordinary text: under the title, taken off a blank
@@ -62,13 +74,13 @@ const QUOTE_GAP: Pixels = px(14.);
 /// In the formatted view, next to the size of the words: how far each list
 /// stands in from what it is in, and how far its marks stand from its words.
 const LIST_STEP: f32 = 1.35;
-const LIST_GAP: f32 = 0.5;
+pub const LIST_GAP: f32 = 0.5;
 /// The lines around a block of code when they have nothing to say, next to a
 /// row of it.
 const FENCE: f32 = 0.45;
 /// In a table: around the words of a cell, and the least a column takes, next to
 /// the size of the words.
-const CELL_EDGE: Size<Pixels> = size(px(12.), px(6.));
+pub const CELL_EDGE: Size<Pixels> = size(px(12.), px(6.));
 const COLUMN: f32 = 4.;
 /// The columns of a longer table are as wide as its first rows need.
 const MEASURED: usize = 60;
@@ -209,16 +221,7 @@ impl Frame {
 
     /// The square that a line's sign is drawn in, beside its words.
     fn sign_bounds(&self, line: &Line, origin: gpui::Point<Pixels>) -> Bounds<Pixels> {
-        let em = self.em;
-        let side = (em * 0.86).round();
-        let baseline = line.row_height / 2. + self.rise * line.setting.scale;
-        // Level with the middle of a capital letter.
-        let middle = baseline - em * 0.35;
-        let right = origin.x + line.indent - em * LIST_GAP;
-        Bounds::new(
-            point(right - side, (origin.y + middle - side / 2.).round()),
-            size(side, side),
-        )
+        sign_bounds(line, origin, self.em, self.rise)
     }
 
     /// The first row below `y`: where it starts, and its top.
@@ -678,6 +681,44 @@ impl EditorElement {
     }
 }
 
+/// See [`Frame::sign_bounds`]. `em` is the size of ordinary text and `rise` how
+/// far below the middle of its row it stands.
+pub fn sign_bounds(
+    line: &Line,
+    origin: gpui::Point<Pixels>,
+    em: Pixels,
+    rise: Pixels,
+) -> Bounds<Pixels> {
+    let side = (em * 0.86).round();
+    let baseline = line.row_height / 2. + rise * line.setting.scale;
+    // Level with the middle of a capital letter.
+    let middle = baseline - em * 0.35;
+    let right = origin.x + line.indent - em * LIST_GAP;
+    Bounds::new(
+        point(right - side, (origin.y + middle - side / 2.).round()),
+        size(side, side),
+    )
+}
+
+/// The square around a list's bullet.
+pub fn bullet_bounds(
+    line: &Line,
+    origin: gpui::Point<Pixels>,
+    em: Pixels,
+    rise: Pixels,
+) -> Bounds<Pixels> {
+    let side = em * 0.27;
+    let baseline = line.row_height / 2. + rise * line.setting.scale;
+    let middle = point(
+        origin.x + line.indent - em * 0.815,
+        origin.y + baseline - em * 0.225,
+    );
+    Bounds::new(middle - point(side / 2., side / 2.), size(side, side))
+}
+
+/// The tick in a box, as parts of its side.
+pub const TICK: [(f32, f32); 3] = [(0.25, 0.53), (0.43, 0.7), (0.75, 0.32)];
+
 /// GPUI's own lines under words are solid or wavy.
 fn paint_dashes(line: Bounds<Pixels>, color: Hsla, window: &mut Window) {
     const DASH: Pixels = px(4.);
@@ -888,14 +929,8 @@ fn paint_sign(
         // It needs more than this knows. See paint_picture.
         Sign::Picture(_) => {}
         Sign::Bullet(depth) => {
-            let side = frame.em * 0.27;
-            let baseline = line.row_height / 2. + frame.rise * line.setting.scale;
-            let middle = point(
-                origin.x + line.indent - frame.em * 0.815,
-                origin.y + baseline - frame.em * 0.225,
-            );
-            let at = middle - point(side / 2., side / 2.);
-            let dot = Bounds::new(at, size(side, side));
+            let dot = bullet_bounds(line, origin, frame.em, frame.rise);
+            let side = dot.size.width;
             let quad = match depth {
                 1 => fill(dot, theme.accent).corner_radii(side / 2.),
                 2 => fill(dot, gpui::transparent_black())
@@ -935,9 +970,10 @@ fn paint_sign(
                 bounds.origin + point(bounds.size.width * x, bounds.size.height * y)
             };
             let mut tick = PathBuilder::stroke(px(1.75));
-            tick.move_to(at(0.25, 0.53));
-            tick.line_to(at(0.43, 0.7));
-            tick.line_to(at(0.75, 0.32));
+            let [from, by, to] = TICK.map(|(x, y)| at(x, y));
+            tick.move_to(from);
+            tick.line_to(by);
+            tick.line_to(to);
             if let Ok(tick) = tick.build() {
                 window.paint_path(tick, theme.paper.opacity(full));
             }
@@ -1080,21 +1116,26 @@ fn level_margins(width: Pixels) -> (Pixels, Pixels) {
 
 /// Everything needed to shape a line the way this frame draws it.
 pub struct Shaper {
-    typography: Typography,
-    theme: Theme,
+    pub typography: Typography,
+    pub theme: Theme,
     mode: Mode,
     formatted: bool,
+    /// For paper. See print.rs.
+    printed: bool,
+    figures: FontFeatures,
+    /// For the notes at the foot of a page of paper.
+    foot: bool,
     pub width: Pixels,
     character: Pixels,
     pub line_height: Pixels,
     /// Of the window, for a picture.
-    tallest: Pixels,
+    pub tallest: Pixels,
     pub top_margin: Pixels,
     /// Where the words start on the page.
     pub left: Pixels,
     pub view: Size<Pixels>,
     /// See Frame.
-    rise: Pixels,
+    pub rise: Pixels,
     /// Inline code next to the words around it.
     code_scale: f32,
     parts: Rc<Parts>,
@@ -1148,17 +1189,15 @@ impl Shaper {
         } else {
             ((available - width - beside) / 2.).max(px(0.))
         };
-        let text = window.text_system();
-        let font = text.resolve_font(&typography.text);
-        let code = text.resolve_font(&typography.code);
-        let size = typography.size;
-        let rise = (text.ascent(font, size) - text.descent(font, size).abs()) / 2.;
-        let code_scale = code_scale(text.x_height(font, size), text.x_height(code, size));
+        let (rise, code_scale) = measured(&typography, window);
         Self {
             typography,
             theme,
             mode: editor.mode,
             formatted: editor.is_formatted(),
+            printed: false,
+            figures: FontFeatures::default(),
+            foot: false,
             width,
             character,
             line_height,
@@ -1172,6 +1211,72 @@ impl Shaper {
         }
     }
 
+    /// For a note on paper, with lines of this width.
+    pub fn for_print(
+        typography: Typography,
+        theme: Theme,
+        width: Pixels,
+        foot: bool,
+        window: &Window,
+    ) -> Self {
+        let (rise, code_scale) = measured(&typography, window);
+        Self {
+            line_height: typography.line_height,
+            typography,
+            theme,
+            mode: Mode::Note,
+            formatted: true,
+            printed: true,
+            figures: FontFeatures(Arc::new(vec![("onum".into(), 1)])),
+            foot,
+            width,
+            character: px(1.),
+            tallest: Pixels::MAX,
+            top_margin: px(0.),
+            left: px(0.),
+            view: size(width, Pixels::MAX),
+            rise,
+            code_scale,
+            parts: Rc::default(),
+        }
+    }
+
+    /// Lets go of what was only kept for the next frame.
+    pub fn end_frame(&self) {
+        self.parts.end_frame();
+    }
+
+    /// Some words of our own, on one row.
+    pub fn say(&self, text: &str, size: Pixels, color: Hsla, window: &Window) -> Rc<Part> {
+        self.say_in(text, size, color, None, window)
+    }
+
+    pub fn say_in(
+        &self,
+        text: &str,
+        size: Pixels,
+        color: Hsla,
+        wrap: Option<Pixels>,
+        window: &Window,
+    ) -> Rc<Part> {
+        let run = self.run(text.len(), markdown::Style::PLAIN, color);
+        let sizes = Sizes {
+            words: size,
+            ..self.sizes(&setting([].into_iter()))
+        };
+        let text = SharedString::from(text.to_owned());
+        self.parts.shape(text, &[run], &sizes, wrap, window)
+    }
+
+    /// How far in a quote inside some others stands.
+    fn quotes(&self, quote: usize) -> Pixels {
+        if self.printed {
+            PRINTED_QUOTE * quote as f32
+        } else {
+            QUOTE_GAP * quote.saturating_sub(1) as f32
+        }
+    }
+
     /// What decides where rows break.
     pub fn setting(&self) -> (Pixels, Typography, bool) {
         (self.width, self.typography.clone(), self.formatted)
@@ -1182,7 +1287,16 @@ impl Shaper {
         let text = SharedString::from(editor.buffer.slice(range.clone()).into_owned());
         if self.formatted {
             let runs = self.runs(editor, range.clone());
-            let setting = self.setting_of(editor, number, &range, &text);
+            let mut setting = self.setting_of(editor, number, &range, &text);
+            if self.printed {
+                let level = HEADINGS
+                    .iter()
+                    .position(|(_, scale, _)| *scale == setting.scale);
+                setting.scale = level.map_or(setting.scale, |level| PRINTED_HEADINGS[level]);
+                if setting.block {
+                    setting.scale = PRINTED_CODE;
+                }
+            }
             return Rc::new(self.formatted(editor, number, range, text, &runs, setting, window));
         }
         let runs = self.plain_runs(editor, number);
@@ -1307,11 +1421,35 @@ impl Shaper {
         let words = SharedString::from(hidden.show(&text));
 
         let em = self.typography.size;
-        let quotes = QUOTE_GAP * view.quote.saturating_sub(1) as f32;
+        let quotes = self.quotes(view.quote);
         // Deep in a narrow window, words need the room more.
-        let indent = (quotes + em * LIST_STEP * view.depth as f32).min(self.width / 2.);
+        let depth = view.depth.saturating_sub(usize::from(self.foot));
+        let mut indent = (quotes + em * LIST_STEP * depth as f32).min(self.width / 2.);
+        let mut wrap = self.width - indent;
+        if self.printed && setting.block {
+            indent += PRINTED_EDGE;
+            wrap -= PRINTED_EDGE * 2.;
+        }
         let mut sizes = self.sizes(&setting);
         sizes.small = small_parts(editor, &range, &hidden);
+        let mut words = words;
+        if let (true, Mark::Note(count)) = (self.foot, view.mark) {
+            // Its number starts its first row, as it does in the words above.
+            let number = format!("{count} ");
+            let run = self.run(0, markdown::Style::PLAIN, self.theme.accent);
+            runs.insert(
+                0,
+                TextRun {
+                    len: number.len(),
+                    ..run
+                },
+            );
+            for (range, _) in &mut sizes.small {
+                *range = range.start + number.len()..range.end + number.len();
+            }
+            sizes.small.insert(0, (0..number.len() - 1, Shift::Raised));
+            words = format!("{number}{words}").into();
+        }
         let plain = self.sizes(&setting);
         let small = |text: String, run: TextRun| {
             let run = TextRun {
@@ -1327,6 +1465,7 @@ impl Shaper {
         let mut height = self.row_height(&setting);
         match view.mark {
             Mark::None | Mark::Heading(_) => {}
+            Mark::Note(_) if self.foot => {}
             Mark::Bullet => {
                 sign = Some(Sign::Bullet(view.depth));
                 spoken = Some("\u{2022} ".into());
@@ -1337,7 +1476,12 @@ impl Shaper {
                     Mark::Note(count) => count as u64,
                     _ => 0,
                 };
-                let part = small(format!("{count}."), soft.clone());
+                let run = if self.printed {
+                    self.run(0, markdown::Style::STRONG, self.theme.accent)
+                } else {
+                    soft.clone()
+                };
+                let part = small(format!("{count}."), run);
                 let x = indent - em * LIST_GAP - part.layout.width;
                 marker = Some((part, x));
                 let note = matches!(view.mark, Mark::Note(_));
@@ -1396,6 +1540,7 @@ impl Shaper {
                     words => words,
                 };
                 let told = match &look {
+                    _ if self.printed => None,
                     Look::Here(_) | Look::Coming(_) => None,
                     Look::Missing => Some("This picture can\u{2019}t be found"),
                     Look::OnTheWeb if cfg!(target_os = "macos") => {
@@ -1409,8 +1554,12 @@ impl Shaper {
                     let small = own.min(full.height);
                     gpui::size(full.width, small + (full.height - small) * open)
                 } else {
-                    let told = told.map(|told| format!("{name}  \u{b7}  {told}"));
-                    let part = small(told.unwrap_or_default(), soft);
+                    let told = match told {
+                        Some(told) => format!("{name}  \u{b7}  {told}"),
+                        None if self.printed => name.to_owned(),
+                        None => String::new(),
+                    };
+                    let part = small(told, soft);
                     let width = part.layout.width + CELL_EDGE.width * 2.;
                     marker = Some((part, indent + CELL_EDGE.width));
                     size(width.min(room.width), own)
@@ -1420,8 +1569,7 @@ impl Shaper {
                 around = (PICTURE_EDGE, PICTURE_EDGE);
             }
         }
-        let wrap = Some(self.width - indent);
-        let words = self.parts.shape(words, &runs, &sizes, wrap, window);
+        let words = self.parts.shape(words, &runs, &sizes, Some(wrap), window);
         let line = Line::formatted(
             number,
             range.start,
@@ -1459,9 +1607,12 @@ impl Shaper {
         view: &LineView,
         (table, row): (usize, usize),
         text: SharedString,
-        setting: Setting,
+        mut setting: Setting,
         window: &Window,
     ) -> Line {
+        if self.printed {
+            setting.scale = PRINTED_TABLE;
+        }
         let edges = self.columns(editor, table, view, window);
         let runs = self.runs(editor, view.range.clone());
         let aligns = &editor.highlights.tables[table].aligns;
@@ -1525,10 +1676,18 @@ impl Shaper {
         align: markdown::Align,
         wrap: Option<Pixels>,
         window: &Window,
-    ) -> (Rc<super::part::Part>, Hidden) {
+    ) -> (Rc<Part>, Hidden) {
         let hidden = view.cell_map(cell);
-        let runs = self.shown_runs(runs, &hidden);
-        let mut sizes = self.sizes(&setting([].into_iter()));
+        let mut runs = self.shown_runs(runs, &hidden);
+        let mut plain = setting([].into_iter());
+        if self.printed {
+            // Figures in columns stand better alike.
+            for run in &mut runs {
+                run.font.features = FontFeatures::default();
+            }
+            plain.scale = PRINTED_TABLE;
+        }
+        let mut sizes = self.sizes(&plain);
         sizes.small = small_parts(editor, &view.range, &hidden);
         sizes.apart = align != markdown::Align::Left && wrap.is_some();
         let words = SharedString::from(hidden.show(text));
@@ -1567,7 +1726,7 @@ impl Shaper {
         }
         editor.marked.is_some().hash(&mut key);
         view.quote.hash(&mut key);
-        let quotes = QUOTE_GAP * view.quote.saturating_sub(1) as f32;
+        let quotes = self.quotes(view.quote);
         self.parts.table(key.finish(), || {
             let least = (self.typography.size * COLUMN).round() + CELL_EDGE.width * 2.;
             let mut widths = vec![least; found.aligns.len()];
@@ -1594,7 +1753,20 @@ impl Shaper {
             // Rows further down can have more cells than any measured here.
             let most = found.rows.iter().map(|row| row.cells.len()).max();
             widths.resize(widths.len().max(most.unwrap_or(0)), least);
-            share(&mut widths, self.width - quotes);
+            // On paper there is nothing around it, so its words start and end where
+            // the others do.
+            let over = if self.printed {
+                CELL_EDGE.width
+            } else {
+                px(0.)
+            };
+            let (quotes, room) = (quotes - over, self.width - quotes + over * 2.);
+            share(&mut widths, room);
+            if self.printed {
+                let sum = widths.iter().fold(px(0.), |sum, width| sum + *width);
+                let more = ((room - sum) / widths.len() as f32).max(px(0.));
+                widths.iter_mut().for_each(|width| *width += more);
+            }
             let mut edge = quotes;
             let edges = widths.iter().map(|width| {
                 edge += *width;
@@ -1643,12 +1815,14 @@ impl Shaper {
 
     /// Larger text gets the same space between its rows, not more of it.
     fn row_height(&self, setting: &Setting) -> Pixels {
-        let height = if setting.block {
+        let height = if self.printed && setting.block {
+            self.line_height * PRINTED_CODE_ROW
+        } else if setting.block {
             self.line_height * setting.scale
         } else {
             self.line_height + self.typography.size * (setting.scale - 1.)
         };
-        height.round()
+        if self.printed { height } else { height.round() }
     }
 
     fn shape(
@@ -1693,13 +1867,18 @@ impl Shaper {
         };
         // Marks are there to be read past.
         let words = !style.has(S::SYNTAX);
-        if style.has(S::STRONG) && words {
+        let heavy = self.printed && (style.has(S::LEVEL_3) || style.has(S::COLUMN));
+        if (style.has(S::STRONG) || heavy) && words {
             font.weight = FontWeight::BOLD;
         }
         // Not its marks: the letters of a heading lean, a # never does.
-        let leans = style.has(S::HEADING) && !style.has(S::LEVEL_1) && words;
+        let leans = style.has(S::HEADING) && !style.has(S::LEVEL_1) && !heavy && words;
         if style.has(S::EMPHASIS) || leans {
             font.style = FontStyle::Italic;
+        }
+        // Figures that belong to a sentence.
+        if self.printed && !style.has(S::CODE) {
+            font.features = self.figures.clone();
         }
         TextRun {
             len,
@@ -1733,6 +1912,12 @@ impl Shaper {
             self.theme.faint
         } else if style.has(S::LINK) || style.has(S::FIELD) {
             self.theme.accent
+        } else if self.printed && style.has(S::QUOTE) && style.has(S::EMPHASIS) {
+            // What someone said, and not who.
+            self.theme.ink
+        } else if self.printed && style.has(S::CODE) && style.has(S::BLOCK) {
+            // Its ground already says what it is.
+            self.theme.ink
         } else if style.has(S::CODE) || style.has(S::QUOTE) {
             self.theme.soft
         } else if style.has(S::HEADING) {
@@ -1815,6 +2000,18 @@ impl Shaper {
             None => runs,
         }
     }
+}
+
+/// How far below the middle of its row ordinary text stands, and how large code
+/// is beside it.
+fn measured(typography: &Typography, window: &Window) -> (Pixels, f32) {
+    let text = window.text_system();
+    let font = text.resolve_font(&typography.text);
+    let code = text.resolve_font(&typography.code);
+    let size = typography.size;
+    let rise = (text.ascent(font, size) - text.descent(font, size).abs()) / 2.;
+    let scale = code_scale(text.x_height(font, size), text.x_height(code, size));
+    (rise, scale)
 }
 
 /// The size that makes code's small letters as tall as those of the words

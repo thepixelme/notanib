@@ -173,7 +173,7 @@ What can be seen of each is drawn as options first, and the owner picks.
 - [x] **An outline of the note,** in a panel on the right. [How it works](DESIGN.md#outline-and-backlinks), chosen by the owner on 2026-12-30, with Settings moved under the notes. Tests cover following the writing and the scrolling, the keyboard, two notes and a narrow window. Looked at off screen, in light, dark and narrow windows
 - [x] **Links between notes.** [How they work and what they look like](LINKS.md), chosen by the owner on 2026-12-30. Tests cover the list, pressing, the card, going back, links to nothing, and renaming with its undo. Looked at off screen, in light, dark and a narrow window
 - [x] **What links here,** in the same panel, with the sentence around each link
-- [ ] **Export to PDF.** [Compared](PDF.md). With krilla, approved by the owner on 2026-12-30. One page style, *As written*, and the choices beside the pages
+- [x] **Export to PDF.** [How it works and what it looks like](PDF.md), chosen by the owner on 2026-12-30: one page style, *As written*, and the choices beside the pages. With krilla, in one file so that it can be replaced. Tests read the finished file back. Looked at off screen, in light, dark and narrow windows. The system's own window for saving was only tried in tests
 
 ## Final product testing
 

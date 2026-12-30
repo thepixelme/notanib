@@ -28,6 +28,8 @@ pub(super) struct Options {
     pub names: Rc<[SharedString]>,
     /// Typefaces: these many of them are drawn in themselves.
     pub faces: Option<usize>,
+    /// What there is to say about each, beside it.
+    pub more: Vec<&'static str>,
     pub now: Option<usize>,
     pub pick: Pick,
     /// The row that the keyboard is on.
@@ -49,6 +51,7 @@ impl Options {
             label,
             names: names.into(),
             faces: None,
+            more: Vec::new(),
             now: None,
             pick,
             at: None,
@@ -540,6 +543,10 @@ impl Workspace {
                     el.child(line.h(px(1.)).bg(theme.line))
                 })
                 .child(word.flex_1().min_w_0().truncate())
+                .children(menu.more.get(ix).map(|more| {
+                    let el = div().flex_none().font_weight(FontWeight::NORMAL);
+                    el.text_color(theme.soft).child(*more)
+                }))
                 .child(tick)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.choose_option(Some(ix), window, cx);

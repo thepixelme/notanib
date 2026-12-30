@@ -129,7 +129,7 @@ pub(super) struct Screen {
     pub keys: KeysPage,
     /// The menu of one of the settings.
     pub(super) options: Option<Options>,
-    option_menus: There<Options>,
+    pub(super) option_menus: There<Options>,
     pub(super) options_focus: FocusHandle,
     /// What had the keyboard before it.
     pub(super) before_options: Option<WeakFocusHandle>,
@@ -139,6 +139,8 @@ pub(super) struct Screen {
     before: Option<Before>,
     /// Which menu a press of the mouse shut, and where that was.
     pub(super) options_shut: Option<(&'static str, gpui::Point<gpui::Pixels>)>,
+    /// The pages of a note instead of the settings.
+    pub(super) export: Option<export::Export>,
 }
 
 struct Before {
@@ -200,6 +202,7 @@ impl Workspace {
             options_focus: cx.focus_handle(),
             before: None,
             options_shut: None,
+            export: None,
         });
         self.focus_note(window, cx);
         self.look_at_login(cx);
@@ -408,7 +411,7 @@ impl Workspace {
     // Drawing.
 
     /// The screen, or what is left of it on its way out.
-    fn shown_screen(&mut self) -> Option<&mut Screen> {
+    pub(super) fn shown_screen(&mut self) -> Option<&mut Screen> {
         self.screen.as_mut().or(self.screen_left.as_mut())
     }
 
@@ -416,8 +419,8 @@ impl Workspace {
         el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        el.on_action(cx.listener(Self::open_settings))
-            .on_action(cx.listener(Self::close_settings))
+        Self::screen_keys(el, cx)
+            .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.pick_theme(&chosen.id, window, cx);
             }))
@@ -427,21 +430,6 @@ impl Workspace {
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::install_theme))
             .on_action(cx.listener(Self::show_themes))
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| {
-                window.focus_next(cx);
-                window.dispatch_action(Box::new(TellPlace), cx);
-            }))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| {
-                window.focus_prev(cx);
-                window.dispatch_action(Box::new(TellPlace), cx);
-            }))
-            .on_action(cx.listener(|this, _: &TellPlace, _, cx| {
-                // What has the keyboard has just said where it is.
-                if let Some(FocusPlace(place)) = cx.try_global::<FocusPlace>() {
-                    this.reveal(*place);
-                    cx.notify();
-                }
-            }))
             .on_action(cx.listener(|this, _: &NextShortcut, _, cx| this.step_keys(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousShortcut, _, cx| this.step_keys(-1, cx)))
             .on_action(cx.listener(|this, _: &NextShortcuts, _, cx| this.step_keys(10, cx)))
@@ -459,6 +447,29 @@ impl Workspace {
                 this.zoom(this.state.zoom - 1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom(0, window, cx)))
+    }
+
+    /// What the settings and the pages of a PDF both answer to.
+    pub(super) fn screen_keys(
+        el: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        el.on_action(cx.listener(Self::close_settings))
+            .on_action(cx.listener(|_, _: &FocusNext, window, cx| {
+                window.focus_next(cx);
+                window.dispatch_action(Box::new(TellPlace), cx);
+            }))
+            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| {
+                window.focus_prev(cx);
+                window.dispatch_action(Box::new(TellPlace), cx);
+            }))
+            .on_action(cx.listener(|this, _: &TellPlace, _, cx| {
+                // What has the keyboard has just said where it is.
+                if let Some(FocusPlace(place)) = cx.try_global::<FocusPlace>() {
+                    this.reveal(*place);
+                    cx.notify();
+                }
+            }))
             .on_action(cx.listener(|this, _: &NextOption, _, cx| this.step_options(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousOption, _, cx| this.step_options(-1, cx)))
             .on_action(cx.listener(|this, _: &NextOptions, _, cx| {
@@ -485,10 +496,13 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let live = self.screen.is_some();
         if live {
-            self.screen_left = None;
+            self.let_go_of_pages(cx);
         } else if self.now.screen <= 0. {
-            self.screen_left = None;
+            self.let_go_of_pages(cx);
             return None;
+        }
+        if self.shown_screen()?.export.is_some() {
+            return self.export_screen(notice, theme, window, cx);
         }
         let undo = "Undo";
         let turns = match &self.screen {
@@ -552,16 +566,8 @@ impl Workspace {
             let el = div().flex().mt(px(24.)).ml(px(-8.));
             el.child(self.turning_button(seen, theme, cx))
         });
-        // Once the page is out of the way, it comes up into its place.
-        let part = ((self.now.screen - 0.3) / 0.7).clamp(0., 1.);
-        let el = div()
-            .absolute()
-            .top(px(12. * (1. - part)))
-            .left_0()
-            .flex()
-            .flex_col()
-            .size_full()
-            .when(part < 1., |el| el.opacity(part))
+        let el = self
+            .comes_up()
             .children(notice.take_if(|_| live))
             .children(self.keys_ear(cx))
             .child(
@@ -603,6 +609,19 @@ impl Workspace {
                     ),
             );
         Some(unless(live, el))
+    }
+
+    /// Once the page is out of the way, a screen comes up into its place.
+    pub(super) fn comes_up(&self) -> gpui::Div {
+        let part = ((self.now.screen - 0.3) / 0.7).clamp(0., 1.);
+        div()
+            .absolute()
+            .top(px(12. * (1. - part)))
+            .left_0()
+            .flex()
+            .flex_col()
+            .size_full()
+            .when(part < 1., |el| el.opacity(part))
     }
 
     /// Back to the original settings, and from there again to these.
@@ -1382,7 +1401,7 @@ fn fonts(installed: Vec<String>, now: &str) -> (Vec<SharedString>, usize) {
     (names, ours)
 }
 
-fn title(name: &'static str, theme: Theme) -> gpui::Div {
+pub(super) fn title(name: &'static str, theme: Theme) -> gpui::Div {
     div()
         .text_size(px(30.))
         .line_height(px(40.))

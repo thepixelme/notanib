@@ -118,7 +118,7 @@ const CUT: &[&str] = if MAC {
 } else {
     &["main+x", "shift+delete"]
 };
-const REVEAL: &str = if MAC {
+pub const REVEAL: &str = if MAC {
     "Show in Finder"
 } else {
     "Show in Folder"
@@ -170,6 +170,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("save", "Save", "file", Notes, Note, Save, ["main+s"]),
         command!("save-as", "Save As\u{2026}", "file copy", Notes, Note, SaveAs, ["main+shift+s"]),
         command!("save-as-template", "Save as Template", "make keep reuse", Notes, Note, SaveAsTemplate, []),
+        command!("export-pdf", "Export as PDF\u{2026}", "print save file", Notes, Note, ExportPdf, []),
         command!("edit-template", "Manage Templates\u{2026}", "edit template change journal meeting project", Anywhere, Folder, EditTemplate, []),
         command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
     command!("version-history", "Version History", "previous versions restore compare past", Notes, Note, ShowVersions, []),

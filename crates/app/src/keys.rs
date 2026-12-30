@@ -137,6 +137,7 @@ pub fn fixed() -> Vec<KeyBinding> {
     const VERSIONS: Option<&str> = Some("Versions");
     const QUESTION: Option<&str> = Some("Question");
     const OUTLINE: Option<&str> = Some("Outline");
+    const EXPORT: Option<&str> = Some("Export");
     const CARD: Option<&str> = Some("LinkCard");
     let mut all = vec![
         KeyBinding::new("up", PreviousNote, VERSIONS),
@@ -146,6 +147,12 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("home", FirstNote, VERSIONS),
         KeyBinding::new("end", LastNote, VERSIONS),
         KeyBinding::new("enter", ReadVersion, VERSIONS),
+        KeyBinding::new("up", PreviousNote, EXPORT),
+        KeyBinding::new("down", NextNote, EXPORT),
+        KeyBinding::new("pageup", PreviousNotes, EXPORT),
+        KeyBinding::new("pagedown", NextNotes, EXPORT),
+        KeyBinding::new("home", FirstNote, EXPORT),
+        KeyBinding::new("end", LastNote, EXPORT),
         KeyBinding::new("up", PreviousNote, OUTLINE),
         KeyBinding::new("down", NextNote, OUTLINE),
         KeyBinding::new("pageup", PreviousNotes, OUTLINE),
@@ -395,6 +402,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Move to Trash", TrashNote),
             MenuItem::action("Put Back from Trash", PutBack),
             MenuItem::separator(),
+            MenuItem::action("Export as PDF\u{2026}", ExportPdf),
             MenuItem::action(
                 if cfg!(target_os = "macos") {
                     "Show in Finder"

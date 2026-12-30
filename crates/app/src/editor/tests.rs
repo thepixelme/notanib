@@ -13,11 +13,7 @@ pub fn note<'a>(
     text: &str,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Editor>, &'a mut VisualTestContext) {
-    cx.update(|cx| {
-        cx.set_global(crate::themes::ours());
-        cx.set_global(Typography::new(&Settings::default(), 0, cx.text_system()));
-        crate::keys::bind(cx);
-    });
+    cx.update(set_up);
     let text = Rope::from(text);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::note(text, window, cx));
     cx.update(|window, cx| {
@@ -26,6 +22,12 @@ pub fn note<'a>(
     });
     cx.run_until_parked();
     (editor, cx)
+}
+
+pub fn set_up(cx: &mut App) {
+    cx.set_global(crate::themes::ours());
+    cx.set_global(Typography::new(&Settings::default(), 0, cx.text_system()));
+    crate::keys::bind(cx);
 }
 
 pub trait State {

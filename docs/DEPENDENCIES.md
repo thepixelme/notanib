@@ -23,11 +23,14 @@ Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checke
 | `serde`, `toml` | Settings and state | MIT or Apache-2.0 | |
 | `dirs` | Where those files belong | MIT or Apache-2.0 | |
 | `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |
+| `krilla` 0.8, without its extra parts but pictures | Writes a PDF. Only `print/pdf.rs` knows it: [how to use another](PDF.md#writing-it-with-something-else) | MIT or Apache-2.0 | `typst`: 14 times the size, for page styles we don't have; `pdf-writer`: leaves fonts and tags to us |
 | `log`, `env_logger` | Diagnostics, printed locally | MIT or Apache-2.0 | |
 
-The owner agreed to the last two on 2026-12-29 if they are well maintained and slow nothing down. Both come from the Tauri project: eleven million and thirty million downloads, releases in every one of the last three months, work within the last week. They have 66 and 57 open issues, mostly about Linux and Windows. They bring four more small crates: `muda` from the same project, `keyboard-types`, `dpi` and `crossbeam-channel`. [What they cost](PERFORMANCE.md#after-quick-note). The icon has to be made and dropped on the main thread, and `ready.rs` keeps it there.
+The owner agreed to `global-hotkey` and `tray-icon` on 2026-12-29 if they are well maintained and slow nothing down. Both come from the Tauri project: eleven million and thirty million downloads, releases in every one of the last three months, work within the last week. They have 66 and 57 open issues, mostly about Linux and Windows. They bring four more small crates: `muda` from the same project, `keyboard-types`, `dpi` and `crossbeam-channel`. [What they cost](PERFORMANCE.md#after-quick-note). The icon has to be made and dropped on the main thread, and `ready.rs` keeps it there.
 
-For tests only: `proptest`, `tempfile`.
+The owner agreed to `krilla` on 2026-12-30, if it is easy to replace. It brings `pdf-writer`, `subsetter`, `xmp-writer`, `imagesize` and newer copies of `skrifa`, `read-fonts` and `base64`, all MIT or Apache-2.0. [What it costs](PERFORMANCE.md#pdf).
+
+For tests only: `proptest`, `tempfile`, and on a Mac `gpui_platform_apple`, which GPUI already brings.
 
 GPUI brings most of the few hundred crates in the tree. That is the largest cost of using it: build time, and trust.
 

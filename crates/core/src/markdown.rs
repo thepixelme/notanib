@@ -866,8 +866,11 @@ impl Painter<'_> {
                             });
                             let parent = items.last().copied();
                             items.push(self.found.items.len());
+                            // Behind a tab it is said to start before its mark, even at
+                            // the end of the line above.
+                            let words = text[range.clone()].trim_start();
                             self.found.items.push(Item {
-                                range: range.clone(),
+                                range: range.end - words.len()..range.end,
                                 depth: lists.len(),
                                 number,
                                 task: None,

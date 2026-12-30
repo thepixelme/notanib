@@ -1,7 +1,7 @@
 //! The typefaces that come inside the app, so that it looks the same on every
 //! computer. Where they are from: assets/fonts/README.md.
 
-use gpui::{App, AssetSource, SharedString, TextSystem, font};
+use gpui::{App, AssetSource, Font, FontStyle, FontWeight, SharedString, TextSystem, font};
 use std::borrow::Cow;
 
 /// Notes, and the titles in the list.
@@ -41,6 +41,22 @@ const FILES: [&[u8]; 12] = [
     font!("SourceCodePro", "Bold"),
     font!("SourceCodePro", "BoldItalic"),
 ];
+
+/// The file of a style, if it is one of ours.
+pub fn file(font: &Font) -> Option<&'static [u8]> {
+    let leans = usize::from(font.style != FontStyle::Normal);
+    let bold = font.weight >= FontWeight::SEMIBOLD;
+    let ix = match font.family.as_ref() {
+        WRITING => leans + if bold { 2 } else { 0 },
+        CODE => 8 + leans + if bold { 2 } else { 0 },
+        INTERFACE if bold => 7,
+        INTERFACE if leans == 1 => 5,
+        INTERFACE if font.weight >= FontWeight::MEDIUM => 6,
+        INTERFACE => 4,
+        _ => return None,
+    };
+    Some(FILES[ix])
+}
 
 /// To be done before anything is drawn.
 pub fn load(cx: &App) {

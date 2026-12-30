@@ -99,9 +99,25 @@ impl Pictures {
         Some((kept.image.clone()?, kept.shows_now))
     }
 
+    /// A picture that has been read already.
+    pub(super) fn put(&mut self, address: &str, image: Arc<RenderImage>, size: Size<Pixels>) {
+        let kept = Kept {
+            look: Look::Here(size),
+            image: Some(image),
+            reading: false,
+            used: Cell::new(true),
+            idle: 0,
+            opens: Moving::at(1.),
+            opens_now: 1.,
+            shows: Moving::at(1.),
+            shows_now: 1.,
+        };
+        self.kept.get_mut().insert(address.to_owned(), kept);
+    }
+
     /// Where the file is. From the folder of the note, or from one that is around
     /// it: a note that was moved still says where its pictures were.
-    fn find(&self, address: &str) -> Option<PathBuf> {
+    pub(super) fn find(&self, address: &str) -> Option<PathBuf> {
         let address = plain(address);
         let path = Path::new(address.strip_prefix("file://").unwrap_or(&address));
         if path.is_absolute() {
@@ -194,11 +210,7 @@ impl super::Editor {
                     None => None,
                 }
             });
-            // A drawing is made at twice its size, to be sharp.
-            let drawn = file.is_some_and(|path| {
-                path.extension()
-                    .is_some_and(|end| end.eq_ignore_ascii_case("svg"))
-            });
+            let drawn = file.is_some_and(|path| is_drawn(&path));
             cx.spawn(async move |this, cx| {
                 let image = read.await;
                 this.update(cx, |this, cx| {
@@ -207,12 +219,7 @@ impl super::Editor {
                     };
                     kept.reading = false;
                     kept.look = match &image {
-                        Some(image) => {
-                            let pixels = image.size(0);
-                            let scale = if drawn { 0.5 } else { 1. };
-                            let side = |side: gpui::DevicePixels| px(side.0 as f32 * scale);
-                            Look::Here(size(side(pixels.width), side(pixels.height)))
-                        }
+                        Some(image) => Look::Here(own_size(image, drawn)),
                         None => Look::Missing,
                     };
                     kept.image = image;
@@ -225,6 +232,18 @@ impl super::Editor {
             .detach();
         }
     }
+}
+
+/// Whether a file says how to draw a picture. It is made at twice its size, to
+/// be sharp.
+pub(super) fn is_drawn(file: &Path) -> bool {
+    let end = file.extension();
+    end.is_some_and(|end| end.eq_ignore_ascii_case("svg"))
+}
+
+pub(super) fn own_size(image: &RenderImage, drawn: bool) -> Size<Pixels> {
+    let scale = if drawn { 0.5 } else { 1. };
+    image.size(0).map(|side| px(side.0 as f32 * scale))
 }
 
 pub fn is_on_the_web(address: &str) -> bool {

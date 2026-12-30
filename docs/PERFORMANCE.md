@@ -384,3 +384,29 @@ A letter is laid out on both pages, which is what the last row pays for. With on
 | Reading the notes, links and all | 84 to 89 ms |
 | What links to a note | 5.5 to 6.9 ms |
 | What a rename would leave wrong | 13.3 to 17.9 ms |
+
+### PDF
+
+2026-12-30, release build. From the text to the finished file:
+
+| | Pages set | File written |
+| --- | ---: | ---: |
+| A note of 3 pages, with pictures and a table | 36 ms | 171 ms |
+| 120 KB | 22 ms | 116 ms |
+| 1 MB, 861 pages | 80 ms | 868 ms |
+
+The program is 22.2 MB instead of 20.1, and 9.8 instead of 8.8 compressed.
+
+### All six together
+
+2026-12-30, before the first of them and after the last, in turns, off screen in a window of 1200 × 800, 300 keys. A key and its frame, p50 / p99, the median of four runs, three for 10 MB. The Mac was in use.
+
+| | Before | After |
+| --- | ---: | ---: |
+| 10 KB | 3.10 / 4.06 ms | 3.12 / 4.18 ms |
+| 10 KB, with the outline open | | 3.30 / 4.82 ms |
+| 1 MB | 1.04 / 1.52 ms | 1.01 / 1.49 ms |
+| 10 MB | 2.91 / 3.58 ms | 2.95 / 3.51 ms |
+| Starting, drawing once and quitting, p50 of 15, twice | 211, 209 ms | 211, 211 ms |
+
+**Not measured:** the real window, since that takes the keyboard from whoever is at the Mac.

@@ -14,6 +14,7 @@ mod links;
 mod part;
 mod past;
 mod picture;
+pub mod print;
 mod reading;
 #[cfg(test)]
 mod tests;

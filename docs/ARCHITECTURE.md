@@ -54,6 +54,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/found` | What a search found: the notes, and below them what notes used to say |
 | `workspace/links` | [Links](LINKS.md#what-it-looks-like): the list after `[[`, the card, opening and going back, and what a rename changes |
+| `print` | [Pages on paper](PDF.md#how-it-works): what is on them, drawn on screen or written as a PDF. `editor/print` sets a note into them, and `workspace/export` shows them |
 | `workspace/outline` | [The panel on the right](DESIGN.md#outline-and-backlinks): the headings, and the notes with a link here |
 | `workspace/versions` | [Version History](HISTORY.md#what-it-looks-like): its list, the version on the page, restoring and deleting |
 | `workspace/keeping` | Version History in Settings |

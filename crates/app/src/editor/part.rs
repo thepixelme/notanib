@@ -5,8 +5,8 @@
 //! piece at a time, each at its own size, and joined on one baseline.
 
 use gpui::{
-    App, LineLayout, Pixels, Point, ShapedGlyphs, ShapedLine, SharedString, TextAlign, TextRun,
-    Window, WrappedLine, point, px,
+    App, FontId, GlyphId, LineLayout, Pixels, Point, ShapedGlyphs, ShapedLine, SharedString,
+    TextAlign, TextRun, Window, WrappedLine, point, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -32,7 +32,6 @@ pub struct Parts {
 type Edges = (Rc<[Pixels]>, bool);
 
 struct Kept {
-    runs: Vec<TextRun>,
     sizes: Sizes,
     wrap: Option<Pixels>,
     part: Rc<Part>,
@@ -54,24 +53,28 @@ impl Parts {
         wrap: Option<Pixels>,
         window: &Window,
     ) -> Rc<Part> {
+        let shape = |text| {
+            let mut part = Part::shape(text, runs, sizes, wrap, window);
+            part.runs = runs.into();
+            Rc::new(part)
+        };
         if text.len() > Self::LONGEST {
-            return Rc::new(Part::shape(text, runs, sizes, wrap, window));
+            return shape(text);
         }
         let mut parts = self.kept.borrow_mut();
         let kept = parts.get_mut(&text).and_then(|kept| {
             kept.iter_mut()
-                .find(|kept| kept.wrap == wrap && kept.sizes == *sizes && kept.runs == runs)
+                .find(|kept| kept.wrap == wrap && kept.sizes == *sizes && *kept.part.runs == *runs)
         });
         if let Some(kept) = kept {
             kept.used = true;
             return kept.part.clone();
         }
-        let part = Rc::new(Part::shape(text.clone(), runs, sizes, wrap, window));
+        let part = shape(text.clone());
         if parts.len() >= Self::MOST {
             parts.clear();
         }
         parts.entry(text).or_default().push(Kept {
-            runs: runs.to_vec(),
             sizes: sizes.clone(),
             wrap,
             part: part.clone(),
@@ -151,12 +154,32 @@ impl Sizes {
 
 pub struct Part {
     pub text: SharedString,
+    /// How it was asked to look, if [`Parts`] made it.
+    pub runs: Box<[TextRun]>,
     /// Every glyph, on one endless row. For measuring, not for drawing: the
     /// glyphs can be of several sizes.
     pub layout: Arc<LineLayout>,
     /// Where each row after the first starts: a byte, and how far along.
     pub breaks: Vec<(usize, Pixels)>,
     drawing: Drawing,
+}
+
+/// Letters beside each other on a row that are alike in everything.
+pub struct Stretch {
+    pub row: usize,
+    /// Which of the runs they are from.
+    pub run: usize,
+    pub font: FontId,
+    pub size: Pixels,
+    /// They are pictures of their own colours.
+    pub emoji: bool,
+    /// How far up from the line they stand.
+    pub up: Pixels,
+    /// Each with its place, from the start of the row and up from the line, and
+    /// what it stands for, in bytes of the text.
+    pub letters: Vec<(GlyphId, Point<Pixels>, Range<usize>)>,
+    /// Where the last one ends.
+    pub right: Pixels,
 }
 
 enum Drawing {
@@ -209,6 +232,7 @@ impl Part {
         });
         Self {
             text,
+            runs: Box::default(),
             layout: line.unwrapped_layout.clone(),
             breaks: breaks.collect(),
             drawing: Drawing::Even(line),
@@ -239,6 +263,7 @@ impl Part {
         tighten(&mut line, sizes.tight);
         Some(Self {
             text: text.clone(),
+            runs: Box::default(),
             layout: Arc::clone(&line),
             breaks: Vec::new(),
             drawing: Drawing::Mixed(vec![Piece {
@@ -312,6 +337,7 @@ impl Part {
         let pieces = cut(&lines, &breaks);
         Some(Self {
             text: text.clone(),
+            runs: Box::default(),
             layout: Arc::new(layout),
             breaks,
             drawing: Drawing::Mixed(pieces),
@@ -320,6 +346,98 @@ impl Part {
 
     /// Draws every row, with each piece's letters standing on `baseline`, and as
     /// far to the right as `shifts` says.
+    /// Every letter where [`Self::paint`] draws it, for drawing it elsewhere.
+    pub fn stretches(&self) -> Vec<Stretch> {
+        let mut all: Vec<Stretch> = Vec::new();
+        let ends: Vec<usize> = self
+            .runs
+            .iter()
+            .scan(0, |end, run| {
+                *end += run.len;
+                Some(*end)
+            })
+            .collect();
+        let mut add = |row, font, size, up, glyph: &gpui::ShapedGlyph, x, index: usize| {
+            let (id, at) = (glyph.id, point(x, glyph.position.y));
+            let run = ends.partition_point(|end| *end <= index);
+            let run = run.min(ends.len().saturating_sub(1));
+            if let Some(last) = all.last_mut().filter(|last| last.row == row) {
+                last.right = at.x;
+                if (last.run, last.font, last.size, last.up) == (run, font, size, up) {
+                    last.letters.push((id, at, index..index));
+                    return;
+                }
+            }
+            all.push(Stretch {
+                row,
+                run,
+                font,
+                size,
+                emoji: glyph.is_emoji,
+                up,
+                letters: vec![(id, at, index..index)],
+                right: at.x,
+            });
+        };
+        match &self.drawing {
+            Drawing::Even(line) => {
+                let mut breaks = line.wrap_boundaries().iter().peekable();
+                let (mut row, mut left) = (0, px(0.));
+                for (run_ix, run) in line.runs().iter().enumerate() {
+                    for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                        let here = |at: &&gpui::WrapBoundary| {
+                            (at.run_ix, at.glyph_ix) == (run_ix, glyph_ix)
+                        };
+                        if breaks.next_if(here).is_some() {
+                            (row, left) = (row + 1, glyph.position.x);
+                        }
+                        let x = glyph.position.x - left;
+                        let size = self.layout.font_size;
+                        add(row, run.font_id, size, px(0.), glyph, x, glyph.index);
+                    }
+                }
+            }
+            Drawing::Mixed(pieces) => {
+                // Together they say the text, in its order.
+                let mut start = 0;
+                for piece in pieces {
+                    for run in &piece.line.runs {
+                        for glyph in run.glyphs.iter() {
+                            let x = piece.x + glyph.position.x;
+                            let (size, index) = (piece.line.font_size, start + glyph.index);
+                            add(piece.row, run.font_id, size, piece.up, glyph, x, index);
+                        }
+                    }
+                    start += piece.line.len();
+                }
+            }
+        }
+        // A letter goes on until the next in the text, which can be to its left.
+        let letters = all.iter().flat_map(|stretch| &stretch.letters);
+        let mut starts: Vec<usize> = letters.map(|(.., says)| says.start).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        for (.., says) in all.iter_mut().flat_map(|stretch| &mut stretch.letters) {
+            let next = starts.partition_point(|start| *start <= says.start);
+            says.end = starts.get(next).copied().unwrap_or(self.text.len());
+        }
+        // The last of a row ends where the row does.
+        for ix in 0..all.len() {
+            let row = all[ix].row;
+            if all.get(ix + 1).is_none_or(|next| next.row != row) {
+                let from = row
+                    .checked_sub(1)
+                    .map_or(px(0.), |before| self.breaks[before].1);
+                let to = self
+                    .breaks
+                    .get(row)
+                    .map_or(self.layout.width, |next| next.1);
+                all[ix].right = to - from;
+            }
+        }
+        all
+    }
+
     pub fn paint(
         &self,
         origin: Point<Pixels>,

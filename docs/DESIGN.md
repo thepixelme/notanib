@@ -234,6 +234,8 @@ Asked for and approved by the owner on 2026-12-29. It holds what is used most, a
 - The arrows, Return, Esc and first letters work in it. A press beside it only closes it.
 - What is typed is never sent out, so there is no *Search with Google*.
 
+- **On a note of the list:** open it here, beside or in a tab; Bookmark, Rename, Version History, Save as Template, Export as PDF, Move to Trash.
+
 Order of attention: the text, the caret, the note's place in the list, then everything else.
 
 ### Focus
@@ -443,6 +445,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
 | The outline and backlinks | Slide in from the right edge, and the page makes room. With two notes open the list goes as they come | 200 ms |
+| A note's pages, on the way to a PDF | Come as the settings do. With another paper, or without numbers, they fade over | 250 and 120 ms |
 | The gear in the top row | Comes up 5 points as the list goes, and leaves as it returns | 160 ms |
 | The heading being read | Its stroke grows out of its middle, and its words go over to the ink | 200 ms |
 | Going to a heading | The page glides there, from no further than a page and a half away. The heading's tint fades | 260 ms and 1.8 s |

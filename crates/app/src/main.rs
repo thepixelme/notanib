@@ -18,6 +18,7 @@ mod icons;
 mod keys;
 mod motion;
 mod open;
+mod print;
 mod ready;
 mod sheets;
 mod shortcuts;

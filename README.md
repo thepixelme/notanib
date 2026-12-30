@@ -31,6 +31,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Shows the outline of a note on the right, and under it the notes that link to it. Press a heading to go there.
 - Keeps what notes used to say in [Version History](docs/HISTORY.md), on your own computer. Compare a version with the note, and bring back one paragraph or all of it.
 - [Links notes to each other](docs/LINKS.md): type `[[` and choose one. The links follow when a note is renamed or moved.
+- Saves a note as [a PDF](docs/PDF.md) that looks as it does on your page, on US Letter or A4.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.

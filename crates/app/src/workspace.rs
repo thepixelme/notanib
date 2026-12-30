@@ -43,6 +43,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod columns;
 mod context_menu;
+mod export;
 mod format_bar;
 mod found;
 mod keeping;
@@ -144,6 +145,7 @@ actions!(
         CloseSlip,
         NewFromTemplate,
         SaveAsTemplate,
+        ExportPdf,
         EditTemplate,
         TrashNote,
         PutBack,
@@ -209,6 +211,7 @@ pub enum What {
     Rename,
     Versions,
     Template,
+    Export,
     Trash,
 }
 
@@ -321,6 +324,8 @@ enum About {
     Restored,
     /// The links in other notes followed a note.
     Links,
+    /// A PDF was saved, which can be shown in its folder.
+    Exported,
     Other,
 }
 
@@ -443,6 +448,8 @@ pub struct Workspace {
     reading_sheets: Option<Task<()>>,
     /// The template that was just made.
     made: Option<PathBuf>,
+    /// The PDF that was just saved, which can be shown in its folder.
+    exported: Option<PathBuf>,
     /// The strips over templates on the pages.
     strips: [strip::Strip; 2],
     /// The name of the template that comes on screen is to be typed next.
@@ -677,6 +684,7 @@ impl Workspace {
             has_templates: false,
             reading_sheets: None,
             made: None,
+            exported: None,
             strips: Default::default(),
             name_next: false,
             before_template: None,
@@ -2204,7 +2212,13 @@ impl Render for Workspace {
             .text_size(px(13.))
             .text_color(theme.ink);
         let el = if settled {
-            Self::settings_keys(el.key_context("Settings").aria_label("Settings"), cx)
+            let export = self.screen.as_ref().is_some_and(|it| it.export.is_some());
+            if export {
+                let el = el.key_context("Settings Export");
+                Self::export_keys(el.aria_label("Export as PDF"), cx)
+            } else {
+                Self::settings_keys(el.key_context("Settings").aria_label("Settings"), cx)
+            }
         } else {
             Self::page_keys(el.key_context("Workspace").aria_label("notanib"), cx)
         };
@@ -2358,6 +2372,7 @@ impl Workspace {
                 this.start_from(&asked.template, window, cx);
             }))
             .on_action(cx.listener(Self::save_as_template))
+            .on_action(cx.listener(Self::export_open_note))
             .on_action(cx.listener(Self::edit_template))
             .on_action(cx.listener(Self::save_now))
             .on_action(cx.listener(Self::save_as))
@@ -2599,6 +2614,15 @@ impl Workspace {
             }
             None if self.made.is_some() && matches!(self.message, Some((About::Template, _))) => {
                 &[("open-made", "Open", Self::open_made)]
+            }
+            None if self.exported.is_some()
+                && matches!(self.message, Some((About::Exported, _))) =>
+            {
+                &[(
+                    "show-exported",
+                    crate::commands::REVEAL,
+                    Self::show_exported,
+                )]
             }
             None if self.can_undo_links() && matches!(self.message, Some((About::Links, _))) => {
                 &[("undo", "Undo", Self::undo_links)]

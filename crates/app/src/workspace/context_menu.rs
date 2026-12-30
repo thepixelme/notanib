@@ -501,6 +501,7 @@ impl Workspace {
         if !self.is_template(note) {
             commands.push(of("Save as Template", What::Template));
         }
+        commands.push(of("Export as PDF\u{2026}", What::Export));
         commands.push(of("Move to Trash", What::Trash));
         let back = window.focused(cx).map(|focus| focus.downgrade());
         self.open_context_menu(commands, None, back, spot, window, cx);
@@ -587,6 +588,7 @@ impl Workspace {
             What::Template => self.save_note_as_template(note.clone(), cx),
             What::Rename => self.start_renaming(note.clone(), window, cx),
             What::Versions => self.show_versions(note, window, cx),
+            What::Export => self.export(note.clone(), window, cx),
             What::Trash => self.throw(note, window, cx),
         }
     }

@@ -285,6 +285,18 @@ pub fn save(path: &Path, new: &Contents, expected: Option<&Contents>) -> Result<
     Ok(stamp)
 }
 
+/// Writes a file that isn't a note, in one step as well.
+pub fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let temporary = Temporary::create(&target)?;
+    (&temporary.file).write_all(bytes)?;
+    temporary.file.sync_all()?;
+    fs::rename(&temporary.path, &target)?;
+    std::mem::forget(temporary);
+    sync_folder(&target);
+    Ok(())
+}
+
 fn check(path: &Path, expected: &Contents) -> Result<(), SaveError> {
     match load(path) {
         Ok(contents) if contents == *expected => Ok(()),
@@ -622,6 +634,17 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn another_file_is_put_in_one_step() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.pdf");
+        put(&path, b"one").unwrap();
+        put(&path, b"\xfftwo").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"\xfftwo");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+        assert!(put(&folder.path().join("gone/a.pdf"), b"one").is_err());
     }
 
     #[test]

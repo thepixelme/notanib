@@ -1043,6 +1043,8 @@ mod tests {
         assert_eq!(mark("- [ ] ", 0), (Mark::Task(false), 1, 0));
         assert_eq!(mark("### a", 0).0, Mark::Heading(3));
         assert_eq!(mark("- # a", 0), (Mark::Bullet, 1, 0));
+        assert_eq!(mark("- a\n\t- b", 1), (Mark::Bullet, 2, 0));
+        assert_eq!(mark("- [ ] a\n\t- b\n\t- c", 2), (Mark::Bullet, 2, 0));
     }
 
     #[test]

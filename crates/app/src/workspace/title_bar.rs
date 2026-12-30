@@ -151,11 +151,14 @@ impl Workspace {
                     }),
             ))
             .when(done > 0. || settings, |el| {
-                let button = press("done", "Done", theme)
-                    .tooltip(tip("Done", "Esc".into(), theme))
+                let screen = self.screen.as_ref().or(self.screen_left.as_ref());
+                let export = screen.is_some_and(|screen| screen.export.is_some());
+                let says = if export { "Cancel" } else { "Done" };
+                let button = press("done", says, theme)
+                    .tooltip(tip(says, "Esc".into(), theme))
                     // Readable whatever font the writer tries.
                     .font_family(Settings::default().font_family)
-                    .child("Done")
+                    .child(says)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_settings(&CloseSettings, window, cx);
                     }));

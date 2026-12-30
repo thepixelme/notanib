@@ -5,6 +5,7 @@
 use crate::fonts;
 use crate::formats::{DateFormat, Formats, NumberFormat};
 use crate::open::Open;
+use crate::print::Paper;
 use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
 use notanib_core::keeper::Keep;
 use serde::{Deserialize, Serialize};
@@ -585,6 +586,26 @@ pub struct Place {
 /// Places in more notes than anyone has on the go.
 const PLACES: usize = 200;
 
+/// How the last PDF was made.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ExportChoices {
+    pub paper: Paper,
+    pub page_numbers: bool,
+    /// Where the last one went.
+    pub folder: Option<PathBuf>,
+}
+
+impl Default for ExportChoices {
+    fn default() -> Self {
+        Self {
+            paper: Paper::default(),
+            page_numbers: true,
+            folder: None,
+        }
+    }
+}
+
 /// What to put back at the next launch.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -626,6 +647,7 @@ pub struct State {
     pub places: Vec<Place>,
     /// The same for the tabs of each page, since a note can be on both.
     pub page_places: [Vec<Place>; 2],
+    pub export: ExportChoices,
 }
 
 impl State {

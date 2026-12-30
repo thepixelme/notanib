@@ -17,6 +17,8 @@ env_logger = "0.11"
 futures = "0.3"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+# Writes PDFs. Only print/pdf.rs knows of it. See docs/PDF.md.
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 log = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 smallvec = "1"
@@ -37,3 +39,7 @@ profiler = ["gpui/profiler", "notanib-core/slow-disk"]
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
 tempfile = "3.27.0"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# GPUI's own, for tests that need real letters.
+gpui_platform_apple = "0.3.0"
