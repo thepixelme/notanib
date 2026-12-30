@@ -156,22 +156,4 @@ What is left: only what is on screen can be read. A long note is read a screenfu
 - **Thai, Lao, Khmer and Burmese:** the Mac's own dictionary finds the words. Other systems get a rougher number for now.
 - **A character** is what looks like one, whatever it is made of. Spaces count, and line breaks don't.
 
-### How hard it is to read
-
-`reading.rs` in the core works out the Flesch-Kincaid school year from the length of sentences and words, and the page says it in words:
-
-| School year | It says |
-| --- | --- |
-| Under 5.5 | Very easy to read |
-| Under 7.5 | Easy to read |
-| Under 9.5 | Easy for most adults |
-| Under 12.5 | Fairly hard to read |
-| Under 15.5 | Hard to read |
-| More | Very hard to read |
-
-- **English only.** The measure means nothing in other languages, so there it says nothing. A note is English if at least 22 in 100 of its words are among the commonest in English prose. A list of names or things in English can fall under that, and then it says nothing either.
-- **Thirty words at least.** Fewer say too little.
-- Only sentences are read: paragraphs, quotes and lists, and not headings, tables or code.
-- Syllables are worked out from spelling, which is right for most words. The level is a guide, not a mark.
-
-Both read the whole note on another thread, 0.9 seconds after the last key, and never while someone types.
+It reads the whole note on another thread, 0.9 seconds after the last key, and never while someone types.

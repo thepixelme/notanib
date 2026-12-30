@@ -79,23 +79,54 @@ async fn a_remembered_phrase_opens_its_note_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn the_finder_goes_back_and_forth(cx: &mut TestAppContext) {
-    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", ""), ("c.md", "")], cx);
+async fn searching_goes_to_a_note_or_back_to_the_words(cx: &mut TestAppContext) {
+    let files = [("a.md", "one two"), ("b.md", "two"), ("c.md", "two, too")];
+    let (desk, cx) = Desk::open(&files, cx);
+    Desk::read_all(cx);
     desk.show("a.md", cx);
-    desk.show("b.md", cx);
-    Desk::press("cmd-p enter", cx);
-    assert_eq!(desk.open_name(cx).unwrap(), "a.md");
-    Desk::press("cmd-p enter", cx);
-    assert_eq!(desk.open_name(cx).unwrap(), "b.md");
-    Desk::press("cmd-p down enter", cx);
-    assert_eq!(desk.open_name(cx).unwrap(), "c.md");
-    // Escape changes nothing, and typing goes to the page again.
+    Desk::press("cmd-right left left", cx);
+    let at = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, cx| {
+            let note = this.note.as_ref().unwrap();
+            kept(&note.path, &note.editor, cx).head
+        })
+    };
+    assert_eq!(at(cx), 5);
+    let shown = |cx: &mut VisualTestContext| {
+        let shown = |this: &Workspace, _: &App| (this.list_shown(), this.search.is_some());
+        desk.workspace.read_with(cx, shown)
+    };
+    for list in [true, false] {
+        // The arrows only look. Escape goes back to the very place.
+        Desk::press("cmd-p", cx);
+        assert_eq!(shown(cx), (true, true));
+        cx.simulate_input("two");
+        Desk::read_all(cx);
+        Desk::press("down down", cx);
+        let other = desk.open_name(cx).unwrap();
+        Desk::press("up", cx);
+        assert_ne!(desk.open_name(cx).unwrap(), other);
+        Desk::press("down escape", cx);
+        assert_eq!(desk.open_name(cx).unwrap(), "a.md");
+        assert_eq!((at(cx), shown(cx)), (5, (list, false)));
+        // Pressed again it is the same field, and Return with nothing in it
+        // leaves it.
+        Desk::press("cmd-p cmd-shift-f cmd-p enter", cx);
+        assert_eq!((at(cx), shown(cx)), (5, (list, false)));
+        if list {
+            Desk::press("cmd-\\", cx);
+        }
+    }
+    // Return goes to the note, and a list that was away goes again.
     Desk::press("cmd-p", cx);
-    cx.simulate_input("a");
-    Desk::press("escape", cx);
-    cx.simulate_input("words");
+    cx.simulate_input("too");
+    Desk::press("enter", cx);
+    Desk::read_all(cx);
     assert_eq!(desk.open_name(cx).unwrap(), "c.md");
-    assert_eq!(desk.text(cx), "words");
+    assert_eq!(shown(cx), (false, false));
+    assert_eq!(desk.selected(cx).unwrap(), "too");
+    cx.simulate_input("also");
+    assert_eq!(desk.text(cx), "two, also");
 }
 
 #[gpui::test]
@@ -283,11 +314,13 @@ async fn the_list_shows_a_folder_or_a_tag(cx: &mut TestAppContext) {
     cx.simulate_input("nhat ky");
     Desk::press("enter", cx);
     assert_eq!(desk.listed(cx), ["a"]);
-    // Opening what isn't in the list brings the whole list back.
+    // Opening what isn't in the list brings the whole list back, once the
+    // search is over.
     Desk::press("cmd-p", cx);
     cx.simulate_input("plain");
     Desk::press("enter", cx);
     assert_eq!(desk.open_name(cx).unwrap(), "b.md");
+    Desk::press("cmd-p escape", cx);
     assert_eq!(desk.listed(cx).len(), 6);
     // So does the last note leaving the folder.
     Desk::press("cmd-shift-o", cx);

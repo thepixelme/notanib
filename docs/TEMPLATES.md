@@ -38,4 +38,4 @@ Obsidian's own templates use the same three. Anything else in braces stays as it
 
 Templates are the notes in the `Templates` folder. notanib brings three: Journal, Meeting and Project. They become files there when one is first changed, or beside the first one that is made. Until then nothing is put among the notes. Once the folder is there, what is in it is all there is.
 
-They are under *Folders* like any note. They stay out of the Timeline, search, tags and ⌘P, where they would be in the way of what was written. A template with a bookmark is under *Bookmarks*.
+They are under *Folders* like any note. They stay out of the Timeline, search and tags, where they would be in the way of what was written. A template with a bookmark is under *Bookmarks*.

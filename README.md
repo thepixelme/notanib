@@ -78,8 +78,7 @@ It has no telemetry and never uses the network.
 | `⌘↩` in the list | Open the note beside the one that is open |
 | `⌘O` | Open a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
-| `⇧⌘F` | Search the notes, in the list |
-| `⌘P` | Go to a note by its name or its words |
+| `⌘P` or `⇧⌘F` | Search the notes and their previous versions, or go to a note by its name |
 | `⌘D` | Give the note a ribbon, or take it away |
 | `⇧⌘E` | Focus: only the page. `Esc` goes back |
 | `⌘F` | Find in the note |
@@ -113,7 +112,7 @@ A right-click in the text opens a menu for what is under the pointer: cut, copy 
 
 Pasting brings in only the words. *Paste and Match Style*, in that menu and in Edit, keeps headings, bold, lists and links too, in your note's own fonts. Settings can make that the usual way.
 
-Settings are under your notes, and at the top of the window while the notes are hidden. *General* can open notanib when your Mac starts, which it doesn't until you ask. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and what the foot of the page shows of its writing statistics: how many words, how many characters, how hard it is to read (in English), or any of these together. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
+Settings are under your notes, and at the top of the window while the notes are hidden. *General* can open notanib when your Mac starts, which it doesn't until you ask. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and what the foot of the page shows of its writing statistics: how many words, how many characters, or both. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

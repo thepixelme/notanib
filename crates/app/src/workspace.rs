@@ -113,7 +113,6 @@ actions!(
         ShowThemes,
         ConfirmName,
         CancelName,
-        FindNote,
         NewTab,
         NextTab,
         PreviousTab,
@@ -2411,7 +2410,6 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &PreviousNotes, window, cx| {
                 this.step(-10, window, cx);
             }))
-            .on_action(cx.listener(Self::find_note))
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::two_pages))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tabs(1, window, cx)))

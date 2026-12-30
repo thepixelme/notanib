@@ -4,7 +4,7 @@ use gpui::{Hsla, Styled, Svg, px, svg};
 
 pub struct Icon {
     data: &'static str,
-    width: f32,
+    pub width: f32,
     height: f32,
 }
 

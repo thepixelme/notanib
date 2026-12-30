@@ -20,7 +20,6 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `format` | Changing styles, lists, links and code, as edits to the Markdown |
 | `case` | Changing capitals, and leaving marks and addresses alone |
 | `count` | Counting words and characters as a reader would |
-| `reading` | How hard a note in English is to read |
 | `html` | Turning HTML from other programs into Markdown |
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
@@ -72,7 +71,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `workspace/context_menu` | The right-click menu. `commands` is the whole list: a new command is one line there |
-| `workspace/statistics` | Writing statistics at the foot of the page: words, characters, reading level |
+| `workspace/statistics` | Writing statistics at the foot of the page: words and characters |
 | `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |

@@ -241,7 +241,9 @@ impl Workspace {
 
     // The finder.
 
-    pub(super) fn find_note(&mut self, _: &FindNote, window: &mut Window, cx: &mut Context<Self>) {
+    /// To choose a note for something, such as the end of a link. Going to one is
+    /// what the search over the list is for.
+    pub(super) fn pick_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find_for(Spot::Here, window, cx);
     }
 
@@ -451,11 +453,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// For measuring: whether the finder is still looking, and what is selected.
+    /// For measuring: whether the search is still looking, and what is selected.
     #[cfg(feature = "profiler")]
     pub fn is_looking(&self, cx: &App) -> bool {
-        let open = self.finder.as_ref();
-        open.is_some_and(|open| open.finder.read(cx).is_waiting(cx))
+        self.is_waiting(cx)
     }
 
     #[cfg(feature = "profiler")]

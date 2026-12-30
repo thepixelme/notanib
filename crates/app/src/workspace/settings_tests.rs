@@ -241,8 +241,9 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     };
     assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
     let login = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |it, _| it.at_login);
-    // Past Done and the six kinds of settings. A switch turns with Space, and back again.
-    for _ in 0..8 {
+    // Past Done, the six kinds of settings and the way back to the notes. A
+    // switch turns with Space, and back again.
+    for _ in 0..9 {
         keys("tab", cx);
     }
     keys("space", cx);
@@ -265,4 +266,42 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     desk.workspace
         .update_in(cx, |this, window, cx| this.turn_back(window, cx));
     assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
+}
+
+/// The way in is under the notes, or in the top row while they are away, and the
+/// way out is on the same spot.
+#[gpui::test]
+async fn the_way_out_is_where_the_way_in_was(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, point, px, size};
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    desk.show("a.md", cx);
+    for (width, away, spot) in [
+        (1040., false, point(40., 700. - 25.)),
+        (420., false, point(40., 700. - 25.)),
+        (1040., true, point(166., 25.)),
+        (420., true, point(166., 25.)),
+    ] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        super::sidebar_tests::come_to_rest(cx);
+        let list =
+            |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |this, _| this.list_shown());
+        if list(cx) == away {
+            keys("cmd-\\", cx);
+        }
+        super::sidebar_tests::come_to_rest(cx);
+        assert_eq!(list(cx), !away);
+        let spot = point(px(spot.x), px(spot.y));
+        for open in [true, false] {
+            cx.simulate_click(spot, Modifiers::default());
+            super::sidebar_tests::come_to_rest(cx);
+            assert_eq!(is_open(&desk, cx), open, "{width} {away}");
+        }
+        assert_eq!(list(cx), !away);
+    }
+    // Looking for a note leaves the settings.
+    keys("cmd-,", cx);
+    keys("cmd-p", cx);
+    assert!(!is_open(&desk, cx));
+    let looking = |this: &Workspace, _: &App| this.search.is_some();
+    assert!(desk.workspace.read_with(cx, looking));
 }

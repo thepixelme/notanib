@@ -31,9 +31,8 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Command | Key | Zed | VS Code |
 | --- | --- | --- | --- |
 | Command Palette | ⇧⌘P | Same | Same |
-| Find a Note | ⌘P | Same, files | Same, files |
 | Settings | ⌘, | Same | Same |
-| Search Notes | ⇧⌘F | Same | Same |
+| Search Notes | ⌘P, ⇧⌘F | Same, ⌘P for files | Same, ⌘P for files |
 | Find in Note | ⌘F | Same | Same |
 | Replace in Note | ⌥⌘F | ⇧⌘H, and ⌥⌘F looks through the project | Same |
 | Find Selected Words | ⌘E | Same | Same |

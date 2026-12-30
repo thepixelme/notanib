@@ -459,19 +459,23 @@ fn read(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// What a file asks for, and what in it means nothing.
-/// Quick Note had another name before 2026-12-30. Its keys are kept, and written
-/// under the new one.
+/// Some commands had another name before 2026-12-30: Quick Note, and the window
+/// for finding a note, which is the search now. Their keys are kept, and written
+/// under the new name.
 fn renamed(text: &str) -> String {
-    const OLD: &str = "new-thought";
-    const NEW: &str = "quick-note";
-    let is_new = text.lines().any(|line| sets(line, NEW));
-    let lines = text.split_inclusive('\n').filter_map(|line| {
-        if !sets(line, OLD) {
-            return Some(line.to_owned());
-        }
-        (!is_new).then(|| line.replacen(OLD, NEW, 1))
-    });
-    lines.collect()
+    const NAMES: [(&str, &str); 2] = [("new-thought", "quick-note"), ("find-note", "search-notes")];
+    let mut text = text.to_owned();
+    for (old, new) in NAMES {
+        let is_new = text.lines().any(|line| sets(line, new));
+        let lines = text.split_inclusive('\n').filter_map(|line| {
+            if !sets(line, old) {
+                return Some(line.to_owned());
+            }
+            (!is_new).then(|| line.replacen(old, new, 1))
+        });
+        text = lines.collect();
+    }
+    text
 }
 
 fn parse(text: &str) -> Result<(Own, Vec<String>), String> {
@@ -577,6 +581,22 @@ mod tests {
         own.remove("quick-note");
         save(&path, &own).unwrap();
         assert_eq!(Shortcuts::load(&path).own(), &own);
+    }
+
+    #[test]
+    fn the_keys_for_finding_a_note_go_to_the_search() {
+        let of = |text: &str| {
+            let (own, odd) = parse(text).unwrap();
+            assert!(odd.is_empty());
+            own
+        };
+        let j = own(&[("search-notes", "cmd+alt+j")]);
+        assert_eq!(of("find-note = \"cmd+alt+j\"\n"), j);
+        let both = "find-note = \"cmd+alt+y\"\nsearch-notes = \"cmd+alt+j\"\n";
+        assert_eq!(of(both), j);
+        let ours = Shortcuts::new(Own::new());
+        let keys = ours.keys("search-notes");
+        assert_eq!(keys, [self::keys("cmd+p"), self::keys("cmd+shift+f")]);
     }
 
     #[test]

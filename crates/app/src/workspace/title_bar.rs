@@ -153,6 +153,26 @@ impl Workspace {
             .when(done > 0. || settings, |el| {
                 let screen = self.screen.as_ref().or(self.screen_left.as_ref());
                 let export = screen.is_some_and(|screen| screen.export.is_some());
+                // Where the way in was, when that was up here.
+                let was_here = !export && !(open && self.list_is_out());
+                let el = el.when(was_here, |el| {
+                    // After the signs that were before it, and a gap after each.
+                    let sign = |shown: bool, width: f32| match shown {
+                        true => width + 12. + 3.,
+                        false => 0.,
+                    };
+                    let before = sign(open, icons::SIDEBAR.width)
+                        + sign(self.note.is_some(), icons::BOOK.width);
+                    el.child(
+                        div()
+                            .id("way-back-to-notes")
+                            .absolute()
+                            .top(px((HEIGHT - 1. - PRESS) / 2.))
+                            .left(px(LEFT - 8. + before))
+                            .opacity(done)
+                            .child(unless(settings, Self::to_notes(theme, cx))),
+                    )
+                });
                 let says = if export { "Cancel" } else { "Done" };
                 let button = press("done", says, theme)
                     .tooltip(tip(says, "Esc".into(), theme))

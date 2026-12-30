@@ -1,6 +1,5 @@
-//! Writing statistics: how many words and characters the note has, and how hard
-//! it is to read, at the foot of the page. Nothing is there until someone chooses
-//! any of them in the settings.
+//! Writing statistics: how many words and characters the note has, at the foot of
+//! the page. Nothing is there until someone chooses either in the settings.
 //!
 //! Nothing is counted while someone types. The line fades at the first key and
 //! is back, counted again, after a pause.
@@ -11,7 +10,6 @@ use crate::config::{Statistic, Statistics};
 use crate::formats::NumberFormat;
 use gpui::{linear_color_stop, linear_gradient};
 use notanib_core::count::{self, Count};
-use notanib_core::reading::{self, Level};
 
 /// How long nothing is typed before it counts.
 const PAUSE: Duration = Duration::from_millis(900);
@@ -31,26 +29,16 @@ struct Of {
     note: gpui::EntityId,
     version: u64,
     part: Option<Range<usize>>,
-    /// Whether words or characters are wanted.
-    counts: bool,
-    /// Whether it is wanted how hard the note is to read.
-    level: bool,
 }
 
-/// What was found out, as far as it was asked for.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Facts {
-    /// All of it, and the part that is selected.
-    pub count: Option<(Count, Option<Count>)>,
-    /// None inside for a language it can't judge, or too few words.
-    pub level: Option<Option<Level>>,
-}
+/// All of the note, and the part that is selected.
+pub(super) type Counted = (Count, Option<Count>);
 
 #[derive(Default)]
 pub(super) struct Found {
     /// What was looked at, or is about to be.
     of: Option<Of>,
-    facts: Option<Facts>,
+    counted: Option<Counted>,
     work: Option<Task<()>>,
     /// The line, as it comes and goes.
     line: There<SharedString>,
@@ -67,29 +55,24 @@ impl Found {
         }
         let before = std::mem::replace(&mut self.of, now);
         let Some(now) = &self.of else {
-            self.facts = None;
+            self.counted = None;
             self.work = None;
             return None;
         };
         let Some(before) = before.filter(|before| before.note == now.note) else {
-            self.facts = None;
+            self.counted = None;
             return Some(Duration::ZERO);
         };
         if before.version != now.version {
-            self.facts = None;
+            self.counted = None;
             return Some(PAUSE);
         }
         // Still waiting for the typing to pause.
-        let Some(facts) = &mut self.facts else {
+        let Some((_, part)) = &mut self.counted else {
             return Some(PAUSE);
         };
-        if (before.counts, before.level) != (now.counts, now.level) {
-            return Some(Duration::ZERO);
-        }
         if now.part.is_none() {
-            if let Some((_, part)) = &mut facts.count {
-                *part = None;
-            }
+            *part = None;
             self.work = None;
             return None;
         }
@@ -102,7 +85,7 @@ impl Workspace {
     pub(super) fn said(&self) -> Option<SharedString> {
         says(
             self.settings.writing_statistics,
-            self.statistics.facts?,
+            self.statistics.counted?,
             self.settings.number_format,
         )
     }
@@ -116,17 +99,13 @@ impl Workspace {
     /// Looks again if the page isn't what was looked at.
     fn keep_statistics(&mut self, cx: &mut Context<Self>) {
         let note = self.note.as_ref().filter(|_| self.statistics_shown());
-        let chosen = self.settings.writing_statistics;
-        let counts = chosen.has(Statistic::Words) || chosen.has(Statistic::Characters);
         let now = note.map(|note| {
             let editor = note.editor.read(cx);
             let part = editor.selected();
             Of {
                 note: note.editor.entity_id(),
                 version: editor.version(),
-                part: (!part.is_empty() && counts).then_some(part),
-                counts,
-                level: chosen.has(Statistic::ReadingLevel),
+                part: (!part.is_empty()).then_some(part),
             }
         });
         let Some(wait) = self.statistics.hold(now) else {
@@ -139,20 +118,13 @@ impl Workspace {
             let looked = this.update(cx, |this, cx| {
                 let (of, note) = (this.statistics.of.clone()?, this.note.as_ref()?);
                 let text = note.editor.read(cx).text().clone();
-                // Selecting some of it doesn't make it any harder to read.
-                let known = this.statistics.facts.and_then(|facts| facts.level);
-                Some(cx.background_spawn(async move {
-                    let level = || known.unwrap_or_else(|| reading::level(&text.to_string()));
-                    let level = of.level.then(level);
-                    let count = of.counts.then(|| count::count(text, of.part));
-                    Facts { count, level }
-                }))
+                Some(cx.background_spawn(async move { count::count(text, of.part) }))
             });
             let Ok(Some(looked)) = looked else { return };
-            let facts = looked.await;
+            let counted = looked.await;
             this.update(cx, |this, cx| {
                 // Whatever changed in the meantime would have put an end to this.
-                this.statistics.facts = Some(facts);
+                this.statistics.counted = Some(counted);
                 cx.notify();
             })
             .ok();
@@ -199,8 +171,8 @@ impl Workspace {
     ) -> Option<AnyElement> {
         self.keep_statistics(cx);
         let chosen = self.settings.writing_statistics;
-        let facts = self.statistics.facts.filter(|_| self.statistics_shown());
-        let line = facts.and_then(|facts| says(chosen, facts, self.settings.number_format));
+        let counted = self.statistics.counted.filter(|_| self.statistics_shown());
+        let line = counted.and_then(|it| says(chosen, it, self.settings.number_format));
         if line.is_some() && !self.statistics.line.is_there() {
             self.statistics.times += 1;
         }
@@ -219,7 +191,7 @@ impl Workspace {
         let right = 24. + self.right_of_page(whole);
         line.map(|(line, strength, live)| {
             let full = line.clone();
-            // All three with some words selected are long for a narrow page.
+            // Both with some words selected are long for a narrow page.
             let mut font = gpui::font(crate::fonts::WRITING);
             font.style = gpui::FontStyle::Italic;
             let long = tabs::wide(&line, &font, SIZE, window);
@@ -249,35 +221,30 @@ impl Workspace {
     }
 }
 
-/// "1,204 words, 6,020 characters, easy to read", as far as it is chosen, and
+/// "1,204 words, 6,020 characters", as far as it is chosen, and
 /// "12 of 1,204 words" when some of them are selected.
 pub(super) fn says(
     chosen: Statistics,
-    facts: Facts,
+    (all, part): Counted,
     numbers: NumberFormat,
 ) -> Option<SharedString> {
     let some = |of: fn(&Count) -> usize, one: &str| {
-        let (all, part) = facts.count?;
         let all = of(&all);
         let part = part.map(|part| format!("{} of ", numbers.write(of(&part))));
         let more = if all == 1 { "" } else { "s" };
         let part = part.unwrap_or_default();
-        Some(format!("{part}{} {one}{more}", numbers.write(all)))
+        format!("{part}{} {one}{more}", numbers.write(all))
     };
     let mut line = String::new();
     for one in Statistic::ALL.into_iter().filter(|one| chosen.has(*one)) {
         let said = match one {
             Statistic::Words => some(|count| count.words, "word"),
             Statistic::Characters => some(|count| count.characters, "character"),
-            Statistic::ReadingLevel => facts.level.flatten().map(|level| level.says().into()),
         };
-        let Some(said) = said else { continue };
-        if line.is_empty() {
-            line = said;
-        } else {
+        if !line.is_empty() {
             line.push_str(", ");
-            line.push_str(&said.to_lowercase());
         }
+        line.push_str(&said);
     }
     (!line.is_empty()).then(|| line.into())
 }

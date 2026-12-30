@@ -183,8 +183,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("next-note", "Next Note", "down", Notes, Note, NextNote, ["main+alt+down"]),
     ]),
     ("Find", &[
-        command!("find-note", "Find a Note\u{2026}", "go to open quick", Notes, Folder, FindNote, ["main+p"]),
-        command!("search-notes", "Search Notes", "find all", Notes, Folder, SearchNotes, ["main+shift+f"]),
+        command!("search-notes", "Search Notes", "find a note all go to open quick previous versions", Anywhere, Folder, SearchNotes, ["main+p", "main+shift+f"]),
         command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
         command!("replace-in-note", "Replace in Note\u{2026}", "find change swap substitute", Notes, Note, Replace, ["main+alt+f"]),
         command!("find-next", "Find Next", "search", Notes, Note, FindNext, []),

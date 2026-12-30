@@ -554,7 +554,7 @@ impl Workspace {
 
     fn link_another(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = self.use_card(window, cx) {
-            self.find_note(&FindNote, window, cx);
+            self.pick_note(window, cx);
             self.links.other = Some((card.editor, card.link));
         }
     }

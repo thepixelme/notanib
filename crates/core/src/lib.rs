@@ -24,7 +24,6 @@ pub mod note;
 pub mod outline;
 pub mod past;
 pub mod quick_note;
-pub mod reading;
 pub mod recovery;
 pub mod relink;
 pub mod replace;

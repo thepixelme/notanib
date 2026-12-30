@@ -1,13 +1,12 @@
 use super::sidebar_tests::come_to_rest;
-use super::statistics::{Facts, says};
+use super::statistics::says;
 use super::tests::Desk;
 use super::*;
-use crate::config::Statistic::{self, Characters, ReadingLevel, Words};
+use crate::config::Statistic::{self, Characters, Words};
 use crate::config::Statistics;
 use crate::formats::NumberFormat;
 use gpui::{TestAppContext, VisualTestContext};
 use notanib_core::count::Count;
-use notanib_core::reading::Level;
 use std::fs;
 
 fn show(desk: &Desk, cx: &mut VisualTestContext, chosen: &[Statistic]) {
@@ -34,12 +33,8 @@ fn pause(cx: &mut VisualTestContext) {
 fn numbers_are_easy_to_read() {
     let some = |words, characters| Count { words, characters };
     let said = |chosen: &[Statistic], all, part| {
-        let facts = Facts {
-            count: Some((all, part)),
-            level: Some(Some(Level::Easy)),
-        };
         let chosen = Statistics::from(chosen.to_vec());
-        says(chosen, facts, NumberFormat::default())
+        says(chosen, (all, part), NumberFormat::default())
             .unwrap()
             .to_string()
     };
@@ -52,15 +47,10 @@ fn numbers_are_easy_to_read() {
         said(&[Words, Characters], all, part),
         "1 of 1,204 words, 60 of 1,006,012 characters"
     );
-    // Any of them, in one order.
+    // In one order, however they were chosen.
     assert_eq!(
-        said(&[ReadingLevel, Characters, Words], all, None),
-        "1,204 words, 1,006,012 characters, easy to read"
-    );
-    assert_eq!(said(&[ReadingLevel], all, None), "Easy to read");
-    assert_eq!(
-        said(&[ReadingLevel, Words], all, None),
-        "1,204 words, easy to read"
+        said(&[Characters, Words], all, None),
+        "1,204 words, 1,006,012 characters"
     );
 }
 
@@ -122,32 +112,4 @@ async fn numbers_come_and_go_and_then_nothing_is_drawn(cx: &mut TestAppContext) 
         assert!((5..=40).contains(&frames), "{what:?}: {frames}");
         assert_eq!(come_to_rest(cx), 0, "{what:?}");
     }
-}
-
-#[gpui::test]
-async fn a_reading_level_is_only_for_english(cx: &mut TestAppContext) {
-    let english = "The cat sat on the mat and it was happy. ".repeat(5);
-    let vietnamese = "Một buổi sáng yên tĩnh, tôi mở trang giấy trắng. ".repeat(5);
-    let files = [("a.md", english.as_str()), ("b.md", &vietnamese)];
-    let (desk, cx) = Desk::open(&files, cx);
-    desk.show("a.md", cx);
-    show(&desk, cx, &[Words]);
-    assert_eq!(line(&desk, cx).unwrap(), "50 words");
-    show(&desk, cx, &[ReadingLevel]);
-    assert_eq!(line(&desk, cx).unwrap(), "Very easy to read");
-    cx.simulate_keystrokes("cmd-a");
-    pause(cx);
-    assert_eq!(line(&desk, cx).unwrap(), "Very easy to read");
-    desk.show("b.md", cx);
-    assert_eq!(line(&desk, cx), None);
-    show(&desk, cx, &[Words]);
-    assert_eq!(line(&desk, cx).unwrap(), "50 words");
-    // With the others, only what can be told is.
-    show(&desk, cx, &[Words, ReadingLevel]);
-    assert_eq!(line(&desk, cx).unwrap(), "50 words");
-    desk.show("a.md", cx);
-    assert_eq!(
-        line(&desk, cx).unwrap(),
-        "50 of 50 words, very easy to read"
-    );
 }

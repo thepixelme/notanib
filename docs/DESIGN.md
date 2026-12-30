@@ -217,7 +217,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
 
-**Every command, by name** (2026-12-29). ⇧⌘P opens the same panel as ⌘P, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. *Switch Theme* opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
+**Every command, by name** (2026-12-29). ⇧⌘P opens a panel near the top and in the middle, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. *Switch Theme* opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
 
 **The keyboard comes back** to where it was when a panel, a menu or Settings closes. Esc goes one step back at a time. The edge of the list can be moved with the arrow keys, and ⌃↩ opens the menu at the caret. In Settings, Tab scrolls to what it reaches.
 
@@ -293,7 +293,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 ### Settings
 
-Added 2026-12-28, after the owner tried Phase 6. *Settings*, with a gear, is a row of 50 under the notes, whatever the list shows (the owner, 2026-12-30: too many buttons at the top right). While the list is hidden the gear is in the top row, after the open book. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
+Added 2026-12-28, after the owner tried Phase 6. *Settings*, with a gear, is a row of 50 under the notes, whatever the list shows (the owner, 2026-12-30: too many buttons at the top right). While the list is hidden the gear is in the top row, after the open book. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back. *Notes* leads back from the same spot (the owner, 2026-12-30), and *Done* at the top right and Esc do too.
 
 It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are six parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
 
@@ -306,7 +306,7 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Save Quick Note with**, in Editing: *⌘Return*, the default, or *Return*. Under it is what the other one does then. The Save button on the card shows the chosen key.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
-- **Writing Statistics**, in Editing: Words, Characters and Reading level, each with a switch of its own. Any of them can be chosen together (the owner, 2026-12-30). None is the default.
+- **Writing Statistics**, in Editing: Words and Characters, each with a switch of its own. Both can be chosen (the owner, 2026-12-30). None is the default.
 - **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
 - **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note.
@@ -334,15 +334,15 @@ Measured on both appearances at 2x, 2026-12-28. Nearly everything is within a po
 
 Settled in Phase 4. All of it is **now**.
 
-- One panel, near the top and in the middle, for notes, folders and tags. It is there only while it is used. A click outside or Esc closes it and changes nothing.
-- Before a word is typed it lists the notes used last, the one before this first, so ⌘P and Return go back and forth.
-- Each note found shows its name, its folder, its age in plain words ("3 years ago") and the line it was found in, without its marks, with the words in bold.
+- **One search** (the owner, 2026-12-30), in the field above the list. ⌘P and ⇧⌘F go to it, and bring the list if it was away. Current notes come first, by name or by words, and previous versions below them.
+- ↑ and ↓ look at what was found, one after the other. Return goes to it, and Esc goes back to the note and the very place in it. A list that was away goes again.
+- A panel near the top chooses a folder or tag to show, or a note for a new tab, the other page or a link. A click outside or Esc closes it and changes nothing. Before a word is typed it lists the notes used last.
+- Each note found there shows its name, its folder, its age in plain words ("3 years ago") and the line it was found in, without its marks, with the words in bold.
 - Old results stay until the new ones are there, so nothing flickers. Return pressed too early waits for them.
 - Opening a note goes to the words and selects them.
 - Find in a note is a strip above the text, in the same place as a notice.
 - **Replacing** is a second row under it (the owner, 2026-12-30), opened by the word *Replace* or ⌥⌘F. If there is something to look for, the keyboard goes straight to it. There Return replaces one and ⌘Return all of them. After *Replace All* the count says how many, with *Undo* beside it, and ⌘Z in the bar takes back what was replaced from it, step by step. *Match case* and *whole words* are left out on purpose.
 
-![Finding a note](images/search.png)
 
 ## Empty screens
 
@@ -370,7 +370,7 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 
 Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it in Settings.
 
-- Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words, 312 characters, easy to read*, or any part of that, always in this order. In a narrow page the line gets a little smaller before anything is cut.
+- Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words, 312 characters*, or any part of that, always in this order. In a narrow page the line gets a little smaller before anything is cut.
 - How hard the note is to read is for notes in English. It says it in words and never as a score. In other languages that part is left out.
 - With words selected it says *12 of 65 words*.
 - It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
@@ -431,7 +431,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | A menu in Settings | Comes a few points out of its button. What the button says fades over to the new choice, and so does the example beside it | 130 and 160 ms |
 | The list of notes after `[[`, and the card at a link | Come a few points out of where they belong. The list grows and closes up as it is narrowed | 130 ms |
 | The line under a link | Gets stronger under the pointer | 100 ms |
-| Choose a Template | Comes down like the panel ⌘P opens. The ring goes to the next sheet | 140 and 120 ms |
+| Choose a Template | Comes down like the panel ⇧⌘P opens. The ring goes to the next sheet | 140 and 120 ms |
 | The menu under the plus | As the right-click menu. The plus stays lit while it is open | 130 ms |
 | The strip over a template | Uncovered from the top row, and the page makes room | 180 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
@@ -442,11 +442,12 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Another version | The stroke glides to it, and the page fades over | 200 and 120 ms |
 | A paragraph that came back, while comparing | Its tint fades | 1.8 s |
 | A question before deleting | Rises a little, as what is behind it dims | 140 ms |
-| Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
+| Menus, and the panel ⇧⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
 | The outline and backlinks | Slide in from the right edge, and the page makes room. With two notes open the list goes as they come | 200 ms |
 | A note's pages, on the way to a PDF | Come as the settings do. With another paper, or without numbers, they fade over | 250 and 120 ms |
 | The gear in the top row | Comes up 5 points as the list goes, and leaves as it returns | 160 ms |
+| *Notes*, the way out of the settings | Comes and goes with them, on the spot of the way in: under the list, or in the top row while the list is away | 250 ms |
 | The heading being read | Its stroke grows out of its middle, and its words go over to the ink | 200 ms |
 | Going to a heading | The page glides there, from no further than a page and a half away. The heading's tint fades | 260 ms and 1.8 s |
 | The Find and link bars | Uncovered from the top row, and the page makes room. The row for replacing comes the same way, as the word *Replace* above it closes up | 180 ms |

@@ -20,7 +20,8 @@ pub(super) const LEFT: f32 = 22.67;
 pub(super) const RIGHT: f32 = 23.;
 pub(super) const ROW: f32 = 53.;
 const BRANCH: f32 = 39.;
-const SETTINGS_ROW: f32 = 50.;
+/// The row under the list that leads to the settings, and in them back.
+pub(super) const FOOT: f32 = 50.;
 /// How much further in what is in a folder starts.
 const STEP: f32 = 16.;
 /// More notes than anyone reads through. Another word finds it sooner.
@@ -40,6 +41,11 @@ pub(super) struct Search {
     looking: Option<Task<()>>,
     /// Return was pressed before the search was over.
     open_when_found: bool,
+    /// Where the writer was before the arrow keys went through what was found.
+    /// Escape goes back there.
+    from: Option<Place>,
+    /// The note that was open. Once it is another, the list has to show that.
+    note: Option<PathBuf>,
     /// The list was away, or the writer in Focus, and will be again.
     before: (bool, bool, bool, bool),
 }
@@ -239,6 +245,15 @@ impl Workspace {
             let past = self.on_past().map(|at| notes + at);
             past.or_else(|| self.current().and_then(|path| self.place_in_list(path)))
         };
+        if searching {
+            let editor = self.note.as_ref().map(|note| (&note.path, &note.editor));
+            let here = editor.map(|(path, editor)| kept(path, editor, cx));
+            if let Some(search) = &mut self.search
+                && search.from.is_none()
+            {
+                search.from = here;
+            }
+        }
         let next = match current {
             Some(ix) => ix.saturating_add_signed(by).min(last),
             None if by == isize::MAX => last,
@@ -435,7 +450,13 @@ impl Workspace {
                 this.start_search(cx);
                 cx.notify();
             }),
-            cx.on_blur(&focus, window, |this, _, cx| {
+            cx.on_blur(&focus, window, |this, window, cx| {
+                // Going to another app and back leaves nothing.
+                if let Some(search) = &mut this.search
+                    && window.is_window_active()
+                {
+                    search.from = None;
+                }
                 // Left with nothing in it, and nothing to put back.
                 let layout = this.layout();
                 let over = this.search.as_ref().is_some_and(|it| it.before == layout);
@@ -469,6 +490,8 @@ impl Workspace {
             total: 0,
             looking: None,
             open_when_found: false,
+            from: None,
+            note: self.current().map(Path::to_owned),
             before,
         });
         self.read_notes(cx);
@@ -555,7 +578,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn is_waiting(&self, cx: &App) -> bool {
+    pub(super) fn is_waiting(&self, cx: &App) -> bool {
         self.search.as_ref().is_some_and(|search| {
             let typed = !self
                 .search_field
@@ -586,7 +609,11 @@ impl Workspace {
             .as_ref()
             .is_none_or(|search| search.hits.is_none())
         {
-            return self.focus_note(window, cx);
+            // There is nothing to look for, so this only puts it away.
+            if let Some(search) = &mut self.search {
+                search.from = None;
+            }
+            return self.close_search(window, cx);
         }
         let past = self.on_past().or(self.listed.is_empty().then_some(0));
         if let Some(at) = past {
@@ -594,9 +621,20 @@ impl Workspace {
         }
         let current = self.current().and_then(|path| self.place_in_list(path));
         self.open_listed(current.unwrap_or(0), true, window, cx);
+        // A list that was only brought for this goes again.
+        let away = |it: &Search| {
+            let (hidden, over, quiet, _) = it.before;
+            quiet || if self.narrow { !over } else { hidden }
+        };
+        if self.search.as_ref().is_some_and(away)
+            && let Some(search) = self.drop_search(cx)
+        {
+            self.as_it_was(&search, cx);
+        }
     }
 
-    /// The view that was there before comes back.
+    /// The view that was there before comes back, and with it the note, if the
+    /// arrow keys had only looked at others.
     pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search_field.focus_handle(cx).is_focused(window) {
             self.focus_note(window, cx);
@@ -604,12 +642,44 @@ impl Workspace {
         let Some(search) = self.drop_search(cx) else {
             return;
         };
+        self.as_it_was(&search, cx);
+        if let Some(from) = search.from {
+            self.go_back_to(from, window, cx);
+        }
+    }
+
+    fn go_back_to(&mut self, from: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let side = self.state.open.at();
+        let is_here = |note: &&OpenNote| note.path == from.note;
+        // It may be on its way already, to what was found in it.
+        self.opening = None;
+        if let Some(note) = self.note.as_ref().filter(is_here) {
+            note.editor.update(cx, |editor, cx| {
+                editor.restore_place(as_kept(&from));
+                cx.notify();
+            });
+        } else {
+            let path = from.note.clone();
+            self.state.keep_place(from, side);
+            self.open_at(&path, Spot::Here, true, window, cx);
+        }
+    }
+
+    /// The window is as it was before the search.
+    fn as_it_was(&mut self, search: &Search, cx: &mut Context<Self>) {
         let (hidden, over, quiet, outline) = search.before;
         self.state.sidebar_hidden = hidden;
         self.list_over = over;
         self.state.outline = outline;
         self.set_quiet(quiet, cx);
         self.relist();
+        let coming = self.opening.as_ref().map(|opening| opening.path.clone());
+        let open = coming.or_else(|| self.current().map(Path::to_owned));
+        if let Some(open) = open.filter(|_| search.from.is_none())
+            && Some(&open) != search.note.as_ref()
+        {
+            self.show_in_list(&open, cx);
+        }
         if let Some(path) = self.current() {
             self.scroll_to(path, ScrollStrategy::Nearest);
         }
@@ -696,7 +766,7 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(SETTINGS_ROW))
+            .h(px(FOOT))
             .pl(px(11.))
             .border_t_1()
             .border_color(theme.line)
@@ -760,6 +830,7 @@ impl Workspace {
         let field = div()
             .id("search")
             .key_context("SearchBar")
+            .tooltip(tip_for("Search notes", SearchNotes, theme))
             .relative()
             .flex()
             .flex_1()

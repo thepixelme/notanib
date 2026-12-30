@@ -28,8 +28,7 @@ const TEMPLATE: &str = "\
 # What Paste does with formatted words: \"plain\" or \"match-style\".
 # paste = \"plain\"
 
-# What the foot of the page says about a note, any of these: \"words\",
-# \"characters\" and, for notes in English, \"reading-level\".
+# What the foot of the page counts: \"words\", \"characters\" or both.
 # writing-statistics = []
 
 # How dates are written: \"month-first\", \"day-first\" or \"year-first\".
@@ -90,27 +89,23 @@ pub const BLANK: &str = "blank";
 
 /// What the foot of the page says about a note: any of these, or nothing.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
-#[serde(from = "Vec<Statistic>")]
-pub struct Statistics([bool; 3]);
+#[serde(try_from = "Vec<String>")]
+pub struct Statistics([bool; 2]);
 
 /// In the order in which they are said.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Statistic {
     Words,
     Characters,
-    /// How hard it is to read, if it is in English.
-    ReadingLevel,
 }
 
 impl Statistic {
-    pub const ALL: [Self; 3] = [Self::Words, Self::Characters, Self::ReadingLevel];
+    pub const ALL: [Self; 2] = [Self::Words, Self::Characters];
 
     fn key(self) -> &'static str {
         match self {
             Self::Words => "words",
             Self::Characters => "characters",
-            Self::ReadingLevel => "reading-level",
         }
     }
 }
@@ -118,6 +113,21 @@ impl Statistic {
 impl From<Vec<Statistic>> for Statistics {
     fn from(chosen: Vec<Statistic>) -> Self {
         Self(Statistic::ALL.map(|one| chosen.contains(&one)))
+    }
+}
+
+impl TryFrom<Vec<String>> for Statistics {
+    type Error = String;
+
+    /// There was a third one until 2026-12-30. A file that has it still counts.
+    fn try_from(chosen: Vec<String>) -> Result<Self, String> {
+        const GONE: &str = "reading-level";
+        let known = |key: &String| {
+            let one = Statistic::ALL.into_iter().find(|one| one.key() == key);
+            one.ok_or_else(|| format!("nothing is called {key:?}"))
+        };
+        let chosen = chosen.iter().filter(|key| *key != GONE).map(known);
+        Ok(chosen.collect::<Result<Vec<_>, _>>()?.into())
     }
 }
 
@@ -354,7 +364,7 @@ pub fn edit_file(
     write(&path, &change(template).ok_or(io::ErrorKind::InvalidData)?)
 }
 
-/// Settings from before 2026-12-30 had one word where any of three can be now.
+/// Settings from before 2026-12-30 had one word where any of them can be now.
 /// They are read as what they were, and written the new way.
 fn renamed(text: &str) -> String {
     const OLD: &str = "word-count";
@@ -364,11 +374,18 @@ fn renamed(text: &str) -> String {
 # or, for notes in English, \"reading-level\".
 # word-count = \"off\"
 ";
+    const EXPLAINED_NEXT: &str = "\
+# What the foot of the page says about a note, any of these: \"words\",
+# \"characters\" and, for notes in English, \"reading-level\".
+# writing-statistics = []
+";
     let explains = TEMPLATE
         .split("\n\n")
         .find(|part| part.contains("# writing-statistics"));
     let explains = explains.unwrap_or_default().to_owned() + "\n";
-    let text = text.replace(EXPLAINED, &explains);
+    let text = text
+        .replace(EXPLAINED, &explains)
+        .replace(EXPLAINED_NEXT, &explains);
     let is_new = text.lines().any(|line| sets(line, NEW));
     let lines = text.split_inclusive('\n').filter_map(|line| {
         if !sets(line, OLD) {
@@ -382,7 +399,7 @@ fn renamed(text: &str) -> String {
             _ if said("words") => r#"["words"]"#,
             _ if said("characters") => r#"["characters"]"#,
             _ if said("both") => r#"["words", "characters"]"#,
-            _ if said("reading-level") => r#"["reading-level"]"#,
+            _ if said("reading-level") => "[]",
             _ => return Some(line.to_owned()),
         };
         let ending = &line[line.trim_end().len()..];
@@ -792,7 +809,7 @@ mod tests {
             ("off", "[]"),
             ("words", "[\"words\"]"),
             ("both", "[\"words\", \"characters\"]"),
-            ("reading-level", "[\"reading-level\"]"),
+            ("reading-level", "[]"),
         ] {
             let text =
                 format!("font-size = 24\nword-count = \"{old}\"  # mine\npaste = \"plain\"\n");
@@ -807,6 +824,19 @@ mod tests {
             let lines = format!("writing-statistics = {new}  # mine\npaste = \"plain\"\n");
             assert_eq!(kept, format!("font-size = 25\n{lines}"));
         }
+        for (three, two) in [
+            ("[\"reading-level\"]", "[]"),
+            (
+                "[\"words\", \"characters\", \"reading-level\"]",
+                "[\"words\", \"characters\"]",
+            ),
+        ] {
+            let text = format!("font-size = 24\nwriting-statistics = {three}\n");
+            let settings = Settings::parse(&text).unwrap();
+            assert_eq!(settings.writing_statistics.written(), two);
+            assert_eq!(settings.font_size, 24.);
+        }
+        assert!(Settings::parse("writing-statistics = [\"lines\"]").is_err());
         let both = "word-count = \"both\"\nwriting-statistics = []\n";
         assert!(Settings::parse(both).unwrap().writing_statistics.is_empty());
         let neither = Settings::parse("word-count = \"lots\"").unwrap();

@@ -4,7 +4,8 @@
 
 use super::keys_page::KeysPage;
 use super::options::{Options, Seen, line, quiet_card, small, stepper, switch};
-use super::title_bar::{PRESS, press};
+use super::sidebar::FOOT;
+use super::title_bar::{PRESS, press, tip};
 use super::*;
 use crate::at_login::{self, AtLogin};
 use crate::config::{Pasting, Statistic, TabStyle};
@@ -54,10 +55,9 @@ const SAVES: [(&str, QuickNoteSave); 2] = [
     (QuickNoteSave::CmdReturn.name(), QuickNoteSave::CmdReturn),
     (QuickNoteSave::Return.name(), QuickNoteSave::Return),
 ];
-const STATISTICS: [(&str, Statistic); 3] = [
+const STATISTICS: [(&str, Statistic); 2] = [
     ("Words", Statistic::Words),
     ("Characters", Statistic::Characters),
-    ("Reading level", Statistic::ReadingLevel),
 ];
 const DATES: [(&str, DateFormat); 3] = [
     ("Month first", DateFormat::Month),
@@ -421,6 +421,10 @@ impl Workspace {
     ) -> gpui::Stateful<gpui::Div> {
         Self::screen_keys(el, cx)
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
+                this.close_settings(&CloseSettings, window, cx);
+                this.search_notes(&SearchNotes, window, cx);
+            }))
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.pick_theme(&chosen.id, window, cx);
             }))
@@ -606,9 +610,47 @@ impl Workspace {
                                     .child(div().relative().children(shown))
                                     .children(last),
                             ),
-                    ),
+                    )
+                    // Without a column it is where the list had it, or up in
+                    // the top row.
+                    .when(parts.column.is_none() && self.list_is_out(), |el| {
+                        el.child(Self::way_back(theme, cx))
+                    }),
             );
         Some(unless(live, el))
+    }
+
+    /// The way out, on the very spot of the way in under the notes.
+    fn way_back(theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .w_full()
+            .h(px(FOOT))
+            .pl(px(11.))
+            .bg(theme.list)
+            .border_t_1()
+            .border_color(theme.line)
+            .child(Self::to_notes(theme, cx).h(px(33.)).pl(px(11.)).pr(px(13.)))
+    }
+
+    /// "Notes", as the versions of a note have it.
+    pub(super) fn to_notes(theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        press("leave-settings", "Notes", theme)
+            .gap(px(9.))
+            .text_color(theme.soft)
+            .tooltip(tip("Close Settings", "Esc".into(), theme))
+            // As wide as the gear, so the word is where "Settings" was.
+            .child(
+                div()
+                    .w(px(icons::SETTINGS.width))
+                    .child(icon(&icons::LEFT, theme.soft)),
+            )
+            .child("Notes")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_settings(&CloseSettings, window, cx);
+            }))
     }
 
     /// Once the page is out of the way, a screen comes up into its place.
@@ -688,7 +730,6 @@ impl Workspace {
             .w(px(wide))
             .h_full()
             .pt(px(28.))
-            .pb(px(18.))
             .bg(theme.list)
             .border_r_1()
             .border_color(theme.line)
@@ -710,8 +751,10 @@ impl Workspace {
                     .flex()
                     .h(px(PRESS))
                     .ml(px(23. - 8.))
+                    .mb(px(10.))
                     .children(turns.map(|seen| self.turning_button(seen, theme, cx))),
             )
+            .child(Self::way_back(theme, cx))
     }
 
     /// The same without the room for a column.
@@ -1135,10 +1178,7 @@ impl Workspace {
             .pt(px(14.))
             .pb(px(6.))
             .child(NAME)
-            .child(small(
-                "At the foot of the page. Reading level is for notes in English.",
-                theme,
-            ))
+            .child(small("At the foot of the page.", theme))
             .child(
                 div()
                     .flex()
