@@ -24,7 +24,7 @@ use gpui::{
     actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::fold::Query;
-use notanib_core::history::Why;
+use notanib_core::history::{Totals, Why};
 use notanib_core::keeper::{Keep, Keeper};
 use notanib_core::library::{Ahead, Library};
 use notanib_core::note::{Disk, NoteFile};
@@ -44,6 +44,7 @@ mod columns;
 mod context_menu;
 mod format_bar;
 mod found;
+mod keeping;
 mod keys_page;
 mod moves;
 mod options;
@@ -75,6 +76,7 @@ actions!(
         SaveAs,
         RenameNote,
         ShowVersions,
+        ShowVersionSettings,
         ReadVersion,
         RestorePassage,
         DeletePassage,
@@ -459,6 +461,8 @@ pub struct Workspace {
     past: Past,
     past_read: bool,
     reading_past: Option<Task<()>>,
+    /// How many versions there are, for Settings.
+    totals: Option<Totals>,
     finder: Option<organise::OpenFinder>,
     find_bar: Option<organise::FindBar>,
     link_bar: Option<format_bar::LinkBar>,
@@ -585,9 +589,7 @@ impl Workspace {
             keeper: Keeper::start(
                 &paths.history,
                 // While they can't be read, nothing is deleted.
-                settings
-                    .as_ref()
-                    .map_or(Keep::Forever, |it| it.keep_versions),
+                settings.as_ref().map_or(Keep::Forever, Settings::keeping),
             ),
             paths,
             settings: settings.unwrap_or_default(),
@@ -626,6 +628,7 @@ impl Workspace {
             past: Past::default(),
             past_read: false,
             reading_past: None,
+            totals: None,
             finder: None,
             screen_left: None,
             before_settings: None,
@@ -1773,7 +1776,7 @@ impl Workspace {
             }
             Ok(settings) => {
                 self.settings = settings;
-                self.keeper.set_keep(self.settings.keep_versions);
+                self.keeper.set_keep(self.settings.keeping());
                 self.over(About::Settings);
                 self.set_type(window, cx);
             }
@@ -2300,6 +2303,7 @@ impl Workspace {
             .on_action(cx.listener(Self::show_commands))
             .on_action(cx.listener(Self::switch_theme))
             .on_action(cx.listener(Self::show_shortcuts))
+            .on_action(cx.listener(Self::show_version_settings))
             .on_action(cx.listener(|this, chosen: &UseTheme, window, cx| {
                 this.use_theme(&chosen.id, window, cx);
             }))

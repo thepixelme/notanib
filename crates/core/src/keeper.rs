@@ -36,13 +36,8 @@ pub enum Keep {
 }
 
 impl Keep {
-    pub const ALL: [Self; 5] = [
-        Self::Month,
-        Self::HalfYear,
-        Self::Year,
-        Self::Forever,
-        Self::Off,
-    ];
+    /// How long there can be a choice of.
+    pub const ALL: [Self; 4] = [Self::Month, Self::HalfYear, Self::Year, Self::Forever];
 
     pub fn key(self) -> &'static str {
         match self {

@@ -44,9 +44,11 @@ One text file for each note, named by a number. It starts with where the note is
 
 ## How long
 
-`keep-versions` in `settings.toml`: `"month"`, `"half-year"`, `"year"`, `"forever"` or `"off"`. **A year is the default.** The time is counted from when a version was replaced, not from when it was written. So a sentence that stood for three years and was deleted yesterday can be found for another year. Older ones are deleted when the app starts and once a day. What a note says now is never deleted for its age. While `settings.toml` can't be read, nothing is.
+*Version History* in Settings, or `keep-versions` in `settings.toml`: `"month"`, `"half-year"`, `"year"` or `"forever"`. **A year is the default.** The time is counted from when a version was replaced, not from when it was written. So a sentence that stood for three years and was deleted yesterday can be found for another year. Older ones are deleted when the app starts and once a day. What a note says now is never deleted for its age. While `settings.toml` can't be read, nothing is.
 
-*Off* takes no new ones, and leaves those there are until someone deletes them.
+*Keep previous versions*, `version-history` in the file, can be turned off. Then no new ones are taken, and those there are stay, however old, until someone deletes them. The page says so.
+
+Choosing a shorter time in Settings, or turning it on again, asks first if that deletes any, and says how many. *Use the original settings* leaves both as they are.
 
 There is no thinning out. It would drop just the version someone looks for, and saves little: a version is mostly a few hundred bytes. No version is taken while the disk has less than 200 MB free.
 
@@ -67,6 +69,7 @@ What notanib can't reach: Time Machine, other backups, and what a disk keeps of 
 - **Compare** puts it beside the note as it is, paragraph by paragraph on one height, each with a tint on the words only it has. There is no red or green, as neither is right or wrong.
 - **Restoring a paragraph** puts it over the one that took its place, or after the nearest one before it that is still there. **Restoring the version** replaces the note's words. Both are one edit in the note, and *Undo* in the message takes it back for as long as nothing else was written. What the note said before becomes a version first.
 - **A note that is gone** is written again where it was, in a new file, and its versions go with it. If another note has its name by now, it gets the next free one.
+- **Settings** has a page for it, with how many versions there are, how much room they take, and deleting those of deleted notes, or all.
 - **Deleting** is under the three dots, and for one passage in its right-click menu. Every one asks first, with *Cancel* already chosen, and says that a backup may still have it.
 
 In a narrow window the versions lie over the page, as the list does. Comparing puts them away.

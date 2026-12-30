@@ -44,8 +44,12 @@ const TEMPLATE: &str = "\
 # new line. On Windows and Linux, cmd is Ctrl.
 # quick-note-save = \"cmd-return\"
 
-# How long versions of a note are kept after they were replaced: \"month\",
-# \"half-year\", \"year\", \"forever\", or \"off\" for no new versions.
+# Whether what notes used to say is kept, in Version History. With false no new
+# versions are saved, and the ones there are stay.
+# version-history = true
+
+# How long versions are kept, from the day the words were replaced or deleted:
+# \"month\", \"half-year\", \"year\" or \"forever\".
 # keep-versions = \"year\"
 ";
 
@@ -66,6 +70,7 @@ pub struct Settings {
     /// The key of a template, or `BLANK`.
     pub quick_note_template: String,
     pub quick_note_save: QuickNoteSave,
+    pub version_history: bool,
     #[serde(deserialize_with = "keep")]
     pub keep_versions: Keep,
 }
@@ -234,6 +239,7 @@ impl Default for Settings {
             number_format: NumberFormat::default(),
             quick_note_template: BLANK.into(),
             quick_note_save: QuickNoteSave::default(),
+            version_history: true,
             keep_versions: Keep::default(),
         }
     }
@@ -284,7 +290,16 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 12] {
+    /// What becomes of versions.
+    pub fn keeping(&self) -> Keep {
+        if self.version_history {
+            self.keep_versions
+        } else {
+            Keep::Off
+        }
+    }
+
+    fn lines(&self) -> [(&'static str, String); 13] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -304,6 +319,7 @@ impl Settings {
                 "quick-note-save",
                 quoted(&self.quick_note_save.key().to_owned()),
             ),
+            ("version-history", self.version_history.to_string()),
             (
                 "keep-versions",
                 quoted(&self.keep_versions.key().to_owned()),
@@ -731,7 +747,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 12);
+        assert_eq!(uncommented.lines().count(), 13);
         Settings::parse(&uncommented).unwrap();
     }
 

@@ -808,7 +808,7 @@ impl Workspace {
         if when.starts_with("Today") || when.starts_with("Yesterday") {
             when[..1].make_ascii_lowercase();
         }
-        let kept = if self.settings.keep_versions == Keep::Off {
+        let kept = if !self.settings.version_history {
             ""
         } else {
             " What you had is in Version History."
@@ -1095,6 +1095,7 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 // A search must not find it any more.
                 this.read_past(cx);
+                this.count_versions(cx);
                 match done {
                     Ok(()) => {
                         this.message = Some((About::Restored, says.into()));

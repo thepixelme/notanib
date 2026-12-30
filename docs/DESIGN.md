@@ -293,7 +293,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
-It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are five parts, in the owner's order (2026-12-30): **General**, **Appearance**, **Editing**, **Templates** and **Shortcuts**. It opens on the first.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are six parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **Light and dark.** Light, System or Dark. System is in the middle, as it can be either (the owner, 2026-12-30). It is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
@@ -309,9 +309,10 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
 - **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note.
 - **Templates** has the default template for Quick Note, and a list of all of them to put in order, change, duplicate or delete. Six dots at the left of a row say that it can be dragged, and a small arrow over and under them moves it by one. They are always there and read as one quiet sign (the owner, 2026-12-30, who found large arrows beside the buttons intrusive). The arrow that leads nowhere is dimmed. In a narrow window the words for the rest go under the name. [How they work](TEMPLATES.md).
+- **Version History** has whether versions are kept, for how long, how many there are, and deleting them. [How it works](HISTORY.md#how-long).
 - **Quiet cards** (the owner, 2026-12-30, from mock-ups after Linear's settings). Rows lie on a card a little lighter than the page, with a hairline round it and between them. What is yes or no is a switch with the word *On* or *Off* beside it, so it never has to be guessed from the colour. A choice between a few things is a small button that says what is chosen and opens a menu, with a tick at the chosen one. It opens upwards where there is no room below. The filled slips and boxes from before are gone.
 - **From the keyboard:** Tab goes from one to the next, Space or Return turns a switch or opens a menu, ↑ and ↓ go through it, and Esc shuts only the menu.
-- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
+- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs, and in two rows in the smallest windows, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
 ### Where the app differs from the pictures
@@ -412,7 +413,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Where a dragged note will land | The mark comes and goes, and slides from place to place | 100 ms |
 | The other page, folded or given room | Closes to its strip, or opens from it | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| General, Appearance, Editing, Templates, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| General, Appearance, Editing, Templates, Version History, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
 | A switch | Its knob slides and the ground goes over to the accent, while *On* and *Off* fade into each other | 120 ms |
 | A menu in Settings | Comes a few points out of its button. What the button says fades over to the new choice, and so does the example beside it | 130 and 160 ms |
 | Choose a Template | Comes down like the panel ⌘P opens. The ring goes to the next sheet | 140 and 120 ms |

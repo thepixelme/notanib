@@ -81,14 +81,16 @@ pub(super) enum Kind {
     Appearance,
     Editing,
     Templates,
+    Versions,
     Shortcuts,
 }
 
-const KINDS: [Choice<Kind>; 5] = [
+const KINDS: [Choice<Kind>; 6] = [
     ("General", &icons::SLIDERS, Kind::General),
     ("Appearance", &icons::DROP, Kind::Appearance),
     ("Editing", &icons::PENCIL, Kind::Editing),
     ("Templates", &icons::SHEETS, Kind::Templates),
+    ("Version History", &icons::PAST, Kind::Versions),
     ("Shortcuts", &icons::KEYS, Kind::Shortcuts),
 ];
 
@@ -202,6 +204,7 @@ impl Workspace {
         self.focus_note(window, cx);
         self.look_at_login(cx);
         self.read_sheets(cx);
+        self.count_versions(cx);
         // The tabs may be about to go to the side.
         self.read_letters(cx);
         cx.notify();
@@ -256,6 +259,7 @@ impl Workspace {
             self.message = Some((About::Settings, text.into()));
         }
         self.settings = settings;
+        self.keeper.set_keep(self.settings.keeping());
         self.set_type(window, cx);
     }
 
@@ -272,12 +276,22 @@ impl Workspace {
     }
 
     fn is_original(&self) -> bool {
-        self.settings == Settings::default()
+        self.settings == self.original()
             && self.state.zoom == 0
             && self.themes.chosen_id() == DEFAULT
             && self.state.appearance == Appearance::System
             && self.state.tab_style == TabStyle::Index
             && !self.opens_at_login()
+    }
+
+    /// The settings as they came. How long versions are kept stays as it is:
+    /// going back on that could delete some.
+    fn original(&self) -> Settings {
+        Settings {
+            version_history: self.settings.version_history,
+            keep_versions: self.settings.keep_versions,
+            ..Settings::default()
+        }
     }
 
     /// Everything as it came, or, straight after that, as it was before.
@@ -289,7 +303,7 @@ impl Workspace {
         {
             return self.turn_shortcuts_back(window, cx);
         }
-        let original = Settings::default();
+        let original = self.original();
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -689,16 +703,17 @@ impl Workspace {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        // In the smallest windows there is room for the names, not for the signs.
-        let signs = whole >= 600.;
-        let small = whole < 480.;
-        let kinds = KINDS.map(|(name, sign, one)| {
+        // There is room for the names, not for the signs, and in the smallest
+        // windows only in two rows.
+        let small = whole < 560.;
+        let two = whole < 510.;
+        let kinds = KINDS.map(|(name, _, one)| {
             let chosen = one == kind;
             let ground = glow(theme.hover, 7., RING).held(chosen);
             let el = self
-                .kind_button(name, signs.then_some(sign), one, ground, chosen, theme, cx)
+                .kind_button(name, None, one, ground, chosen, theme, cx)
                 .h(px(36.))
-                .px(px(if signs { 10. } else { 5. }))
+                .px(px(5.))
                 .when(small, |el| el.text_size(px(14.5)))
                 .gap(px(8.))
                 .rounded(px(7.));
@@ -711,9 +726,9 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(if signs { 4. } else { 0. }))
-            .h(px(50.))
-            .px(px(if signs { 16. } else { 12. }))
+            .when(two, |el| el.grid().grid_cols(3).py(px(6.)))
+            .when(!two, |el| el.h(px(50.)))
+            .px(px(12.))
             .bg(theme.list)
             .border_b_1()
             .border_color(theme.line)
@@ -826,6 +841,7 @@ impl Workspace {
                 ],
             )),
             Kind::Templates => el.child(self.templates_page(width, &options, theme, cx)),
+            Kind::Versions => el.child(self.versions_page(width, &options, theme, cx)),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
             Kind::General => el.child(self.card(
                 width,
@@ -839,13 +855,13 @@ impl Workspace {
         }
     }
 
-    fn card(&self, width: f32, theme: Theme, rows: Vec<AnyElement>) -> gpui::Div {
+    pub(super) fn card(&self, width: f32, theme: Theme, rows: Vec<AnyElement>) -> gpui::Div {
         quiet_card(width, self.now.dark, theme, rows)
     }
 
     /// A menu of a few things to choose one from.
     #[expect(clippy::too_many_arguments)]
-    fn menu<T: Copy + PartialEq, const N: usize>(
+    pub(super) fn menu<T: Copy + PartialEq, const N: usize>(
         &self,
         id: &'static str,
         label: &'static str,

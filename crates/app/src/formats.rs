@@ -64,6 +64,29 @@ impl NumberFormat {
         }
         out
     }
+
+    /// "4.2 MB", as a Mac counts them.
+    pub fn size(self, bytes: u64) -> String {
+        const UNITS: [&str; 3] = ["KB", "MB", "GB"];
+        let mut size = bytes as f64 / 1000.;
+        let mut unit = 0;
+        while size >= 999.5 && unit + 1 < UNITS.len() {
+            size /= 1000.;
+            unit += 1;
+        }
+        let whole = unit == 0 || size >= 99.95;
+        let says = format!("{size:.*}", usize::from(!whole));
+        let point = match self {
+            Self::CommaThenDot => ".",
+            Self::DotThenComma => ",",
+        };
+        let says = match says.as_str() {
+            // Never nothing for something.
+            "0" => "1".to_owned(),
+            _ => says.trim_end_matches(".0").replace('.', point),
+        };
+        format!("{says} {}", UNITS[unit])
+    }
 }
 
 /// Both, as they are chosen now, for every window.
@@ -98,5 +121,21 @@ mod tests {
             assert_eq!(us.write(number), says);
             assert_eq!(eu.write(number), says.replace(',', "."));
         }
+    }
+
+    #[test]
+    fn sizes_are_short() {
+        let us = NumberFormat::CommaThenDot;
+        for (bytes, says) in [
+            (0, "1 KB"),
+            (512_400, "512 KB"),
+            (999_700, "1 MB"),
+            (4_230_000, "4.2 MB"),
+            (312_000_000, "312 MB"),
+            (2_000_000_000, "2 GB"),
+        ] {
+            assert_eq!(us.size(bytes), says);
+        }
+        assert_eq!(NumberFormat::DotThenComma.size(4_230_000), "4,2 MB");
     }
 }

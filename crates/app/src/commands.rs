@@ -126,6 +126,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("command-palette", "Command Palette", "commands", Anywhere, Nothing, ShowCommands, PALETTE),
         command!("settings", "Settings\u{2026}", "preferences appearance light dark font editing", Anywhere, Nothing, OpenSettings, ["main+,"]),
         command!("keyboard-shortcuts", "Keyboard Shortcuts", "keys keybindings help", Anywhere, Nothing, ShowShortcuts, ["main+alt+/"]),
+        command!("version-history-settings", "Version History Settings", "keep how long delete previous versions", Anywhere, Nothing, ShowVersionSettings, []),
         command!("switch-theme", "Switch Theme\u{2026}", "colors colours", Anywhere, Nothing, SwitchTheme, []),
         command!("add-theme", "Add a Theme\u{2026}", "colors colours install", Anywhere, Nothing, InstallTheme, []),
         command!("show-added-themes", "Show Added Themes", "folder", Anywhere, Nothing, ShowThemes, []),

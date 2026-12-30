@@ -214,7 +214,7 @@ fn opening_with_the_mac_is_off_until_it_is_asked_for(cx: &mut TestAppContext) {
 }
 
 /// A button is pressed when the key comes up.
-fn keys(keys: &'static str, cx: &mut VisualTestContext) {
+pub(super) fn keys(keys: &'static str, cx: &mut VisualTestContext) {
     for key in keys.split(' ') {
         let keystroke = gpui::Keystroke::parse(key).unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
@@ -241,8 +241,8 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     };
     assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
     let login = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |it, _| it.at_login);
-    // Past Done and the five kinds of settings. A switch turns with Space, and back again.
-    for _ in 0..7 {
+    // Past Done and the six kinds of settings. A switch turns with Space, and back again.
+    for _ in 0..8 {
         keys("tab", cx);
     }
     keys("space", cx);

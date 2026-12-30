@@ -432,3 +432,101 @@ async fn a_search_finds_notes_that_are_gone_until_they_are_deleted(cx: &mut Test
     assert!(!is_open(&desk, cx));
     assert_eq!(found(&desk, cx), []);
 }
+
+fn question(desk: &Desk, cx: &mut VisualTestContext) -> Option<(String, String)> {
+    desk.workspace.read_with(cx, |this, _| {
+        let asked = this.questions.asked();
+        asked.map(|(title, says)| (title.to_owned(), says.to_owned()))
+    })
+}
+
+#[gpui::test]
+async fn keeping_versions_for_less_asks_before_it_deletes(cx: &mut TestAppContext) {
+    const DAY: u64 = 24 * 60 * 60;
+    let (desk, cx) = Desk::open(&[("a.md", SECOND)], cx);
+    keep(&desk, "a.md", FIRST, 200 * DAY, cx);
+    keep(&desk, "a.md", "Ferry\n", 100 * DAY, cx);
+    keep(&desk, "a.md", SECOND, DAY, cx);
+    cx.dispatch_action(ShowVersionSettings);
+    settle(&desk, cx);
+    let choose = |on, keep, cx: &mut VisualTestContext| {
+        desk.workspace.update_in(cx, |this, window, cx| {
+            this.keep_versions(on, keep, window, cx);
+        });
+        settle(&desk, cx);
+    };
+    let kept = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            let settings = &this.settings;
+            (settings.version_history, settings.keep_versions)
+        })
+    };
+    // Nothing is too old for this, so there is nothing to ask.
+    choose(true, Keep::HalfYear, cx);
+    assert_eq!(question(&desk, cx), None);
+    assert_eq!(kept(cx), (true, Keep::HalfYear));
+    choose(true, Keep::Month, cx);
+    let (title, says) = question(&desk, cx).unwrap();
+    assert_eq!(title, "Keep versions for 1 month?");
+    assert!(says.starts_with("1 older version will be"), "{says}");
+    // No is no.
+    cx.simulate_keystrokes("escape");
+    settle(&desk, cx);
+    assert_eq!(kept(cx), (true, Keep::HalfYear));
+    assert_eq!(versions(&desk, "a.md", cx).len(), 3);
+    // Off deletes nothing, and on again asks as well.
+    choose(false, Keep::Month, cx);
+    assert_eq!(kept(cx), (false, Keep::Month));
+    assert_eq!(versions(&desk, "a.md", cx).len(), 3);
+    choose(true, Keep::Month, cx);
+    assert!(question(&desk, cx).is_some());
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+    settle(&desk, cx);
+    assert_eq!(kept(cx), (true, Keep::Month));
+    // The original settings leave this alone.
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.turn_back(window, cx));
+    assert_eq!(kept(cx), (true, Keep::Month));
+}
+
+#[gpui::test]
+async fn every_version_can_be_deleted_in_settings(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND)], cx);
+    keep(&desk, "a.md", FIRST, 3600, cx);
+    keep(&desk, "gone.md", FIRST, 3600, cx);
+    let gone = desk.path("gone.md");
+    let asked = desk.workspace.read_with(cx, |this, _| {
+        this.keeper
+            .ask(move |history| history.trashed(&gone, SystemTime::now()))
+    });
+    asked.recv().unwrap().unwrap();
+    cx.dispatch_action(ShowVersionSettings);
+    settle(&desk, cx);
+    let totals = |cx: &mut VisualTestContext| {
+        let totals = desk.workspace.read_with(cx, |this, _| this.totals.unwrap());
+        (totals.notes, totals.gone_notes, totals.versions)
+    };
+    assert_eq!(totals(cx), (2, 1, 2));
+    let yes = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+        settle(&desk, cx);
+    };
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.delete_gone(window, cx));
+    let (_, asked) = question(&desk, cx).unwrap();
+    assert!(asked.starts_with("1 version of 1 note will be"), "{asked}");
+    assert_eq!(totals(cx), (2, 1, 2));
+    yes(cx);
+    assert_eq!(totals(cx), (1, 0, 1));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.delete_all_versions(window, cx));
+    // From the keyboard: Cancel comes first, and the other after it.
+    cx.run_until_parked();
+    super::settings_tests::keys("tab enter", cx);
+    settle(&desk, cx);
+    assert_eq!(totals(cx), (0, 0, 0));
+    assert_eq!(says(&desk, cx), "All previous versions deleted.");
+    assert_eq!(desk.read("a.md"), SECOND);
+}

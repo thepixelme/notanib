@@ -453,6 +453,8 @@ impl Workspace {
         let commands = vec![
             command("Delete This Version\u{2026}", DeleteVersion).dimmed_if(!one),
             command("Delete This Note\u{2019}s History\u{2026}", DeleteVersions).dimmed_if(!any),
+            Command::Line,
+            command("Version History Settings\u{2026}", ShowVersionSettings),
         ];
         let first = commands.iter().position(Command::can_be_chosen);
         let back = window.focused(cx).map(|focus| focus.downgrade());
