@@ -6,6 +6,8 @@ Two faults that could cost words were found first and are already repaired: file
 
 **Repaired on 2026-12-30, for the Mac:** W1 to W7, B1 to B8, S1 to S4, T1, T3, T4 and D1, and of T2 the breaks that could cost words. Each has a test that was seen to fail without its repair. Times before and after are in [PERFORMANCE](PERFORMANCE.md#after-the-audit). T5 waits until Windows and Linux are worked on. The breaks were then planted again, with 110 new ones from someone who had not seen the tests. The tests now notice 73 of the 86 and 109 of the 110, and none of the 14 others can lose words. That turned up one more hole, now closed: when a note moved to another disk, the original was deleted before the new name was sure to be on that disk, so a power cut could have lost it. It was tried once that notanib builds on Windows and Linux. What is said below is how it was before. **The rest isn't started.**
 
+**Repaired for Windows on 2026-12-30,** built and tested on a computer with Windows 11 and NTFS: P1 to P8 and P10, as far as they are about Windows, and F1. [What was checked and what wasn't](#after-the-windows-repairs). Linux is as it was.
+
 ## In short
 
 - **The heart is sound.** Saving, conflicts, line endings, version files and formatted editing held up against five fresh reviews and 20,000 random edits. No rewrite is needed anywhere, and no dependency should go.
@@ -216,6 +218,27 @@ Read in its sources. It works on both: drawing, typing in other languages, file 
 - A person's own Windows or Linux computer: real graphics cards, GNOME and Wayland, touchpads, input methods, Narrator, NVDA, Orca, two screens.
 - On the Mac: VoiceOver, 120 Hz, the switch for opening at start, ⌃⇧Space over another program.
 - Published security advisories for the Linux and Windows packages. One in `zbus`, through GPUI, is known ([PLAN.md](PLAN.md)).
+
+## After the Windows repairs
+
+2026-12-30, on a computer with Windows 11. All 241 core tests and 365 app tests pass there, the speed limits hold, and so do the checks of the code, of licences and of known flaws. Before, 52 core tests failed.
+
+| | Now | How it was checked |
+| --- | --- | --- |
+| P1 | Versions are written | Tests, and seen in the app |
+| P2 | Links have `/` on every system. To another disk they have the whole address, `file:///D:/…` | Tests |
+| P3 | A second start hands its note to the first and ends ([how](ARCHITECTURE.md#one-at-a-time)) | Tests, and two real starts |
+| P4 | Windows looks and renames in one step | A test with many at once |
+| P5 | A save keeps the creation date, who may read the file, and marks such as hidden | A test |
+| P6 | Times are local, by the rules of that date | Seen in the app. No test would notice Greenwich's time |
+| P7 | The Recycle Bin, and back. It refuses where there is no bin | Tests with the real bin and a shared disk, and in the app |
+| P8 | Files kept only in the cloud aren't read | A test with the mark that Windows gives them, not a real OneDrive |
+| P10 | Such names are refused | Tests |
+| F1 | All three typefaces load, with bold and italic | A test, and seen in the app |
+
+Not checked: a real OneDrive, a memory stick, a disk that isn't NTFS, a power cut, a Recycle Bin that is switched off, a real Vietnamese keyboard, Narrator. None of these changes has run on a Mac yet.
+
+A shared disk in the test was this computer's own, reached as `\\localhost`.
 
 ## Proposed order
 

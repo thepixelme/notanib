@@ -4,7 +4,7 @@ What a newcomer can't see from the code: where things stand, what was decided an
 
 ## Where things stand (2026-12-28)
 
-Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. It is done, icon included (the owner, 2026-12-30). Phase 7 began with [an audit](docs/AUDIT-PHASE-7.md). Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device, Windows, Linux. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
+Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 3.3 (Markdown on the page, the list, empty screens, increased contrast), 3.4 (the feel of writing), 4 (search, places, folders, tags, the trash) and 5 (formatted editing) are done on macOS. On 2026-12-28 the owner chose the [Binding Ribbon layout](docs/images/binding-ribbon/README.md) for Phase 6. One sidebar row keeps navigation and search from crowding the writing. It is done, icon included (the owner, 2026-12-30). Phase 7 began with [an audit](docs/AUDIT-PHASE-7.md). On 2026-12-30 notes were made safe on Windows too. How it looks and feels there, Linux, and the installers are still to do. Never tried: a real Vietnamese keyboard, VoiceOver, a second synced device. Those wait for the finished product ([PLAN](docs/PLAN.md#final-product-testing)).
 
 ## Decisions
 
@@ -139,3 +139,10 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - `then_some(Self(it))` makes its value even when the answer is no, and then drops it. For something that frees memory when dropped, that frees nothing at all, or crashes. Use `then(|| …)` (2026-12-30).
 - On a Mac a file with other capitals in its name is still found by the old name, so asking whether it exists doesn't show that it was renamed. Compare with the names in the folder's list (2026-12-30).
 - Some short changes never become a version by themselves. Before one note takes another's place, tell the keeper to settle the one that goes (2026-12-30).
+- On Windows a typeface is called by what the font file says for old programs: "Source Serif 4 14pt" and "Inter 18pt 18pt". `fonts.rs` knows both names, and settings keep the one people know (2026-12-30).
+- Windows won't lock a file that was opened only for adding. Open it for reading as well (2026-12-30).
+- Told to use the Recycle Bin and to ask nothing, Windows still deletes for good where there is no bin. Only the listener in `recycle.rs` hears of it in time. Never take it out (2026-12-30).
+- `async move |cx|` keeps only the parts of `self` that it names. The lock that makes notanib the only one was let go that way, and a second one started. No test had seen it, only starting the app twice (2026-12-30).
+- Calls to Windows are written by hand, as those to the Mac are, so there is no new dependency (2026-12-30). Compare them with the `windows` crate, which GPUI brings.
+- Git on Windows may check files out with other line endings, which breaks tests that compare whole files. Set `core.autocrlf` to `false` for this repository (2026-12-30).
+- NTFS dates come from a clock that ticks every few milliseconds, so two writes in a row can have the same date (2026-12-30).
