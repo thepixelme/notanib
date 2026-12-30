@@ -415,3 +415,20 @@ async fn the_list_goes_to_its_ends(cx: &mut TestAppContext) {
     Desk::press("home", cx);
     assert_eq!(at(cx), Some(0));
 }
+
+#[gpui::test]
+fn a_folder_counts_the_notes_of_those_in_it(cx: &mut TestAppContext) {
+    let notes = [("a.md", "#tag"), ("Work/b.md", ""), ("Work/Deep/c.md", "")];
+    let more = [("Work/Deep/d.md", ""), ("Workshop/e.md", "")];
+    let all: Vec<_> = notes.into_iter().chain(more).collect();
+    let (desk, cx) = Desk::open(&all, cx);
+    cx.run_until_parked();
+    let places = desk
+        .workspace
+        .read_with(cx, |this, _| this.places_to_show());
+    let count = |place: Shown| places.iter().find(|it| it.0 == place).map(|it| it.2);
+    assert_eq!(count(Shown::All), Some(5));
+    for (folder, notes) in [("Work", 3), ("Work/Deep", 2), ("Workshop", 1)] {
+        assert_eq!(count(Shown::Folder(desk.path(folder))), Some(notes));
+    }
+}

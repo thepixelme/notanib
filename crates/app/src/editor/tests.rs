@@ -2,9 +2,11 @@ use super::*;
 use crate::config::Settings;
 use gpui::{
     Bounds, ClipboardItem, DevicePixels, Entity, EntityInputHandler, Font, FontId, FontMetrics,
-    FontRun, GlyphId, LineLayout, Modifiers, PlatformTextSystem, RenderGlyphParams, ShapedGlyph,
-    ShapedRun, Size, TestAppContext, TestDispatcher, TextRenderingMode, VisualTestContext, point,
+    FontRun, GlyphId, Keystroke, LineLayout, Modifiers, PlatformTextSystem, RenderGlyphParams,
+    ShapedGlyph, ShapedRun, Size, TestAppContext, TestDispatcher, TextRenderingMode,
+    VisualTestContext, point,
 };
+use notanib_core::fold::Query;
 use std::borrow::Cow;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -951,4 +953,65 @@ fn replaces_one_at_a_time_or_all_at_once(cx: &mut TestAppContext) {
         let text = editor.read_with(cx, |editor, _| editor.buffer.rope().to_string());
         assert_eq!(text, all);
     }
+}
+
+/// It is found the same way as in a small one, only later.
+#[gpui::test]
+fn a_large_note_is_searched_in_the_background(cx: &mut TestAppContext) {
+    let line = "some **wo**rds, [here](words) and **wo**rds\n\n";
+    let count = PARSE_NOW / line.len() + 10;
+    let (editor, cx) = note(&line.repeat(count), cx);
+    let found = |cx: &mut VisualTestContext| editor.read_with(cx, |it, _| it.found().unwrap().1);
+    editor.update(cx, |it, cx| {
+        it.set_formatted(true, cx);
+        it.find(Query::new("words"), None, cx);
+        assert_eq!(it.found(), Some((0, 0)), "not on the spot");
+    });
+    cx.run_until_parked();
+    // Through the marks, and not in the address.
+    assert_eq!(found(cx), count * 2);
+    // Many keys while it looks end in one right answer.
+    for _ in 0..3 {
+        cx.update(|window, cx| {
+            for key in ["w", "o", "r", "d", "s", "space"] {
+                window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+            }
+        });
+    }
+    cx.simulate_input("words ");
+    let typed = editor.read_with(cx, |it, _| it.text().to_string());
+    // As a file it has only the addresses, and what was typed.
+    let in_file = typed.matches("words").count();
+    let more = in_file - count;
+    cx.run_until_parked();
+    assert_eq!(found(cx), count * 2 + more);
+    editor.update(cx, |it, cx| it.set_formatted(false, cx));
+    cx.run_until_parked();
+    assert_eq!(found(cx), in_file);
+}
+
+/// The disk may take long to answer.
+#[gpui::test]
+fn a_frame_does_not_wait_for_a_picture(cx: &mut TestAppContext) {
+    let folder = tempfile::tempdir().unwrap();
+    let (editor, cx) = note("![a](dot.png)", cx);
+    let there = Some(folder.path().to_owned());
+    cx.update(|window, cx| {
+        editor.update(cx, |it, cx| {
+            it.set_formatted(true, cx);
+            it.set_folder(there.clone(), there, cx);
+            cx.notify();
+        });
+        window.refresh();
+    });
+    cx.update(|window, cx| {
+        let drawn = window.draw(cx);
+        drawn.clear(cx);
+        // Not looked for yet, or it would be missing.
+        let dot = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dot.png");
+        std::fs::copy(dot, folder.path().join("dot.png")).unwrap();
+    });
+    cx.run_until_parked();
+    let look = editor.read_with(cx, |it, _| it.pictures.look("dot.png").0);
+    assert!(matches!(look, picture::Look::Here(_)), "{look:?}");
 }

@@ -357,10 +357,14 @@ impl Open {
         }
     }
 
+    /// Every note that has a tab, once for each.
+    pub fn all(&self) -> Vec<PathBuf> {
+        self.tabs.iter().flatten().cloned().collect()
+    }
+
     /// Leaves out what isn't there any more.
     pub fn keep(&mut self, is_there: impl Fn(&Path) -> bool) {
-        let gone: Vec<PathBuf> = self.tabs.iter().flatten().cloned().collect();
-        for note in gone.iter().filter(|note| !is_there(note)) {
+        for note in self.all().iter().filter(|note| !is_there(note)) {
             self.close(note);
         }
         self.tidy();

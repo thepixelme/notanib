@@ -3,11 +3,9 @@
 use super::{Editor, EditorEvent, PARSE_NOW, Reveal};
 use gpui::{AppContext, Context, Task, Window};
 use notanib_core::fold::Query;
-use notanib_core::{Edit, Merge, Selection, replace};
+use notanib_core::formatted::Page;
+use notanib_core::{Buffer, Edit, Merge, Selection, markdown, replace};
 use std::ops::Range;
-
-/// Notes up to this size are searched on the spot, larger ones in the background.
-const FIND_NOW: usize = PARSE_NOW * 4;
 
 #[derive(Default)]
 pub(super) struct Find {
@@ -141,7 +139,8 @@ impl Editor {
             return;
         };
         let text = self.buffer.rope().clone();
-        if text.byte_len() <= FIND_NOW {
+        // Larger notes are searched in the background.
+        if text.byte_len() <= PARSE_NOW {
             find.looking = None;
             let query = find.query.clone();
             let places = if formatted {
@@ -151,25 +150,42 @@ impl Editor {
             };
             return self.looked(places, cx);
         }
+        if find.looking.is_some() {
+            // It looks again when it finishes.
+            return;
+        }
         let query = find.query.clone();
         let version = self.buffer.version();
-        let look = cx.background_spawn(async move { query.find(&text.to_string()) });
+        let fields = self.template;
+        let look = cx.background_spawn(async move {
+            let words = text.to_string();
+            if !formatted {
+                return query.find(&words);
+            }
+            let page = Page {
+                buffer: &Buffer::new(text),
+                marks: &markdown::highlight(&words),
+                fields,
+            };
+            page.find(&query)
+        });
         find.looking = Some(cx.spawn(async move |this, cx| {
             let places = look.await;
             this.update(cx, |this, cx| {
-                // An edit since then has started another look.
-                if this.buffer.version() == version {
+                if let Some(find) = &mut this.finding {
+                    find.looking = None;
+                }
+                if this.buffer.version() == version && this.is_formatted() == formatted {
                     this.looked(places, cx);
+                } else {
+                    this.look(cx);
                 }
             })
             .ok();
         }));
     }
 
-    fn looked(&mut self, mut places: Vec<Range<usize>>, cx: &mut Context<Self>) {
-        if self.is_formatted() {
-            places.retain(|place| !self.marks().hides(place));
-        }
+    fn looked(&mut self, places: Vec<Range<usize>>, cx: &mut Context<Self>) {
         let Some(find) = &mut self.finding else {
             return;
         };

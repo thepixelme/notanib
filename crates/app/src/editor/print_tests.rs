@@ -26,6 +26,7 @@ fn set(text: &str, folder: Option<&Path>, cx: &mut VisualTestContext) -> Setter 
     let folder = folder.map(Path::to_owned);
     let editor = cx.update(|window, cx| still(text, found, folder.clone(), folder, window, cx));
     let pictures = cx.update(|_, cx| editor.update(cx, |editor, cx| pictures(editor, cx)));
+    cx.run_until_parked();
     let pictures = futures::executor::block_on(pictures);
     cx.update(|window, cx| {
         let mut setter = Setter::new(editor, pictures, themes::ours(), window, cx);

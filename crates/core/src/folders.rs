@@ -3,6 +3,10 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use crate::store::slow;
 
 /// How a folder that is to be added stands to those there are.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,12 +20,61 @@ pub enum Fits {
     Around(PathBuf),
 }
 
+/// How long the app waits for a disk before it goes on without its answer.
+pub const ANSWER_WITHIN: Duration = Duration::from_millis(250);
+
+/// Asks the disk about each of these at the same time. Nothing where no answer
+/// came in time: a drive that is gone from the network can take minutes.
+pub fn ask<T: Send + 'static>(
+    paths: &[PathBuf],
+    question: impl Fn(&Path) -> T + Clone + Send + 'static,
+) -> Vec<Option<T>> {
+    let (sender, answers) = mpsc::channel();
+    for (at, path) in paths.iter().cloned().enumerate() {
+        let (sender, question) = (sender.clone(), question.clone());
+        let ask = move || {
+            slow::wait("ask");
+            // Nobody may be waiting any more.
+            let _ = sender.send((at, question(&path)));
+        };
+        let _ = std::thread::Builder::new().name("ask".into()).spawn(ask);
+    }
+    drop(sender);
+    let mut all: Vec<Option<T>> = paths.iter().map(|_| None).collect();
+    let until = Instant::now() + ANSWER_WITHIN;
+    while let Ok((at, answer)) =
+        answers.recv_timeout(until.saturating_duration_since(Instant::now()))
+    {
+        all[at] = Some(answer);
+    }
+    all
+}
+
+/// Those that are there, as far as is known in time.
+pub fn there(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let there = ask(folders, Path::is_dir);
+    let there = folders
+        .iter()
+        .zip(there)
+        .filter(|(_, it)| *it == Some(true));
+    there.map(|(folder, _)| folder.clone()).collect()
+}
+
 /// Links are followed, and on most disks capitals don't count.
 pub fn fits(new: &Path, folders: &[PathBuf]) -> Fits {
-    let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let new = whole(new);
-    for folder in folders {
-        let there = whole(folder);
+    let all: Vec<PathBuf> = [new]
+        .into_iter()
+        .chain(folders.iter().map(PathBuf::as_path))
+        .map(Path::to_owned)
+        .collect();
+    let whole = ask(&all, |path| path.canonicalize().ok());
+    // One that can't be reached is where it says.
+    let mut whole = all.into_iter().zip(whole);
+    let mut whole = whole
+        .by_ref()
+        .map(|(path, whole)| whole.flatten().unwrap_or(path));
+    let new = whole.next().unwrap_or_default();
+    for (folder, there) in folders.iter().zip(whole) {
         if there == new {
             return Fits::Same(folder.clone());
         } else if new.starts_with(&there) {
@@ -175,5 +228,22 @@ mod tests {
         let folders = ["/a/Notes", "/b/Notes", "/a/Recipes"].map(PathBuf::from);
         assert!(has_namesake(&folders[0], &folders));
         assert!(!has_namesake(&folders[2], &folders));
+    }
+
+    #[test]
+    fn a_disk_that_does_not_answer_is_not_waited_for() {
+        let paths = ["/a", "/slow", "/b"].map(PathBuf::from);
+        let start = Instant::now();
+        let answers = ask(&paths, |path| {
+            if path.ends_with("slow") {
+                std::thread::sleep(ANSWER_WITHIN * 20);
+            }
+            path.to_owned()
+        });
+        assert!(start.elapsed() < ANSWER_WITHIN * 10);
+        assert_eq!(answers[1], None);
+        assert_eq!(answers[0].as_deref(), Some(Path::new("/a")));
+        assert_eq!(answers[2].as_deref(), Some(Path::new("/b")));
+        assert!(ask(&[], |path| path.is_dir()).is_empty());
     }
 }

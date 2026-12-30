@@ -98,7 +98,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `shortcuts` | The keys someone chose, their file, and which can't be used |
 | `keys` | Puts both in use, with the keys that never change, and makes the menus |
 
-All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Three things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; and the app's own small files.
+All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Four things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; whether a folder or a tab's file is there, for at most 0.25 s (`folders::ask`); and the app's own small files. A folder whose disk doesn't answer in that time counts as away until it does.
 
 `NoteFile` sits behind a lock that is held while the disk works, so the main thread never waits for it. After a save the app keeps the file's date, size and identity. A folder event about a file that still matches those is our own, and nothing is read again.
 

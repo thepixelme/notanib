@@ -581,6 +581,7 @@ impl Workspace {
             self.state.folder = self.usable_folder();
         }
         self.state.settle_folders();
+        let was_away = self.is_away(folder);
         self.folders.away.retain(|away| away != folder);
         self.folders.removed = Some(Removed {
             folder: folder.to_owned(),
@@ -594,7 +595,7 @@ impl Workspace {
         self.on_folder.take_if(|on| inside(on));
         self.leave_versions_in(folder, cx);
         self.drop_search(cx);
-        let text = if folder.is_dir() {
+        let text = if !was_away {
             format!("{name} is out of notanib. Its files are still in {place}.")
         } else {
             format!("{name} is out of notanib.")

@@ -414,3 +414,20 @@ The program is 22.2 MB instead of 20.1, and 9.8 instead of 8.8 compressed.
 ## After several folders
 
 Measured 2026-12-30 off screen, before and after, with a note of 10 KB among 500, typing 300 keys, four times each, with Folders shown and with Timeline. A key took 3.1 ms before and 3.2 ms after at the middle, and 4.1 to 5.1 ms against 4.6 to 5.1 ms at the slowest hundredth. The goal is under 16 ms.
+
+## After the audit
+
+2026-12-30, on macOS 27.2.1, off screen with the Mac's own letters, the two versions one after the other. The main thread's part of a key and its frame, at the middle.
+
+| | Before | After |
+| --- | ---: | ---: |
+| *Show Folder or Tag*, 10,000 notes in 50 folders | 60 ms | 5.7 ms |
+| The same in 500 folders | 539 ms | 8.3 ms |
+| A key with the Find bar open, 100 KB, 2,765 places | 2.3 ms | 1.4 ms |
+| 500 KB, 13,825 places | 10.1 ms | 0.4 ms |
+| 500 KB with marks, 34,482 places | 27.2 ms | 0.8 ms |
+| 10 MB with marks, when the search is done | 74 ms | nothing |
+| A frame with three pictures that aren't there, on a disk that takes 50 ms to answer | 1,010 ms | 0.2 ms |
+| Opening with three folders and twenty tabs, on a disk that takes a second to answer | 23.2 s | 0.6 s |
+
+Between 128 and 512 KB a new find is marked a moment after the key and not with it, as in larger notes before. On an ordinary disk the questions at the start take 0.5 ms. The slow disk is pretended: no real drive that doesn't answer was tried.

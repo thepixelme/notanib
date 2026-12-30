@@ -5,8 +5,10 @@
 //! for notanib never uses the network, and a note can come from anyone.
 
 use crate::motion::{self, Moving};
+use futures::future::BoxFuture;
 use gpui::{
-    App, AppContext, Asset, Context, Pixels, RenderImage, Resource, Size, Window, px, size,
+    App, AppContext, Asset, Context, ImageAssetLoader, Pixels, RenderImage, Resource, Size, Window,
+    px, size,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -50,9 +52,7 @@ struct Kept {
 
 #[derive(Default)]
 pub struct Pictures {
-    /// Of the note, and the one that is open in the list.
-    folder: Option<PathBuf>,
-    root: Option<PathBuf>,
+    pub(super) around: Around,
     opening: bool,
     kept: RefCell<HashMap<String, Kept>>,
 }
@@ -60,8 +60,9 @@ pub struct Pictures {
 impl Pictures {
     /// Whether that is another one.
     fn set_folder(&mut self, folder: Option<PathBuf>, root: Option<PathBuf>) -> bool {
-        let other = (&self.folder, &self.root) != (&folder, &root);
-        (self.folder, self.root) = (folder, root);
+        let around = Around { folder, root };
+        let other = self.around != around;
+        self.around = around;
         other
     }
 
@@ -114,10 +115,21 @@ impl Pictures {
         };
         self.kept.get_mut().insert(address.to_owned(), kept);
     }
+}
 
+/// The folder of a note, and the folder of notes that one is in.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Around {
+    folder: Option<PathBuf>,
+    root: Option<PathBuf>,
+}
+
+impl Around {
     /// Where the file is. From the folder of the note, or from one that is around
     /// it: a note that was moved still says where its pictures were.
-    pub(super) fn find(&self, address: &str) -> Option<PathBuf> {
+    ///
+    /// It asks the disk, which may take long to answer, so not while drawing.
+    pub fn find(&self, address: &str) -> Option<PathBuf> {
         let address = plain(address);
         let path = Path::new(address.strip_prefix("file://").unwrap_or(&address));
         if path.is_absolute() {
@@ -200,20 +212,26 @@ impl super::Editor {
             }
         }
         for address in wanted {
-            let file = self.pictures.find(&address);
-            let read = file
-                .clone()
-                .map(|path| gpui::ImageAssetLoader::load(Resource::Path(path.into()), cx));
-            let read = cx.background_spawn(async move {
-                match read {
-                    Some(read) => read.await.ok(),
-                    None => None,
-                }
+            let around = self.pictures.around.clone();
+            let find = cx.background_spawn({
+                let (around, address) = (around.clone(), address.clone());
+                async move { around.find(&address) }
             });
-            let drawn = file.is_some_and(|path| is_drawn(&path));
             cx.spawn(async move |this, cx| {
-                let image = read.await;
+                let file = find.await;
+                let drawn = file.as_deref().is_some_and(is_drawn);
+                let image = match file {
+                    Some(file) => {
+                        let read = cx.update(|cx| read(&file, cx));
+                        cx.background_spawn(read).await.ok()
+                    }
+                    None => None,
+                };
                 this.update(cx, |this, cx| {
+                    if this.pictures.around != around {
+                        // The note was moved, and it is looked for from there.
+                        return;
+                    }
                     let Some(kept) = this.pictures.kept.get_mut().get_mut(&address) else {
                         return;
                     };
@@ -232,6 +250,14 @@ impl super::Editor {
             .detach();
         }
     }
+}
+
+/// Reads a picture and makes it ready for the screen.
+pub(super) fn read(
+    file: &Path,
+    cx: &mut App,
+) -> BoxFuture<'static, <ImageAssetLoader as Asset>::Output> {
+    Box::pin(ImageAssetLoader::load(Resource::Path(file.into()), cx))
 }
 
 /// Whether a file says how to draw a picture. It is made at twice its size, to
@@ -290,7 +316,7 @@ mod tests {
         let find = |folder: &str, address: &str| {
             let mut pictures = Pictures::default();
             pictures.set_folder(Some(root.join(folder)), Some(root.clone()));
-            pictures.find(address)
+            pictures.around.find(address)
         };
         let there = root.join("Pictures/a b.png");
         assert_eq!(find("", "Pictures/a%20b.png"), Some(there.clone()));

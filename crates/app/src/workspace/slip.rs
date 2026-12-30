@@ -161,8 +161,7 @@ pub struct Slip {
 
 /// The folders that are there, and first the one that new notes go in.
 pub fn folders(state: &State) -> Vec<PathBuf> {
-    let mut folders = state.folders.clone();
-    folders.retain(|folder| folder.is_dir());
+    let mut folders = notanib_core::folders::there(&state.folders);
     let chosen = folders
         .iter()
         .position(|it| Some(it) == state.folder.as_ref());

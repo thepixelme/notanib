@@ -333,17 +333,32 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.has_folders() {
-            return;
+        if self.has_folders() {
+            self.open_finder(Kind::Shown(self.places_to_show()), window, cx);
         }
+    }
+
+    /// Every folder and tag, with how many notes it has.
+    pub(super) fn places_to_show(&self) -> Vec<(Shown, String, usize)> {
         let count = self.notes.iter().filter(|entry| is_listed(entry)).count();
         let mut all = vec![(Shown::All, "All notes".to_owned(), count)];
+        let mut counts: HashMap<&Path, usize> = HashMap::new();
+        for entry in self.notes.iter().filter(|entry| is_listed(entry)) {
+            if let Some(folder) = entry.path.parent() {
+                *counts.entry(folder).or_default() += 1;
+            }
+        }
+        // A folder has the notes of those in it too.
+        for (folder, count) in counts.clone() {
+            for around in folder.ancestors().skip(1) {
+                *counts.entry(around).or_default() += count;
+            }
+        }
         let folders = self.folders().into_iter();
         let folders = folders
             .filter(|(folder, name)| !name.is_empty() && !self.is_template(&folder.join("note")));
         all.extend(folders.map(|(folder, name)| {
-            let inside = |entry: &&NoteEntry| entry.path.starts_with(&folder) && is_listed(entry);
-            let count = self.notes.iter().filter(inside).count();
+            let count = counts.get(folder.as_path()).copied().unwrap_or(0);
             (Shown::Folder(folder), name, count)
         }));
         let tags = self.library.tags().into_iter();
@@ -351,7 +366,7 @@ impl Workspace {
             let name = format!("#{tag}");
             (Shown::Tag(tag), name, count)
         }));
-        self.open_finder(Kind::Shown(all), window, cx);
+        all
     }
 
     pub(super) fn move_note(&mut self, _: &MoveNote, window: &mut Window, cx: &mut Context<Self>) {

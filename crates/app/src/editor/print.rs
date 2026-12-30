@@ -22,10 +22,9 @@ use crate::print::{
     self, Book, Drawing, Heading, Ink, Kind, Letter, Letters, Link, Paper, Picture, Sheet,
 };
 use crate::theme::{Theme, blend};
-use futures::future::BoxFuture;
 use gpui::{
-    App, Asset, Bounds, Entity, Hsla, ImageAssetLoader, Pixels, Point, RenderImage, Resource,
-    Window, point, prelude::*, px, size,
+    App, Bounds, Entity, Hsla, Pixels, Point, RenderImage, Task, Window, point, prelude::*, px,
+    size,
 };
 use notanib_core::Rope;
 use notanib_core::formatted::{LineKind, LineView, Mark};
@@ -171,31 +170,41 @@ impl Around {
 pub type Read = (String, Picture);
 
 /// Reads the pictures of a note. Those that aren't there are left out.
-pub fn pictures(editor: &Editor, cx: &mut App) -> impl Future<Output = Vec<Read>> + Send + use<> {
+pub fn pictures(editor: &Editor, cx: &App) -> Task<Vec<Read>> {
     let mut known = HashSet::new();
-    let found = editor.highlights.pictures.iter();
-    let found: Vec<_> = found
-        .filter(|picture| !picture::is_on_the_web(&picture.address))
-        .filter(|picture| known.insert(picture.address.clone()))
-        .filter_map(|picture| {
-            let file = editor.pictures.find(&picture.address)?;
-            let image: BoxFuture<'static, _> = Box::pin(ImageAssetLoader::load(
-                Resource::Path(file.clone().into()),
-                cx,
-            ));
-            Some((picture.address.clone(), file, image))
-        })
+    let wanted = editor.highlights.pictures.iter();
+    let wanted: Vec<_> = wanted
+        .map(|picture| picture.address.clone())
+        .filter(|address| !picture::is_on_the_web(address))
+        .filter(|address| known.insert(address.clone()))
         .collect();
-    async move {
-        let mut read = Vec::new();
-        for (address, file, image) in found {
-            if let Ok(image) = image.await {
-                let file = Some(file);
-                read.push((address, Picture { file, image }));
+    let around = editor.pictures.around.clone();
+    let found = cx.background_spawn(async move {
+        let found = wanted.into_iter();
+        let found = found.filter_map(|address| Some((around.find(&address)?, address)));
+        found.collect::<Vec<_>>()
+    });
+    cx.spawn(async move |cx| {
+        let found = found.await.into_iter();
+        let found: Vec<_> = cx.update(|cx| {
+            let mut all = Vec::new();
+            for (file, address) in found {
+                all.push((address, picture::read(&file, cx), file));
             }
-        }
-        read
-    }
+            all
+        });
+        let read = cx.background_spawn(async move {
+            let mut read = Vec::new();
+            for (address, image, file) in found {
+                if let Ok(image) = image.await {
+                    let file = Some(file);
+                    read.push((address, Picture { file, image }));
+                }
+            }
+            read
+        });
+        read.await
+    })
 }
 
 /// A note that is only there to be printed, as it is now.

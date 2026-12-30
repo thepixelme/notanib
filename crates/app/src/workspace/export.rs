@@ -106,7 +106,7 @@ impl Workspace {
             }) else {
                 return;
             };
-            let pictures = cx.background_spawn(pictures).await;
+            let pictures = pictures.await;
             let set = this.update_in(cx, |this, window, cx| {
                 let setter = Setter::new(editor, pictures, theme, window, cx);
                 if let Some(export) = this.exporting() {
@@ -199,7 +199,8 @@ impl Workspace {
 
     /// Asks where to.
     fn save_pdf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let folder = self.state.export.folder.clone().filter(|it| it.is_dir());
+        let folder = self.state.export.folder.clone();
+        let folder = notanib_core::folders::there(folder.as_slice()).pop();
         let folder = folder.or_else(dirs::document_dir).or_else(dirs::home_dir);
         let Some(export) = self.exporting().filter(|it| it.to.is_none() && !it.writing) else {
             return;

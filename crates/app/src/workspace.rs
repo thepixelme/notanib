@@ -763,16 +763,23 @@ impl Workspace {
                 }
             }
         };
-        let away = this.state.folders.iter().filter(|folder| !folder.is_dir());
+        let there = notanib_core::folders::there(&this.state.folders);
+        let away = this.state.folders.iter();
+        let away = away.filter(|folder| !there.contains(folder));
         this.folders.away = away.cloned().collect();
         // Show the notes first. The list can follow a moment later.
         let recovery = &this.paths.recovery;
         this.state.open = open;
         // One from before each tab had its own.
         this.state.open.or_markdown(this.state.source);
-        this.state
-            .open
-            .keep(|note| note.is_file() || recovery::read(recovery, note).is_some());
+        let tabs = this.state.open.all();
+        // Without an answer it stays, and opening it says what is wrong.
+        let there = notanib_core::folders::ask(&tabs, |note| note.is_file());
+        let gone = tabs.iter().zip(there).filter(|(_, it)| *it == Some(false));
+        let gone: Vec<&PathBuf> = gone.map(|(note, _)| note).collect();
+        this.state.open.keep(|note| {
+            !gone.iter().any(|it| *it == note) || recovery::read(recovery, note).is_some()
+        });
         if !this.state.open.is_empty() {
             this.open_first(window, cx);
         }
