@@ -83,15 +83,21 @@ pub fn bind(cx: &mut App) {
     ready::follow_shortcuts(cx);
 }
 
-/// In a Quick Note, in the list and in the outline, where few commands mean anything. A
-/// command may have the same keys everywhere else.
-fn in_small_places() -> [KeyBinding; 14] {
+/// In a Quick Note, in the list, in the outline and in the field for replacing,
+/// where few commands mean anything. A command may have the same keys everywhere
+/// else.
+fn in_small_places() -> [KeyBinding; 15] {
     const SLIP: Option<&str> = Some("Slip");
     const WORDS: Option<&str> = Some("Slip > Editor");
     const BY_RETURN: Option<&str> = Some("SavedByReturn > Editor");
     [
         KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("List")),
         KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("Outline")),
+        KeyBinding::new(
+            main_key!("enter"),
+            ReplaceAllFound,
+            Some("ReplaceRow > Field"),
+        ),
         KeyBinding::new("escape", CloseSlip, SLIP),
         KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
         KeyBinding::new(main_key!("enter"), KeepQuickNote, SLIP),
@@ -116,6 +122,7 @@ pub fn fixed() -> Vec<KeyBinding> {
     const NAME: Option<&str> = Some("Field");
     const LIST: Option<&str> = Some("List");
     const FIND: Option<&str> = Some("FindBar > Field");
+    const REPLACE: Option<&str> = Some("ReplaceRow > Field");
     const LINK: Option<&str> = Some("LinkBar > Field");
     const SEARCH: Option<&str> = Some("SearchBar > Field");
     const TABS: Option<&str> = Some("Tabs");
@@ -200,6 +207,7 @@ pub fn fixed() -> Vec<KeyBinding> {
         // Not the menu's commands, or a Mac's menu would take Return for them.
         KeyBinding::new("enter", NextFound, FIND),
         KeyBinding::new("shift-enter", PreviousFound, FIND),
+        KeyBinding::new("enter", ReplaceFound, REPLACE),
         KeyBinding::new("escape", CloseFind, FIND),
         KeyBinding::new("tab", FocusNext, FIND),
         KeyBinding::new("shift-tab", FocusPrevious, FIND),
@@ -411,6 +419,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Open Link Beside", OpenLinkBeside),
             MenuItem::separator(),
             MenuItem::action("Find in Note\u{2026}", Find),
+            MenuItem::action("Replace in Note\u{2026}", Replace),
             MenuItem::action("Find Next", FindNext),
             MenuItem::action("Find Previous", FindPrevious),
             MenuItem::action("Find Selected Words", FindSelection),

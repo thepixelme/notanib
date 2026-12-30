@@ -338,6 +338,7 @@ Settled in Phase 4. All of it is **now**.
 - Old results stay until the new ones are there, so nothing flickers. Return pressed too early waits for them.
 - Opening a note goes to the words and selects them.
 - Find in a note is a strip above the text, in the same place as a notice.
+- **Replacing** is a second row under it (the owner, 2026-12-30), opened by the word *Replace* or ⌥⌘F. If there is something to look for, the keyboard goes straight to it. There Return replaces one and ⌘Return all of them. After *Replace All* the count says how many, with *Undo* beside it, and ⌘Z in the bar takes back what was replaced from it, step by step. *Match case* and *whole words* are left out on purpose.
 
 ![Finding a note](images/search.png)
 
@@ -445,7 +446,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The gear in the top row | Comes up 5 points as the list goes, and leaves as it returns | 160 ms |
 | The heading being read | Its stroke grows out of its middle, and its words go over to the ink | 200 ms |
 | Going to a heading | The page glides there, from no further than a page and a half away. The heading's tint fades | 260 ms and 1.8 s |
-| The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
+| The Find and link bars | Uncovered from the top row, and the page makes room. The row for replacing comes the same way, as the word *Replace* above it closes up | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | Writing statistics | They fade at the first key, and are back, counted again, once nothing was typed for 0.9 seconds. They ride on the formatting bar | 180 ms |
 | Quick Note | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |

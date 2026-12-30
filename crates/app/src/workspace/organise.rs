@@ -1,10 +1,12 @@
 //! Finding notes and words, and moving notes about: the parts of the window
 //! that stay out of sight until they are asked for.
 
-use super::title_bar::tip;
+use super::title_bar::{tip, tip_for};
 use super::*;
 use crate::commands::{self, Command, Needs, Place};
 use crate::config::{Shown, View};
+use crate::ease::eased;
+use crate::editor::Undo;
 use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
@@ -23,14 +25,33 @@ const RECENT: usize = 50;
 /// The bar for finding words in the open note.
 pub(super) struct FindBar {
     pub field: Entity<Editor>,
-    _edits: Subscription,
+    /// What takes the place of the words.
+    with: Entity<Editor>,
+    /// The row for that is open.
+    pub replacing: bool,
+    replaced: Option<Replaced>,
+    _edits: [Subscription; 2],
+}
+
+/// What was just replaced, as long as the note says the same.
+#[derive(Clone, Copy)]
+struct Replaced {
+    version: u64,
+    /// How many at once, or none after one by one.
+    all: Option<usize>,
+    /// How often it can be taken back from here.
+    steps: usize,
 }
 
 /// What the bar shows.
 #[derive(Clone)]
 pub(super) struct FindLine {
     field: Entity<Editor>,
-    says: SharedString,
+    with: Entity<Editor>,
+    pub says: SharedString,
+    /// It says how many were replaced.
+    replaced: bool,
+    any: bool,
 }
 
 /// What goes to the next and the previous place in the bar for finding.
@@ -38,6 +59,13 @@ const RETURN: (&str, &str) = if cfg!(target_os = "macos") {
     ("\u{21a9}", "\u{21e7}\u{21a9}")
 } else {
     ("Enter", "Shift+Enter")
+};
+
+/// What replaces all.
+const ALL: &str = if cfg!(target_os = "macos") {
+    "\u{2318}\u{21a9}"
+} else {
+    "Ctrl+Enter"
 };
 
 pub(super) struct OpenFinder {
@@ -569,6 +597,88 @@ impl Workspace {
         }
     }
 
+    /// The same with the second row. The keyboard goes to it if there is
+    /// something to look for.
+    pub(super) fn replace_in_note(
+        &mut self,
+        _: &Replace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Nobody writes in an earlier version.
+        if self.versions.is_some() {
+            return self.find_in_note(&Find, window, cx);
+        }
+        self.show_find_bar(true, window, cx);
+        let nothing = self.words.trim().is_empty();
+        let Some(bar) = &mut self.find_bar else {
+            return;
+        };
+        bar.replacing = true;
+        let field = if nothing { &bar.field } else { &bar.with }.clone();
+        field.update(cx, |field, cx| field.select_everything(window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// Replaces the place that is selected, or all of them.
+    pub(super) fn replace_found(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let with = self.instead.clone();
+        let (Some(note), Some(bar)) = (&self.note, &mut self.find_bar) else {
+            return;
+        };
+        if !bar.replacing || self.versions.is_some() {
+            return;
+        }
+        let before = bar.replaced;
+        note.editor.update(cx, |editor, cx| {
+            let was = editor.version();
+            let count = if all {
+                editor.replace_all_found(&with, cx)
+            } else {
+                editor.replace_found(&with, window, cx);
+                0
+            };
+            let version = editor.version();
+            if version != was {
+                let before = before.filter(|it| it.version == was);
+                bar.replaced = Some(Replaced {
+                    version,
+                    all: all.then_some(count),
+                    steps: before.map_or(0, |it| it.steps) + 1,
+                });
+            }
+        });
+        cx.notify();
+    }
+
+    /// What was replaced from the bar, if nothing was written since.
+    fn just_replaced(&self, cx: &App) -> Option<Replaced> {
+        let version = self.note.as_ref()?.editor.read(cx).version();
+        let replaced = self.find_bar.as_ref()?.replaced;
+        replaced.filter(|it| it.version == version && it.steps > 0)
+    }
+
+    /// From the bar: says whether there was something to take back.
+    fn take_back_replaced(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(replaced) = self.just_replaced(cx) else {
+            return false;
+        };
+        let (Some(note), Some(bar)) = (&self.note, &mut self.find_bar) else {
+            return false;
+        };
+        note.editor.update(cx, |editor, cx| {
+            editor.take_back(replaced.version, window, cx);
+            bar.replaced = Some(Replaced {
+                version: editor.version(),
+                all: None,
+                steps: replaced.steps - 1,
+            });
+        });
+        cx.notify();
+        true
+    }
+
     /// Shows the bar with the words last looked for. With `go`, selects the
     /// first of them from the caret on.
     fn show_find_bar(&mut self, go: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -591,6 +701,9 @@ impl Workspace {
         let edits = cx.subscribe(&field, |this, field, event, cx| {
             if matches!(event, EditorEvent::Edited) {
                 this.words = field.read(cx).text().to_string();
+                if let Some(bar) = &mut this.find_bar {
+                    bar.replaced = None;
+                }
                 let query = Query::new(&this.words);
                 if let Some(editor) = this.read_on_page() {
                     editor.update(cx, |editor, cx| {
@@ -600,9 +713,29 @@ impl Workspace {
                 }
             }
         });
+        let instead = self.instead.clone();
+        let with = cx.new(|cx| {
+            let mut field = Editor::field(&instead, window, cx);
+            field.set_placeholder("Replace with");
+            field.set_label("Replace with");
+            field
+        });
+        let changes = cx.subscribe(&with, |this, field, event, cx| {
+            if matches!(event, EditorEvent::Edited) {
+                this.instead = field.read(cx).text().to_string();
+                if let Some(bar) = &mut this.find_bar {
+                    bar.replaced = None;
+                }
+                cx.notify();
+            }
+        });
+        self.replace_rows = There::default();
         self.find_bar = Some(FindBar {
             field,
-            _edits: edits,
+            with,
+            replacing: false,
+            replaced: None,
+            _edits: [edits, changes],
         });
         cx.notify();
     }
@@ -635,8 +768,11 @@ impl Workspace {
             .and_then(|editor| editor.read(cx).selected_words());
         if let Some(words) = words {
             self.words = words;
-            self.find_bar = None;
+            let replacing = self.find_bar.take().is_some_and(|bar| bar.replacing);
             self.show_find_bar(false, window, cx);
+            if let Some(bar) = &mut self.find_bar {
+                bar.replacing = replacing;
+            }
         }
     }
 
@@ -647,7 +783,9 @@ impl Workspace {
         if let Some(editor) = self.read_on_page() {
             editor.update(cx, |editor, cx| editor.stop_finding(cx));
         }
-        if bar.field.focus_handle(cx).is_focused(window) {
+        let fields = [&bar.field, &bar.with];
+        let mut fields = fields.iter().map(|field| field.focus_handle(cx));
+        if self.bar_focus.contains_focused(window, cx) || fields.any(|it| it.is_focused(window)) {
             self.focus_note(window, cx);
         }
         cx.notify();
@@ -656,7 +794,12 @@ impl Workspace {
     pub(super) fn find_line(&self, cx: &App) -> Option<FindLine> {
         let bar = self.find_bar.as_ref()?;
         let found = self.read_on_page()?.read(cx).found();
+        let all = self.just_replaced(cx).and_then(|it| it.all);
         let says: SharedString = match found {
+            _ if all.is_some() => {
+                let count = self.settings.number_format.write(all.unwrap_or(0));
+                format!("{count} replaced").into()
+            }
             _ if self.words.trim().is_empty() => "".into(),
             Some((_, 0)) => "Not found".into(),
             Some((0, 1)) => "1 place".into(),
@@ -666,37 +809,53 @@ impl Workspace {
         };
         Some(FindLine {
             field: bar.field.clone(),
+            with: bar.with.clone(),
             says,
+            replaced: all.is_some(),
+            any: found.is_some_and(|(_, all)| all > 0),
         })
     }
 
-    /// One line above the note, in the same place as a notice.
+    /// One line above the note, in the same place as a notice, and a second one
+    /// for replacing.
     pub(super) fn find_bar(
-        &self,
+        &mut self,
         (line, part, live): (FindLine, f32, bool),
         theme: Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let FindLine { field, says } = line;
+        let FindLine {
+            field,
+            with,
+            says,
+            replaced,
+            any,
+        } = line;
+        // It goes with the whole bar, not before it.
+        let open = match &self.find_bar {
+            Some(bar) => bar.replacing && self.versions.is_none(),
+            None => self.replace_rows.is_there(),
+        };
+        let second = open.then_some(());
+        let second = (self.replace_rows).follow(second, motion::NOTICE, window, cx);
+        let (opened, second_live) = second.map_or((0., false), |((), part, live)| (part, live));
+        let first = opened < 1. && self.versions.is_none();
         let count = swap("count", says.clone(), motion::HOVER, |says| {
             div()
                 .whitespace_nowrap()
                 .child(says.clone())
                 .into_any_element()
         });
-        let el = div()
-            .id("find-bar")
-            .when(live, |el| el.key_context("FindBar"))
-            .role(Role::Group)
-            .aria_label("Find in this note")
+        let margin = px(self.bar_margin());
+        let row = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(4.))
             .h(px(BAR))
-            .pl(px(self.bar_margin()))
+            .pl(margin)
             .pr(px(14.))
-            .bg(theme.notice)
             .child(
                 div()
                     .flex_1()
@@ -716,6 +875,15 @@ impl Workspace {
                     .text_color(theme.soft)
                     .child(count),
             )
+            .when(replaced, |el| {
+                el.child(
+                    button("undo-replacing", "Undo", theme)
+                        .tooltip(tip_for("Undo", Undo, theme))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.take_back_replaced(window, cx);
+                        })),
+                )
+            })
             .child(
                 button("find-previous", "Previous", theme)
                     .tooltip(tip("Previous", RETURN.1.into(), theme))
@@ -728,11 +896,90 @@ impl Workspace {
                     .tooltip(tip("Next", RETURN.0.into(), theme))
                     .on_click(cx.listener(|this, _, window, cx| this.find_again(true, window, cx))),
             )
+            .when(first, |el| {
+                let more = button("find-replace", "Replace", theme)
+                    .tooltip(tip_for("Replace", Replace, theme))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.replace_in_note(&Replace, window, cx);
+                    }));
+                // It closes up as the row below opens.
+                let more = div()
+                    .flex_none()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(opened > 0., |el| {
+                        el.max_w(px(72. * (1. - opened))).opacity(1. - opened)
+                    })
+                    .child(more);
+                el.child(unless(opened > 0., more))
+            })
             .child(
                 button("find-done", "Done", theme)
                     .tooltip(tip("Done", "Esc".into(), theme))
                     .on_click(cx.listener(|this, _, window, cx| this.close_find_bar(window, cx))),
             );
+        let act = |id, label, keys: &str, all: bool| {
+            button(id, label, theme)
+                .tooltip(tip(label, keys.to_owned(), theme))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.replace_found(all, window, cx);
+                }))
+        };
+        let acts = div()
+            .flex()
+            .flex_none()
+            .gap(px(4.))
+            .child(act("replace-found", "Replace", RETURN.0, false))
+            .child(act("replace-all", "Replace All", ALL, true));
+        let acts = eased(
+            "replace-acts",
+            if any { 1. } else { 0.45 },
+            motion::HOVER,
+            acts,
+            |el, now| el.opacity(now),
+        );
+        // Drawn before any of it shows, or the first letters typed there are lost.
+        let second = second.is_some().then(|| {
+            let row = div()
+                .when(second_live, |el| el.key_context("ReplaceRow"))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .h(px(BAR))
+                .pl(margin)
+                .pr(px(14.))
+                .border_t_1()
+                .border_color(theme.line)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(20.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .child(with),
+                )
+                .child(acts);
+            unfold("replace-row", opened, unless(second_live, row))
+        });
+        let el = div()
+            .id("find-bar")
+            .when(live, |el| el.key_context("FindBar"))
+            .track_focus(&self.bar_focus)
+            .role(Role::Group)
+            .aria_label("Find in this note")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .bg(theme.notice)
+            // Undo in the fields, right after replacing, is about the note.
+            .capture_action(cx.listener(|this, _: &Undo, window, cx| {
+                if this.take_back_replaced(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(row)
+            .children(second);
         bar_in("find", part, live, el)
     }
 

@@ -67,7 +67,6 @@ impl Editor {
 
     /// Replaces the place that is selected and goes to the next. If none is
     /// selected, only goes there, so nobody replaces what they haven't seen.
-    #[cfg_attr(not(test), expect(dead_code, reason = "its row is being designed"))]
     pub fn replace_found(&mut self, with: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(find) = &self.finding else { return };
         let selected = self.selection.range();
@@ -88,7 +87,6 @@ impl Editor {
 
     /// Replaces everything that was found, as one step to undo. Says how many
     /// there were.
-    #[cfg_attr(not(test), expect(dead_code, reason = "its row is being designed"))]
     pub fn replace_all_found(&mut self, with: &str, cx: &mut Context<Self>) -> usize {
         let Some(find) = &self.finding else { return 0 };
         // The marks may still be on their way, in a large note.

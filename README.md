@@ -22,6 +22,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 
 - Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
+- Replaces words, one at a time or everywhere in a note, and one Undo brings them all back.
 - Finds what you deleted, too: a search also looks through what your notes used to say.
 - Opens each note where you left it.
 - Starts a blank note, or one from [a template](docs/TEMPLATES.md): a journal page, a meeting, a project or your own. An empty note can still take a template.
@@ -82,6 +83,8 @@ It has no telemetry and never uses the network.
 | `⇧⌘E` | Focus: only the page. `Esc` goes back |
 | `⌘F` | Find in the note |
 | `↩`, `⇧↩` in the find bar | Next, previous place found |
+| `⌥⌘F` | Replace in the note |
+| `↩`, `⌘↩` in the row for replacing | Replace this one, all of them |
 | `⌘E` | Find the selected words |
 | `⇧⌘O` | Show a folder or a tag |
 | `F2`, `⇧⌘R` (Mac) | Rename |

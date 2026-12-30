@@ -185,6 +185,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("find-note", "Find a Note\u{2026}", "go to open quick", Notes, Folder, FindNote, ["main+p"]),
         command!("search-notes", "Search Notes", "find all", Notes, Folder, SearchNotes, ["main+shift+f"]),
         command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
+        command!("replace-in-note", "Replace in Note\u{2026}", "find change swap substitute", Notes, Note, Replace, ["main+alt+f"]),
         command!("find-next", "Find Next", "search", Notes, Note, FindNext, []),
         command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, []),
         command!("open-link", "Open Link", "go to follow note web address", Notes, Link, OpenLink, []),

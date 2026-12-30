@@ -149,6 +149,61 @@ async fn finds_in_a_note(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn replaces_in_a_note(cx: &mut TestAppContext) {
+    let text = "Garden, a garden and gardens";
+    let (desk, cx) = Desk::open(&[("a.md", text), ("b.md", "none")], cx);
+    desk.show("a.md", cx);
+    let says = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, cx| this.find_line(cx).unwrap().says.to_string())
+    };
+    // Nothing to look for yet, so the keyboard is in the first field.
+    Desk::press("cmd-alt-f", cx);
+    cx.simulate_input("garden");
+    assert_eq!(says(cx), "1 of 3");
+    // With words to look for it goes to the second.
+    Desk::press("cmd-alt-f", cx);
+    cx.simulate_input("orchard");
+    Desk::press("enter", cx);
+    assert_eq!(desk.text(cx), "Orchard, a garden and gardens");
+    assert_eq!(says(cx), "1 of 2");
+    Desk::press("cmd-enter", cx);
+    assert_eq!(desk.text(cx), "Orchard, a orchard and orchards");
+    assert_eq!(says(cx), "2 replaced");
+    // From the bar the same keys take back all of them, and then the first.
+    Desk::press("cmd-z", cx);
+    assert_eq!(desk.text(cx), "Orchard, a garden and gardens");
+    assert!(
+        says(cx).ends_with("2") || says(cx) == "2 places",
+        "{}",
+        says(cx)
+    );
+    Desk::press("cmd-z", cx);
+    assert_eq!(desk.text(cx), text);
+    // After that they are about the field again.
+    Desk::press("cmd-z", cx);
+    assert_eq!(desk.text(cx), text);
+    // In the first field Return only goes on.
+    Desk::press("cmd-f enter enter", cx);
+    assert_eq!(desk.text(cx), text);
+    Desk::press("escape", cx);
+    assert!(desk.page_has_the_keyboard(cx));
+    // Only the bar for finding, until it is asked for the other row.
+    Desk::press("cmd-f", cx);
+    let replacing = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .read_with(cx, |this, _| this.find_bar.as_ref().unwrap().replacing)
+    };
+    assert!(!replacing(cx));
+    // Nothing found, nothing replaced.
+    desk.show("b.md", cx);
+    Desk::press("cmd-alt-f cmd-enter enter", cx);
+    assert!(replacing(cx));
+    assert_eq!(desk.text(cx), "none");
+    assert_eq!(says(cx), "Not found");
+}
+
+#[gpui::test]
 async fn comes_back_to_the_same_place(cx: &mut TestAppContext) {
     let long = "line\n".repeat(300);
     let (desk, cx) = Desk::open(&[("a.md", &long), ("b.md", &long)], cx);

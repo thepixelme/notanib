@@ -124,6 +124,10 @@ actions!(
         FindNext,
         FindPrevious,
         NextFound,
+        /// The second row of the find bar, for replacing.
+        Replace,
+        ReplaceFound,
+        ReplaceAllFound,
         PreviousFound,
         FindSelection,
         CloseFind,
@@ -480,6 +484,8 @@ pub struct Workspace {
     link_bar: Option<format_bar::LinkBar>,
     /// What was last looked for, in any note.
     words: String,
+    /// And what took its place.
+    instead: String,
     trashed: Option<organise::Trashed>,
     offer: Option<Task<()>>,
     /// The note that is written in, and the one on the page beside it.
@@ -521,6 +527,9 @@ pub struct Workspace {
     /// What comes above the page and goes again.
     notices: There<Notice>,
     find_bars: There<organise::FindLine>,
+    replace_rows: There<()>,
+    /// Around everything in the find bar.
+    bar_focus: FocusHandle,
     link_bars: There<format_bar::LinkLine>,
     /// The cross that empties the search.
     clears: There<()>,
@@ -651,6 +660,8 @@ impl Workspace {
             to_do: None,
             notices: There::default(),
             find_bars: There::default(),
+            replace_rows: There::default(),
+            bar_focus: cx.focus_handle(),
             link_bars: There::default(),
             clears: There::default(),
             tool_menus: There::default(),
@@ -659,6 +670,7 @@ impl Workspace {
             find_bar: None,
             link_bar: None,
             words: String::new(),
+            instead: String::new(),
             trashed: None,
             offer: None,
             sheets: Vec::new(),
@@ -2273,7 +2285,7 @@ impl Workspace {
         };
         let find = self.find_line(cx);
         let find = self.find_bars.follow(find, motion::NOTICE, window, cx);
-        let find = find.map(|seen| self.find_bar(seen, theme, cx));
+        let find = find.map(|seen| self.find_bar(seen, theme, window, cx));
         let link = self.link_line(cx);
         let link = self.link_bars.follow(link, motion::NOTICE, window, cx);
         let link = link.map(|seen| self.link_bar(seen, theme, cx));
@@ -2409,6 +2421,13 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &PreviousFound, window, cx| {
                 this.find_again(false, window, cx);
+            }))
+            .on_action(cx.listener(Self::replace_in_note))
+            .on_action(cx.listener(|this, _: &ReplaceFound, window, cx| {
+                this.replace_found(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ReplaceAllFound, window, cx| {
+                this.replace_found(true, window, cx);
             }))
             .on_action(cx.listener(Self::find_selection))
             .on_action(cx.listener(|this, _: &CloseFind, window, cx| {

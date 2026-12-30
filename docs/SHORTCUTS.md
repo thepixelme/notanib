@@ -35,6 +35,7 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Settings | ⌘, | Same | Same |
 | Search Notes | ⇧⌘F | Same | Same |
 | Find in Note | ⌘F | Same | Same |
+| Replace in Note | ⌥⌘F | ⇧⌘H, and ⌥⌘F looks through the project | Same |
 | Find Selected Words | ⌘E | Same | Same |
 | Larger, Smaller, Normal | ⌘=, ⌘-, ⌘0 | Same | ⌘= and ⌘- |
 | Indent, Outdent | ⌘], ⌘[ | Same | Same |
