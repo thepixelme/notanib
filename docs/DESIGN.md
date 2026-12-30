@@ -346,9 +346,19 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it in Settings.
 
 - Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words*, *312 characters*, or both.
+- Or how hard the note is to read, for notes in English: *Easy to read*. It says it in words and never as a score. In other languages the foot stays empty.
 - With words selected it says *12 of 65 words*.
 - It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
 - It counts what a reader sees. Markdown's marks, bullets and pictures aren't counted. [The rules](EDITOR.md#counting-words).
+
+### The slip of paper
+
+Chosen by the owner from mock-ups on 2026-12-29. [What it does](QUICK-CAPTURE.md).
+
+- 580 wide, with the ribbon at 24 and the words at 68 from its left edge. The words are 20 on 30 whatever size the page has, in the page's own font.
+- It is as high as its words, from three lines to ten, and grows with the key that needs it. Then the words scroll.
+- Under them, where it goes, with the same red line as in Settings, and *Close* and *Save* with their keys.
+- In the menu bar, the nib cut out of the ribbon. The system colours it.
 
 ### What moves
 
@@ -384,6 +394,9 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | The word count | Fades at the first key, and is back, counted again, once nothing was typed for 0.9 seconds. It rides on the formatting bar | 180 ms |
+| The slip of paper | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |
+| Where a thought goes | The line slides to the chosen word | 200 ms |
+| What became of a thought, near the menu bar | Fades in, and away after seven seconds | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |
 
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.

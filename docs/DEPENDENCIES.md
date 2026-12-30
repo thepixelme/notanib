@@ -18,10 +18,14 @@ Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checke
 | --- | --- | --- | --- |
 | `gpui`, `gpui_platform` 0.3 | Windows, input, text layout, drawing | Apache-2.0 | See [ARCHITECTURE](ARCHITECTURE.md#why-gpui). `gpui-ce` is a community fork, if we ever need one |
 | `accesskit_macos` 0.26 (macOS) | Tells VoiceOver what has the keyboard. The version GPUI already brings, and must stay the same one | MIT or Apache-2.0 | Waiting for GPUI |
+| `global-hotkey` 0.11 (macOS) | The shortcut that works in every program | MIT or Apache-2.0 | Calling Carbon ourselves, which needs `unsafe` |
+| `tray-icon` 0.29 (macOS) | The nib in the menu bar and its menu | MIT or Apache-2.0 | Calling AppKit ourselves, the same |
 | `serde`, `toml` | Settings and state | MIT or Apache-2.0 | |
 | `dirs` | Where those files belong | MIT or Apache-2.0 | |
 | `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |
 | `log`, `env_logger` | Diagnostics, printed locally | MIT or Apache-2.0 | |
+
+The owner agreed to the last two on 2026-12-29 if they are well maintained and slow nothing down. Both come from the Tauri project: eleven million and thirty million downloads, releases in every one of the last three months, work within the last week. They have 66 and 57 open issues, mostly about Linux and Windows. They bring four more small crates: `muda` from the same project, `keyboard-types`, `dpi` and `crossbeam-channel`. [What they cost](PERFORMANCE.md#after-quick-capture). The icon has to be made and dropped on the main thread, and `ready.rs` keeps it there.
 
 For tests only: `proptest`, `tempfile`.
 

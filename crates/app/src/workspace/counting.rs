@@ -1,5 +1,5 @@
-//! How many words and characters the note has, at the foot of the page. It is
-//! off until someone asks for it in the settings.
+//! How many words and characters the note has, or how hard it is to read, at the
+//! foot of the page. It is off until someone asks for it in the settings.
 //!
 //! Nothing is counted while someone types. The numbers fade at the first key and
 //! are back, counted again, after a pause.
@@ -9,6 +9,7 @@ use super::*;
 use crate::config::Counting;
 use gpui::{linear_color_stop, linear_gradient};
 use notanib_core::count::{self, Count};
+use notanib_core::reading::{self, Level};
 
 /// How long nothing is typed before it counts.
 const PAUSE: Duration = Duration::from_millis(900);
@@ -27,13 +28,22 @@ struct Of {
     note: gpui::EntityId,
     version: u64,
     part: Option<Range<usize>>,
+    /// How hard it is to read is wanted, and not how long it is.
+    level: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Found {
+    Count(Count, Option<Count>),
+    /// None for a language it can't judge, or too few words.
+    Level(Option<Level>),
 }
 
 #[derive(Default)]
 pub(super) struct Counts {
     /// What was counted, or is about to be.
     of: Option<Of>,
-    found: Option<(Count, Option<Count>)>,
+    found: Option<Found>,
     work: Option<Task<()>>,
     /// The numbers, as they come and go.
     line: There<SharedString>,
@@ -54,7 +64,7 @@ impl Counts {
             self.work = None;
             return None;
         };
-        let before = before.filter(|before| before.note == now.note);
+        let before = before.filter(|before| before.note == now.note && before.level == now.level);
         let Some(before) = before else {
             self.found = None;
             return Some(Duration::ZERO);
@@ -64,8 +74,10 @@ impl Counts {
             return Some(PAUSE);
         }
         // Still waiting for the typing to pause.
-        let Some((_, part)) = &mut self.found else {
-            return Some(PAUSE);
+        let part = match &mut self.found {
+            Some(Found::Count(_, part)) => part,
+            Some(Found::Level(_)) => return None,
+            None => return Some(PAUSE),
         };
         if now.part.is_none() {
             *part = None;
@@ -79,8 +91,7 @@ impl Counts {
 impl Workspace {
     #[cfg(test)]
     pub(super) fn counted(&self) -> Option<SharedString> {
-        let (all, part) = self.counts.found?;
-        Some(says(self.settings.word_count, all, part))
+        says(self.settings.word_count, self.counts.found?)
     }
 
     pub(super) fn counts_shown(&self) -> bool {
@@ -90,13 +101,15 @@ impl Workspace {
     /// Counts again if the page isn't what was counted.
     fn keep_count(&mut self, cx: &mut Context<Self>) {
         let note = self.note.as_ref().filter(|_| self.counts_shown());
+        let level = self.settings.word_count == Counting::ReadingLevel;
         let now = note.map(|note| {
             let editor = note.editor.read(cx);
             let part = editor.selected();
             Of {
                 note: note.editor.entity_id(),
                 version: editor.version(),
-                part: (!part.is_empty()).then_some(part),
+                part: (!part.is_empty() && !level).then_some(part),
+                level,
             }
         });
         let Some(wait) = self.counts.hold(now) else {
@@ -109,7 +122,13 @@ impl Workspace {
             let counted = this.update(cx, |this, cx| {
                 let (of, note) = (this.counts.of.clone()?, this.note.as_ref()?);
                 let text = note.editor.read(cx).text().clone();
-                Some(cx.background_spawn(async move { count::count(text, of.part) }))
+                Some(cx.background_spawn(async move {
+                    if of.level {
+                        return Found::Level(reading::level(&text.to_string()));
+                    }
+                    let (all, part) = count::count(text, of.part);
+                    Found::Count(all, part)
+                }))
             });
             let Ok(Some(counted)) = counted else { return };
             let found = counted.await;
@@ -131,7 +150,7 @@ impl Workspace {
     ) -> Option<(Option<AnyElement>, AnyElement)> {
         self.keep_count(cx);
         let what = self.settings.word_count;
-        let line = self.counts.found.map(|(all, part)| says(what, all, part));
+        let line = self.counts.found.and_then(|found| says(what, found));
         let line = line.filter(|_| self.counts_shown());
         if line.is_some() && !self.counts.line.is_there() {
             self.counts.times += 1;
@@ -195,7 +214,12 @@ impl Workspace {
 }
 
 /// "1,204 words", and "12 of 1,204 words" when some of them are selected.
-pub(super) fn says(what: Counting, all: Count, part: Option<Count>) -> SharedString {
+/// How hard it is to read is a few words, or nothing.
+pub(super) fn says(what: Counting, found: Found) -> Option<SharedString> {
+    let (all, part) = match found {
+        Found::Count(all, part) => (all, part),
+        Found::Level(level) => return level.map(|level| level.says().into()),
+    };
     let some = |of: fn(&Count) -> usize, one: &str| {
         let all = of(&all);
         let part = part
@@ -206,13 +230,13 @@ pub(super) fn says(what: Counting, all: Count, part: Option<Count>) -> SharedStr
     };
     let words = || some(|count| count.words, "word");
     let characters = || some(|count| count.characters, "character");
-    match what {
-        Counting::Off => String::new(),
+    let says = match what {
+        Counting::Off | Counting::ReadingLevel => return None,
         Counting::Words => words(),
         Counting::Characters => characters(),
         Counting::Both => format!("{}, {}", characters(), words()),
-    }
-    .into()
+    };
+    Some(says.into())
 }
 
 /// "12,345".

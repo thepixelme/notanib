@@ -4,7 +4,7 @@
 
 use crate::config::Pasting;
 use crate::editor::*;
-use crate::keys::{EnterFullScreen, Minimize, Quit};
+use crate::keys::{CloseWindow, EnterFullScreen, Minimize, Quit};
 use crate::workspace::*;
 use gpui::Action;
 
@@ -82,6 +82,8 @@ macro_rules! command {
 const MAC: bool = cfg!(target_os = "macos");
 const FULL_SCREEN: [&str; 1] = [if MAC { "ctrl+main+f" } else { "f11" }];
 // Where they aren't a Mac's own, the keys that Windows and Linux know them by.
+/// On a Mac from anywhere, whatever program is in front. See ready.rs.
+const NEW_THOUGHT: &[&str] = if MAC { &["ctrl+shift+space"] } else { &[] };
 const PALETTE: &[&str] = if MAC {
     &["main+shift+p"]
 } else {
@@ -132,7 +134,8 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("normal-size", "Normal Size", "zoom reset font text", Anywhere, Nothing, ZoomReset, ["main+0"]),
         command!("full-screen", "Full Screen", "window", Anywhere, Nothing, EnterFullScreen, FULL_SCREEN),
         command!("minimize", "Minimize", "window", Anywhere, Nothing, Minimize, ["main+m"]),
-        command!(fixed "quit", "Quit notanib", "close exit", Anywhere, Nothing, Quit, ["main+q", "main+w"]),
+        command!(fixed "close-window", "Close Window", "", Anywhere, Nothing, CloseWindow, ["main+w"]),
+        command!(fixed "quit", "Quit notanib", "close exit", Anywhere, Nothing, Quit, ["main+q"]),
     ]),
     ("View", &[
         command!("toggle-focus", "Toggle Focus Mode", "distraction free", Notes, Folder, ToggleFocus, ["main+shift+e"]),
@@ -148,6 +151,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
     ]),
     ("Notes", &[
         command!("new-note", "New Note", "create file", Notes, Nothing, NewNote, ["main+n"]),
+        command!("new-thought", "New Thought", "quick capture jot slip paper", Anywhere, Nothing, NewThought, NEW_THOUGHT),
         command!("new-from-template", "New from Template\u{2026}", "meeting project journal start", Notes, Folder, NewFromTemplate, ["main+shift+n"]),
         command!("today", "Today's Journal Entry", "daily note diary date", Notes, Folder, OpenToday, ["main+j"]),
         command!("open-folder", "Open Folder\u{2026}", "file", Notes, Nothing, OpenFolder, ["main+o"]),

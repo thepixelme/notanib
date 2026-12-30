@@ -182,6 +182,11 @@ impl Keys {
         written[..held].replace('+', "-") + &self.key
     }
 
+    /// What is held down and the key itself, for what isn't GPUI.
+    pub fn parts(&self) -> (Modifiers, &str) {
+        (self.modifiers, &self.key)
+    }
+
     /// As the system's own menus show them.
     pub fn shown(&self) -> String {
         let named = NAMED.iter().find(|(name, ..)| *name == self.key);

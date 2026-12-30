@@ -26,6 +26,9 @@ unicode-segmentation = "1.14.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 # The version GPUI uses, for one missing piece. See tell_readers_about_focus.
 accesskit_macos = "0.26.3"
+# The shortcut that works in every program, and the icon in the menu bar.
+global-hotkey = "0.11.0"
+tray-icon = { version = "0.29.0", default-features = false }
 
 [features]
 # Lets scripts/measure.py time typing in the real window. See docs/PERFORMANCE.md.

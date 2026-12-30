@@ -319,3 +319,21 @@ With the bar, a window that wide now has two more things in it. Dragging the edg
 | Marks in every word | 1.94 / 2.40 | 1.96 / 2.50 |
 
 The fifth of a millisecond is the search field and the views, which are now in every frame. The start is the same, 211 before and 209 after. The fonts add 3 MB to the program.
+
+## After quick capture
+
+2026-12-29, in the real window, nobody at the Mac. Before is the build without the global shortcut and the menu bar icon. The owner agreed to both if they slow nothing down.
+
+| | Before | After |
+| --- | ---: | ---: |
+| First frame, median of ten | 181 ms | 181 ms |
+| Idle for 20 seconds, three times | 0, 0, 0% | 0.05, 0, 0% |
+| Memory at rest (footprint) | 65 MB | 67 MB |
+| The program | 17.3 MB | 17.9 MB |
+| A key in 10 KB, p50 / p99, two runs | 0.35 / 2.50, 0.38 / 2.52 ms | 0.35 / 2.46, 0.35 / 1.79 ms |
+| Drawing its frame | 1.84 / 2.80, 1.95 / 3.16 ms | 1.84 / 3.10, 2.06 / 3.89 ms |
+| A key in 1 MB | 0.34 / 0.68, 0.34 / 0.78 ms | 0.34 / 0.84, 0.34 / 0.82 ms |
+
+The differences between the two are no larger than between two runs of one. The icon and the shortcut are set up a quarter of a second after the first frame, so that the window doesn't wait for them.
+
+A slip is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as the word count is.

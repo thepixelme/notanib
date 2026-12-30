@@ -57,11 +57,12 @@ const PASTINGS: [Choice<Pasting>; 2] = [
         Pasting::MatchStyle,
     ),
 ];
-const COUNTINGS: [(&str, Option<&Icon>, Counting); 4] = [
+const COUNTINGS: [(&str, Option<&Icon>, Counting); 5] = [
     ("Off", None, Counting::Off),
     ("Words", None, Counting::Words),
     ("Characters", None, Counting::Characters),
     ("Both", None, Counting::Both),
+    ("Reading level", None, Counting::ReadingLevel),
 ];
 const LENGTHS: [(&str, f32); 3] = [("Short", 60.), ("Medium", 75.), ("Long", 93.)];
 
@@ -955,7 +956,11 @@ impl Workspace {
                 this.change_settings(window, cx, |settings| settings.word_count = what);
             },
         );
-        line("Word Count", Some("At the foot of the page."), theme)
+        let says = match self.settings.word_count {
+            Counting::ReadingLevel => "At the foot of the page, for notes in English.",
+            _ => "At the foot of the page.",
+        };
+        line("Word Count", Some(says), theme)
             .border_b_1()
             .border_color(theme.line)
             .child(tray)
@@ -1142,6 +1147,8 @@ impl Workspace {
         set: fn(&mut Self, T, &mut Window, &mut Context<Self>),
     ) -> impl IntoElement + use<T, N> {
         let mark = Mark::default();
+        // Five have to fit the smallest window.
+        let side = if N > 4 { 6. } else { 11. };
         let current = choices.iter().find(|(.., value)| *value == now);
         let current = current.map_or("", |(name, ..)| *name);
         let choices = choices.into_iter().enumerate();
@@ -1175,7 +1182,7 @@ impl Workspace {
                 .items_center()
                 .gap(px(7.))
                 .h(px(32.))
-                .px(px(11.))
+                .px(px(side))
                 .rounded(px(7.))
                 .whitespace_nowrap()
                 .cursor_pointer()

@@ -168,6 +168,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The system wouldn't give us the keys for a thought from anywhere.
+    pub fn keys_taken(&mut self, keys: &str, cx: &mut Context<Self>) {
+        let text = format!(
+            "Another program uses {keys}, so it can\u{2019}t bring you a slip of paper. \
+             You can give New Thought another shortcut in Settings."
+        );
+        self.message = Some((About::Shortcuts, text.into()));
+        cx.notify();
+    }
+
     /// The file may have been changed while another program was in front.
     pub(super) fn reload_shortcuts(&mut self, cx: &mut Context<Self>) {
         let there = Shortcuts::load(&self.paths.shortcuts);

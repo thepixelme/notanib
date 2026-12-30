@@ -41,6 +41,7 @@ mod pictures;
 mod rows;
 mod settings;
 mod sidebar;
+pub mod slip;
 mod tabs;
 mod templates;
 mod title_bar;
@@ -91,6 +92,9 @@ actions!(
         ShowFolderOrTag,
         MoveNote,
         OpenToday,
+        NewThought,
+        KeepThought,
+        CloseSlip,
         NewFromTemplate,
         SaveAsTemplate,
         EditTemplate,
@@ -535,6 +539,11 @@ impl Workspace {
         }
         this.find_kept(cx);
         this
+    }
+
+    /// What a slip of paper has to know.
+    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool) {
+        (self.paths.clone(), self.folder.clone(), !self.state.source)
     }
 
     /// Says something went wrong. While the note is in trouble its own notice is
@@ -2712,5 +2721,7 @@ mod settings_tests;
 
 #[cfg(test)]
 mod sidebar_tests;
+#[cfg(test)]
+mod slip_tests;
 #[cfg(test)]
 mod templates_tests;

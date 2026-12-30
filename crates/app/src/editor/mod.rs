@@ -19,8 +19,8 @@ use crate::config::{Pasting, Typography};
 use crate::motion::{self, Moving};
 use crate::theme::Theme;
 use crate::workspace::ShowContextMenu;
-pub use element::Page;
 use element::{EditorElement, Frame, Shaper};
+pub use element::{Page, SLIP_EDGE};
 pub use format::Styles;
 use gpui::{
     App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
@@ -290,6 +290,8 @@ pub struct Editor {
     highlights: Highlights,
     parsing: Option<Task<()>>,
     mode: Mode,
+    /// It is written on a slip of paper, not on a page.
+    slip: bool,
     /// There is nothing on screen but the page.
     quiet: bool,
     /// Towards the higher margin that goes with it.
@@ -360,6 +362,38 @@ impl Editor {
         editor
     }
 
+    /// A few words on a slip of paper, which is as high as they are.
+    pub fn slip(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self::note(Rope::from(text), window, cx);
+        editor.slip = true;
+        editor.label = "Thought".into();
+        editor.selection = Selection::caret(text.len());
+        editor
+    }
+
+    /// How high its text is on a page this wide, up to `most`.
+    pub fn height_on(&self, width: Pixels, most: Pixels, window: &Window, cx: &App) -> Pixels {
+        let shaper = element::Shaper::new(self, size(width, most), window, cx);
+        let mut height = px(0.);
+        for line in 0..self.buffer.line_count() {
+            height += self.line_height(line, &shaper, window);
+            if height >= most {
+                return most;
+            }
+        }
+        height
+    }
+
+    /// Adds to the end, whatever the writer is doing meanwhile. One undo takes
+    /// it back.
+    pub fn add_at_end(&mut self, text: &str, cx: &mut Context<Self>) {
+        let end = self.buffer.len();
+        let edit =
+            self.buffer
+                .replace(end..end, text, Merge::Never, self.selection, self.selection);
+        self.edited(&edit, cx);
+    }
+
     pub fn field(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::new(Buffer::new(Rope::from(text)), Mode::Field, window, cx);
         editor.label = "Name".into();
@@ -400,6 +434,7 @@ impl Editor {
             highlights: Highlights::default(),
             parsing: None,
             mode,
+            slip: false,
             quiet: false,
             air: Moving::at(0.),
             air_now: 0.,
@@ -1363,11 +1398,13 @@ impl Editor {
             }
         }
 
-        // Let the last line rise to the middle of the view and no further.
+        // Let the last line rise to the middle of the view and no further. A slip
+        // is as high as its words, and shows the last of them at its foot.
         let last = self.buffer.line_count() - 1;
+        let below = if self.slip { view } else { view / 2. };
         let end = Scroll {
             line: last,
-            offset: height(self, last) - view / 2.,
+            offset: height(self, last) - below,
         };
         let fits = last < (view / (shaper.line_height * element::BLOCK_SCALE)) as usize && {
             let total: Pixels = (0..=last)

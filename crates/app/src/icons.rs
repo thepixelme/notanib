@@ -90,6 +90,9 @@ pub const RIBBON: Icon = Icon {
     height: RIBBON_HEIGHT,
 };
 
+/// The ribbon and the nib, for the menu bar.
+pub const MENU_BAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M2.750 .5h12.500v17L9 14.900l-6.250 2.600zM9 2.700C9.300 5.400 12.300 6.800 12.300 9.700c0 1.600-.9 2.400-1.150 3.300h-4.300C6.600 12.100 5.700 11.300 5.700 9.700 5.700 6.800 8.700 5.400 9 2.700z"/><path d="M8.550 4.500h.9v4.100a1.250 1.250 0 1 1-.9 0z"/></svg>"#;
+
 pub fn icon(icon: &Icon, color: Hsla) -> Svg {
     svg()
         .data(icon.data.as_bytes())

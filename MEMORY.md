@@ -71,7 +71,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **A right-click menu, kept short and easy to add to** (the owner, 2026-12-29). What is in it was approved item by item: [DESIGN](docs/DESIGN.md#the-right-click-menu). Searching the web from it was left out, since the app sends nothing out.
 - **Paste is plain text unless the writer chooses otherwise** (the owner, 2026-12-29). The other way is always in the right-click menu. Plain means the same for what was copied inside notanib.
 - **Settings are laid out like a page of contents** (the owner, 2026-12-29), with Appearance and Editing on the left. What Paste does is called *Default Pasting* and must stay low, since more controls will come to Editing.
-- **The word count is at the foot of the page, and off unless the writer turns it on** (the owner, 2026-12-29). They choose words, characters or both. The foot shows just that, with nothing to press.
+- **The word count is at the foot of the page, and off unless the writer turns it on** (the owner, 2026-12-29). They choose words, characters or both. The foot shows just that, with nothing to press. A reading level is one more choice there, in plain words and for English only (the owner, the same day).
+- **A thought goes on a slip of paper, from any program** (the owner, 2026-12-29), and the nib is in the menu bar. The app outlives its window only while the nib is there: nobody may be left with an app they can't see or quit. ⌃⇧N in the mock-up became ⌃⇧Space, because it selects text on every Mac: [QUICK-CAPTURE](docs/QUICK-CAPTURE.md#the-shortcut).
 - **The three views are tabs that can be dragged** (the owner, 2026-12-29): Index tabs by default, Side tabs in Settings, one order for both. This ended the hold on the list's design.
 
 ## Learned the hard way
@@ -108,3 +109,5 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - A Mac's menu shows any key bound to its command, even one that only works in some place. A bare key such as Return needs an action of its own (`NextFound` in `keys.rs`).
 - macOS tells an app without translations that it is in English, whatever language its owner reads. `dates.rs` asks for their first language itself, and uses the system's own locale only when it is the same language, because that one has their other choices in it, such as a 24-hour clock (2026-12-29).
 - Templates are left out of the library, so search, tags and ⌘P don't know them. Anything new that goes through `self.notes` has to ask `is_listed` (2026-12-29).
+- The window can now be opened twice in one run. Anything done once for each program run must say so: adding the focus forwarder a second time panicked (2026-12-29). `NOTANIB_BENCH_THOUGHT=1` with the `profiler` feature closes and reopens the window by itself.
+- Copying a new build over a program that has run leaves macOS a broken signature, and it is killed without a word. Delete the old file first.

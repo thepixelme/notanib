@@ -1,4 +1,4 @@
-use super::counting::says;
+use super::counting::{Found, says};
 use super::sidebar_tests::come_to_rest;
 use super::tests::Desk;
 use super::*;
@@ -28,7 +28,7 @@ fn pause(cx: &mut VisualTestContext) {
 #[test]
 fn numbers_are_easy_to_read() {
     let some = |words, characters| Count { words, characters };
-    let said = |what, all, part| says(what, all, part).to_string();
+    let said = |what, all, part| says(what, Found::Count(all, part)).unwrap().to_string();
     assert_eq!(said(Counting::Words, some(1, 4), None), "1 word");
     assert_eq!(said(Counting::Words, some(0, 0), None), "0 words");
     let (all, part) = (some(1_204, 1_006_012), Some(some(1, 60)));
@@ -95,4 +95,24 @@ async fn numbers_come_and_go_and_then_nothing_is_drawn(cx: &mut TestAppContext) 
         assert!((5..=40).contains(&frames), "{what:?}: {frames}");
         assert_eq!(come_to_rest(cx), 0, "{what:?}");
     }
+}
+
+#[gpui::test]
+async fn a_reading_level_is_only_for_english(cx: &mut TestAppContext) {
+    let english = "The cat sat on the mat and it was happy. ".repeat(5);
+    let vietnamese = "Một buổi sáng yên tĩnh, tôi mở trang giấy trắng. ".repeat(5);
+    let files = [("a.md", english.as_str()), ("b.md", &vietnamese)];
+    let (desk, cx) = Desk::open(&files, cx);
+    desk.show("a.md", cx);
+    show(&desk, cx, Counting::Words);
+    assert_eq!(line(&desk, cx).unwrap(), "50 words");
+    show(&desk, cx, Counting::ReadingLevel);
+    assert_eq!(line(&desk, cx).unwrap(), "Very easy to read");
+    cx.simulate_keystrokes("cmd-a");
+    pause(cx);
+    assert_eq!(line(&desk, cx).unwrap(), "Very easy to read");
+    desk.show("b.md", cx);
+    assert_eq!(line(&desk, cx), None);
+    show(&desk, cx, Counting::Words);
+    assert_eq!(line(&desk, cx).unwrap(), "50 words");
 }

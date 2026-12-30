@@ -852,6 +852,12 @@ impl EditorElement {
     }
 }
 
+/// The writing on a slip of paper, the same whatever size the page has.
+const SLIP_SIZE: Pixels = px(20.);
+const SLIP_LINE: Pixels = px(30.);
+/// Beside its words, for what hangs there.
+pub const SLIP_EDGE: Pixels = px(24.);
+
 /// Where the words go in a window.
 pub struct Page {
     pub width: Pixels,
@@ -914,7 +920,16 @@ impl Shaper {
         let available = view.width;
         let mut typography = Typography::get(cx);
         let theme = Theme::get(cx);
+        if editor.slip {
+            typography.size = SLIP_SIZE;
+            typography.line_height = SLIP_LINE;
+        }
         let (width, character, line_height, top_margin) = match editor.mode {
+            Mode::Note if editor.slip => {
+                let page = Page::new(&typography, view, false, window);
+                let width = available - SLIP_EDGE * 2.;
+                (width, page.character, SLIP_LINE, px(0.))
+            }
             Mode::Note => {
                 let page = Page::new(&typography, view, editor.quiet, window);
                 (

@@ -4,6 +4,7 @@ use crate::commands::{self, Place};
 use crate::config::{Pasting, State, View};
 use crate::editor::*;
 use crate::finder::*;
+use crate::ready;
 use crate::shortcuts::Shortcuts;
 use crate::themes::Themes;
 use crate::workspace::*;
@@ -14,7 +15,15 @@ use std::rc::Rc;
 
 actions!(
     app,
-    [Quit, Hide, HideOthers, ShowAll, Minimize, EnterFullScreen]
+    [
+        Quit,
+        CloseWindow,
+        Hide,
+        HideOthers,
+        ShowAll,
+        Minimize,
+        EnterFullScreen
+    ]
 );
 
 /// Command on a Mac, Control elsewhere.
@@ -52,7 +61,28 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys(bindings);
     // After them, so that a field takes what it needs first.
     cx.bind_keys(fixed());
+    cx.bind_keys(on_a_slip());
     cx.set_global(shortcuts);
+    ready::follow_shortcuts(cx);
+}
+
+/// On a slip of paper, where few commands mean anything. A command may have the
+/// same keys everywhere else.
+fn on_a_slip() -> [KeyBinding; 10] {
+    const SLIP: Option<&str> = Some("Slip");
+    const THOUGHT: Option<&str> = Some("Slip > Editor");
+    [
+        KeyBinding::new("escape", CloseSlip, SLIP),
+        KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
+        KeyBinding::new(main_key!("enter"), KeepThought, SLIP),
+        KeyBinding::new(main_key!("enter"), KeepThought, THOUGHT),
+        KeyBinding::new("tab", FocusNext, SLIP),
+        KeyBinding::new("shift-tab", FocusPrevious, SLIP),
+        KeyBinding::new("tab", Indent, THOUGHT),
+        KeyBinding::new("shift-tab", Outdent, THOUGHT),
+        KeyBinding::new("ctrl-tab", FocusNext, SLIP),
+        KeyBinding::new("ctrl-shift-tab", FocusPrevious, SLIP),
+    ]
 }
 
 /// The keys that nobody changes: getting about in the text and in lists, and
@@ -287,6 +317,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
         Menu::new("notanib").items(app),
         Menu::new("File").items([
             MenuItem::action("New Note", NewNote),
+            MenuItem::action("New Thought", NewThought),
             MenuItem::action("New from Template\u{2026}", NewFromTemplate),
             MenuItem::action("Today's Journal Entry", OpenToday),
             MenuItem::action("Open Folder\u{2026}", OpenFolder),

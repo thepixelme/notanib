@@ -24,7 +24,8 @@ const TEMPLATE: &str = "\
 # What Paste does with formatted words: \"plain\" or \"match-style\".
 # paste = \"plain\"
 
-# What the foot of the page counts: \"off\", \"words\", \"characters\" or \"both\".
+# What the foot of the page counts: \"off\", \"words\", \"characters\", \"both\"
+# or, for notes in English, \"reading-level\".
 # word-count = \"off\"
 ";
 
@@ -40,7 +41,7 @@ pub struct Settings {
     pub word_count: Counting,
 }
 
-/// What the foot of the page counts.
+/// What is at the foot of the page.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Counting {
@@ -49,6 +50,8 @@ pub enum Counting {
     Words,
     Characters,
     Both,
+    /// How hard it is to read, if it is in English.
+    ReadingLevel,
 }
 
 impl Counting {
@@ -58,6 +61,7 @@ impl Counting {
             Self::Words => "words",
             Self::Characters => "characters",
             Self::Both => "both",
+            Self::ReadingLevel => "reading-level",
         }
     }
 }
@@ -459,7 +463,7 @@ impl State {
     }
 }
 
-fn write(path: &Path, text: &str) -> io::Result<()> {
+pub fn write(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -475,6 +479,8 @@ pub struct Paths {
     pub themes: PathBuf,
     pub state: PathBuf,
     pub recovery: PathBuf,
+    /// The words on a slip of paper that was put away before they were saved.
+    pub thought: PathBuf,
 }
 
 impl Global for Paths {}
@@ -498,6 +504,7 @@ impl Paths {
             themes: config.join("themes"),
             state: data.join("state.toml"),
             recovery: data.join("recovery"),
+            thought: data.join("thought.toml"),
         }
     }
 }

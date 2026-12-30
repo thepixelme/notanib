@@ -57,6 +57,69 @@ pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update(crate::quit);
 }
 
+/// Brings a slip of paper with the window open and then without it, writes on it
+/// and saves, and prints how long it took to be drawn and what is left open.
+pub async fn think(cx: &mut AsyncApp) {
+    let wait = |ms: u64, cx: &AsyncApp| cx.background_executor().timer(Duration::from_millis(ms));
+    wait(3000, cx).await;
+    for round in ["open", "closed"] {
+        let started = Instant::now();
+        cx.update(crate::ready::think);
+        let slip = loop {
+            let slip = cx.update(|cx| {
+                let mut all = cx.windows().into_iter();
+                all.find(|window| window.downcast::<crate::workspace::slip::Slip>().is_some())
+            });
+            if let Some(slip) = slip {
+                break slip;
+            }
+            wait(1, cx).await;
+        };
+        let drawn = Rc::new(Cell::new(None));
+        let _ = slip.update(cx, |_, window, _| {
+            let drawn = drawn.clone();
+            window.on_next_frame(move |_, _| drawn.set(Some(started.elapsed())));
+        });
+        // Nothing is drawn while the screen is off or locked.
+        while drawn.get().is_none() && started.elapsed() < Duration::from_secs(3) {
+            wait(1, cx).await;
+        }
+        wait(1000, cx).await;
+        let press = |key: &'static str, cx: &mut AsyncApp| {
+            let key = Keystroke::parse(key).expect("a key");
+            let _ = slip.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+        };
+        let active = slip.update(cx, |_, window, _| window.is_window_active());
+        for key in ["o", "n", "e", "cmd-enter"] {
+            press(key, cx);
+            wait(100, cx).await;
+        }
+        wait(1500, cx).await;
+        let left = cx.update(|cx| cx.windows().len());
+        println!(
+            "thought, window {round}: drawn after {:.0} ms, has the keyboard {:?}, windows left {left}",
+            drawn.get().unwrap_or_default().as_secs_f64() * 1e3,
+            active.unwrap_or(false),
+        );
+        let desk = cx.update(|cx| crate::ready::desk(cx));
+        if let Some(desk) = desk {
+            let _ = desk.update(cx, |desk, window, cx| {
+                if desk.closing(window, cx) {
+                    window.remove_window();
+                }
+            });
+        }
+        wait(9000, cx).await;
+        let left = cx.update(|cx| cx.windows().len());
+        println!("thought, later: windows {left}");
+    }
+    cx.update(|cx| crate::ready::open(None, cx));
+    wait(1500, cx).await;
+    let back = cx.update(|cx| crate::ready::desk(cx).is_some());
+    println!("thought, opened again: {back}");
+    cx.update(crate::quit);
+}
+
 /// Looks for a phrase in all the notes, as `NOTANIB_BENCH_FIND` has it, and
 /// prints how long each letter took to find what it finds.
 pub async fn find(

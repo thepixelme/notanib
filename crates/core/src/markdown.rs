@@ -349,7 +349,7 @@ pub fn highlight(text: &str) -> Highlights {
 
 /// The length of what other programs keep about a note at its very start,
 /// between two lines of `---`. Nothing, unless it looks like that.
-fn front_matter(text: &str) -> usize {
+pub fn front_matter(text: &str) -> usize {
     let mut lines = text.split_inclusive('\n');
     let first = lines.next().unwrap_or_default();
     if first.trim_end() != "---" {

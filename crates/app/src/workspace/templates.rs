@@ -4,6 +4,7 @@ use super::organise::is_inside;
 use super::*;
 use crate::dates;
 use crate::finder::{Kind, Template};
+use notanib_core::capture;
 use notanib_core::templates::{self, BUILT_IN, DAY, JOURNAL, is_for_templates};
 
 /// Whether a note is one of those that were written, and not only one to start
@@ -33,17 +34,33 @@ impl Workspace {
         };
         let day = dates::file_name();
         // On screen already, even if its file is gone: then its words are here.
-        let open = self.note.as_ref().map(|note| note.path.clone());
-        let is_today = |path: &PathBuf| {
-            let journal = path.parent().filter(|it| it.parent() == Some(&root));
-            let journal = journal.and_then(Path::file_name);
-            store::title(path) == day && journal.is_some_and(|it| it.eq_ignore_ascii_case(JOURNAL))
-        };
-        if let Some(path) = open.filter(is_today) {
+        if let Some(path) = self.today_on_screen(&day) {
             return self.open_note(&path, window, cx);
         }
         let make = move || templates::open_day(&root, &day, &dates::now());
         self.start("Can't open today's entry", make, window, cx);
+    }
+
+    /// The entry for a day, if it is the note that is open.
+    fn today_on_screen(&self, day: &str) -> Option<PathBuf> {
+        let root = self.folder.as_deref()?;
+        let path = &self.note.as_ref()?.path;
+        let journal = path.parent().filter(|it| it.parent() == Some(root))?;
+        let is_journal = journal.file_name()?.eq_ignore_ascii_case(JOURNAL);
+        (is_journal && store::title(path) == day).then(|| path.clone())
+    }
+
+    /// Adds a thought to today's entry while that is open, where it can be
+    /// undone and meets whatever isn't saved yet. False if it isn't open.
+    pub(super) fn add_to_today(&mut self, words: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
+        let path = self.today_on_screen(&dates::file_name())?;
+        let editor = &self.note.as_ref()?.editor;
+        editor.update(cx, |editor, cx| {
+            let added = capture::addition(editor.text(), words, &dates::now());
+            editor.add_at_end(&added, cx);
+        });
+        self.save(cx);
+        Some(path)
     }
 
     /// Makes a note away from the window's thread, then opens it.

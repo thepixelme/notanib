@@ -20,12 +20,14 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `format` | Changing styles, lists, links and code, as edits to the Markdown |
 | `case` | Changing capitals, and leaving marks and addresses alone |
 | `count` | Counting words and characters as a reader would |
+| `reading` | How hard a note in English is to read |
 | `html` | Turning HTML from other programs into Markdown |
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
 | `library` | What every note says, in memory: searching, ranking, tags |
 | `templates` | [Notes to start from](TEMPLATES.md), and the entry for a day |
+| `capture` | A thought from a slip of paper, as a note or at the end of a day |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `watch` | Telling us the folder changed |
@@ -35,9 +37,11 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | Module | Owns |
 | --- | --- |
 | `main` | Start, window, quit |
+| `ready` | What works while the window is closed: the shortcut in every program, the menu bar, the way back |
 | `workspace` | The open folder and note, saving, conflicts, the list |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/templates` | Today's entry, and [notes from templates](TEMPLATES.md). The files are core's `templates` |
+| `workspace/slip` | [The slip of paper](QUICK-CAPTURE.md), a window of its own, and the line that says what became of it |
 | `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
 | `workspace/sidebar` | The list: search, the three views, its keys |
 | `workspace/tabs` | The tabs of the three views: both styles, dragging, their order |
@@ -45,7 +49,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/rows` | How the list goes from one order to the next |
 | `workspace/format_bar` | The formatting bar, the strip for a link, and switching views |
 | `workspace/context_menu` | The right-click menu. `commands` is the whole list: a new command is one line there |
-| `workspace/counting` | The word count at the foot of the page |
+| `workspace/counting` | The word count or the reading level at the foot of the page |
 | `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
@@ -96,9 +100,11 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `settings.toml`, `shortcuts.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
-| `state.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
+| `state.toml`, `thought.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
 The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, its open folders and the bookmarks are in `state.toml`, since `settings.toml` is only about type and pasting.
+
+`thought.toml` holds the words on a slip of paper that aren't in a note yet.
 
 `shortcuts.toml` holds only [the shortcuts someone changed](SHORTCUTS.md), and is written the same way.
 
