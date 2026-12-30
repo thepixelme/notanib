@@ -25,7 +25,7 @@ Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checke
 | `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |
 | `log`, `env_logger` | Diagnostics, printed locally | MIT or Apache-2.0 | |
 
-The owner agreed to the last two on 2026-12-29 if they are well maintained and slow nothing down. Both come from the Tauri project: eleven million and thirty million downloads, releases in every one of the last three months, work within the last week. They have 66 and 57 open issues, mostly about Linux and Windows. They bring four more small crates: `muda` from the same project, `keyboard-types`, `dpi` and `crossbeam-channel`. [What they cost](PERFORMANCE.md#after-quick-capture). The icon has to be made and dropped on the main thread, and `ready.rs` keeps it there.
+The owner agreed to the last two on 2026-12-29 if they are well maintained and slow nothing down. Both come from the Tauri project: eleven million and thirty million downloads, releases in every one of the last three months, work within the last week. They have 66 and 57 open issues, mostly about Linux and Windows. They bring four more small crates: `muda` from the same project, `keyboard-types`, `dpi` and `crossbeam-channel`. [What they cost](PERFORMANCE.md#after-quick-note). The icon has to be made and dropped on the main thread, and `ready.rs` keeps it there.
 
 For tests only: `proptest`, `tempfile`.
 

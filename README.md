@@ -24,7 +24,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
 - Opens each note where you left it.
 - Starts a blank note, or one from [a template](docs/TEMPLATES.md): a journal page, a meeting, a project or your own. An empty note can still take a template.
-- Takes down a thought from any program with `⌃⇧Space` on a Mac, [on a slip of paper](docs/QUICK-CAPTURE.md), and waits in the menu bar when its window is closed.
+- Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` on a Mac, and waits in the menu bar when its window is closed.
 - Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
@@ -64,7 +64,7 @@ It has no telemetry and never uses the network.
 | `⌘]`, `⌘[` | Move a list item in, out |
 | `⌘N` | New note |
 | `⇧⌘N` | Choose a template for a new note |
-| `⌃⇧Space` (Mac) | A slip of paper for a thought, from any program |
+| `⌃⇧Space` (Mac) | Quick Note, from any program |
 | `⌥⌘\` | Two notes side by side, or one again |
 | `⌥⌘←`, `⌥⌘→` | Write on the left page, the right page |
 | `⌘T` | Open a note in a new tab |
@@ -122,7 +122,7 @@ Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from you
 
 ## Read more
 
-[Vision](docs/VISION.md) · [Design](docs/DESIGN.md) · [Quick capture](docs/QUICK-CAPTURE.md) · [Themes](docs/THEMES.md) · [Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Audit](docs/EXPERIENCE-AUDIT.md) · [Dependencies](docs/DEPENDENCIES.md)
+[Vision](docs/VISION.md) · [Design](docs/DESIGN.md) · [Quick Note](docs/QUICK-NOTE.md) · [Themes](docs/THEMES.md) · [Contributing](CONTRIBUTING.md) · [Plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Editor](docs/EDITOR.md) · [Performance](docs/PERFORMANCE.md) · [Audit](docs/EXPERIENCE-AUDIT.md) · [Dependencies](docs/DEPENDENCIES.md)
 
 ## Licence
 

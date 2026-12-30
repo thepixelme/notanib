@@ -140,8 +140,8 @@ pub(crate) fn open_desk(open: Option<PathBuf>, then: Option<Box<dyn Action>>, cx
                 }
             } else if let Ok(keys) = std::env::var("NOTANIB_BENCH_PRESS") {
                 bench::press(window.into(), &keys, cx).await;
-            } else if std::env::var_os("NOTANIB_BENCH_THOUGHT").is_some() && started_first {
-                bench::think(cx).await;
+            } else if std::env::var_os("NOTANIB_BENCH_QUICK_NOTE").is_some() && started_first {
+                bench::quick_note(cx).await;
             } else if std::env::var_os("NOTANIB_BENCH_WALK").is_some() {
                 bench::walk(window.into(), cx).await;
             } else if let Ok(keys) = std::env::var("NOTANIB_BENCH_KEYS") {

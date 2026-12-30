@@ -874,7 +874,7 @@ impl EditorElement {
     }
 }
 
-/// The writing on a slip of paper, the same whatever size the page has.
+/// The writing in a Quick Note, the same whatever size the page has.
 const SLIP_SIZE: Pixels = px(20.);
 const SLIP_LINE: Pixels = px(30.);
 /// Beside its words, for what hangs there.

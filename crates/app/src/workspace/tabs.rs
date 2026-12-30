@@ -652,7 +652,7 @@ impl Workspace {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    this.hold_tab(view, event.position, window, cx);
+                    this.hold_tab(view, event.position, cx);
                 }),
             )
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -702,14 +702,8 @@ impl Workspace {
         })
     }
 
-    fn hold_tab(
-        &mut self,
-        view: View,
-        from: Point<Pixels>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let at = self.strip_now().spots[view as usize].now(window, cx).0;
+    fn hold_tab(&mut self, view: View, from: Point<Pixels>, cx: &mut Context<Self>) {
+        let at = self.strip_now().spots[view as usize].0.here(cx) * UNIT;
         self.tabs.dragged = false;
         self.tabs.held = Some(Held {
             view,

@@ -35,6 +35,9 @@ const TEMPLATE: &str = "\
 
 # How numbers are written: \"1,234.5\" or \"1.234,5\".
 # number-format = \"1,234.5\"
+
+# What a Quick Note starts with: \"blank\", or the file of a template.
+# quick-note-template = \"blank\"
 ";
 
 /// A line in the file that means nothing here is left as it is. It may be from an
@@ -51,7 +54,12 @@ pub struct Settings {
     pub writing_statistics: Statistics,
     pub date_format: DateFormat,
     pub number_format: NumberFormat,
+    /// The key of a template, or `BLANK`.
+    pub quick_note_template: String,
 }
+
+/// No template. One always has the ending of its file.
+pub const BLANK: &str = "blank";
 
 /// What the foot of the page says about a note: any of these, or nothing.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -159,6 +167,7 @@ impl Default for Settings {
             writing_statistics: Statistics::default(),
             date_format: DateFormat::default(),
             number_format: NumberFormat::default(),
+            quick_note_template: BLANK.into(),
         }
     }
 }
@@ -208,7 +217,7 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 9] {
+    fn lines(&self) -> [(&'static str, String); 10] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -223,6 +232,7 @@ impl Settings {
                 "number-format",
                 quoted(&self.number_format.key().to_owned()),
             ),
+            ("quick-note-template", quoted(&self.quick_note_template)),
         ]
     }
 }
@@ -290,7 +300,7 @@ fn renamed(text: &str) -> String {
 }
 
 /// Whether a line sets this.
-fn sets(line: &str, key: &str) -> bool {
+pub fn sets(line: &str, key: &str) -> bool {
     let rest = line.trim_start().strip_prefix(key);
     rest.is_some_and(|rest| rest.trim_start().starts_with('='))
 }
@@ -498,7 +508,7 @@ pub struct State {
     /// None is ours.
     pub sidebar_width: Option<f32>,
     /// The last choice between Markdown and the words as they are meant to
-    /// look, for the first tab and for a slip of paper. Each tab has its own.
+    /// look, for the first tab and for a Quick Note. Each tab has its own.
     pub source: bool,
     pub format_bar: bool,
     pub zoom: i32,
@@ -511,6 +521,9 @@ pub struct State {
     pub tab_style: TabStyle,
     /// The writer's own order. `views` has them all.
     pub tab_order: Vec<View>,
+    /// The keys of the templates, in the writer's own order. One that is gone
+    /// keeps its place, for it may come back.
+    pub template_order: Vec<String>,
     /// The notes with a ribbon. Only here, never in their files.
     pub bookmarks: Vec<PathBuf>,
     /// The folders that are open in the list.
@@ -598,8 +611,8 @@ pub struct Paths {
     pub themes: PathBuf,
     pub state: PathBuf,
     pub recovery: PathBuf,
-    /// The words on a slip of paper that was put away before they were saved.
-    pub thought: PathBuf,
+    /// The words of a Quick Note that was put away before they were saved.
+    pub quick_note: PathBuf,
 }
 
 impl Global for Paths {}
@@ -623,7 +636,7 @@ impl Paths {
             themes: config.join("themes"),
             state: data.join("state.toml"),
             recovery: data.join("recovery"),
-            thought: data.join("thought.toml"),
+            quick_note: data.join("quick-note.toml"),
         }
     }
 }
@@ -640,7 +653,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 9);
+        assert_eq!(uncommented.lines().count(), 10);
         Settings::parse(&uncommented).unwrap();
     }
 

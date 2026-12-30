@@ -320,7 +320,7 @@ With the bar, a window that wide now has two more things in it. Dragging the edg
 
 The fifth of a millisecond is the search field and the views, which are now in every frame. The start is the same, 211 before and 209 after. The fonts add 3 MB to the program.
 
-## After quick capture
+## After Quick Note
 
 2026-12-29, in the real window, nobody at the Mac. Before is the build without the global shortcut and the menu bar icon. The owner agreed to both if they slow nothing down.
 
@@ -336,7 +336,7 @@ The fifth of a millisecond is the search field and the views, which are now in e
 
 The differences between the two are no larger than between two runs of one. The icon and the shortcut are set up a quarter of a second after the first frame, so that the window doesn't wait for them.
 
-A slip is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as all the writing statistics are.
+It is on screen and has the keyboard about 60 ms after it is asked for, with the window open (63) or closed (59). The words of a reading level are counted on another thread after a pause, as all the writing statistics are.
 
 ## After two pages
 

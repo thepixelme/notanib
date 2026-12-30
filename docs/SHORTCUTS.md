@@ -43,7 +43,7 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Keyboard Shortcuts | ⌥⌘/ | ⌘K ⌘S | ⌘K ⌘S |
 | Toggle Sidebar | ⌘\ | ⌘B | ⌘B |
 | Choose a Template | ⇧⌘N | New window | New window |
-| New Thought, from any program | ⌃⇧Space | Words to finish with | Free on a Mac |
+| Quick Note, from any program | ⌃⇧Space | Words to finish with | Free on a Mac |
 | Timeline, Folders, Bookmarks | ⌘2, ⌘3, ⌘4 | Second to fourth pane | Second to fourth group |
 | Two Pages | ⌥⌘\ | ⌘\ splits | ⌘\ splits |
 | Left Page, Right Page | ⌥⌘←, ⌥⌘→ | Previous, next tab | Previous, next tab |
@@ -52,7 +52,7 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 | Close Tab, Close Window | ⌘W, ⇧⌘W | Same | Same |
 
 - ⌘B is bold and ⌘K is a link for anyone who writes, so the keys that start with them there can't be ours.
-- ⌃⇧Space works in every program: [how it was chosen](QUICK-CAPTURE.md#the-shortcut).
+- ⌃⇧Space works in every program: [how it was chosen](QUICK-NOTE.md#the-shortcut).
 - ⌘W closes the tab, or the window when only one note is open, as in a browser. ⇧⌘W always closes the window, and ⌘Q quits. Without a menu bar icon, as on Windows and Linux so far, both end the app.
 - ⇧⌘/ is the Help menu on a Mac. Ours is ⌥⌘/ instead.
 - ⇧⌘N is beside ⌘N, which starts a blank note, and there is only one window.

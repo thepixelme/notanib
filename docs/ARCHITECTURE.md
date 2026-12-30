@@ -27,7 +27,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
 | `library` | What every note says, in memory: searching, ranking, tags |
 | `templates` | [Notes to start from](TEMPLATES.md) |
-| `capture` | A thought from a slip of paper, as a note |
+| `quick_note` | What was jotted down in a Quick Note, as a note |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `watch` | Telling us the folder changed |
@@ -47,7 +47,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/offer` | The line on an empty note that offers the templates |
 | `workspace/strip` | The strip over a template on the page |
 | `workspace/options` | The rows, switches and small menus that Settings is made of |
-| `workspace/slip` | [The slip of paper](QUICK-CAPTURE.md), a window of its own, and the line that says what became of it |
+| `workspace/order` | The templates in Settings, and the writer's order of them |
+| `workspace/slip` | [Quick Note](QUICK-NOTE.md), a window of its own, and the line that says what became of it. `slip/start` is its template |
 | `workspace/title_bar` | The top row, the ribbon, Focus, showing and hiding the list |
 | `workspace/sidebar` | The list: search, the three views, its keys |
 | `workspace/tabs` | The tabs of the three views: both styles, dragging, their order |
@@ -109,11 +110,11 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `settings.toml`, `shortcuts.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
-| `state.toml`, `thought.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
+| `state.toml`, `quick-note.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, its open folders, the bookmarks, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
+The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, the order of the templates, its open folders, the bookmarks, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
 
-`thought.toml` holds the words on a slip of paper that aren't in a note yet.
+`quick-note.toml` holds the words of a Quick Note that aren't in a note yet.
 
 `shortcuts.toml` holds only [the shortcuts someone changed](SHORTCUTS.md), and is written the same way.
 

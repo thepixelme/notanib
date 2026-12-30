@@ -326,6 +326,22 @@ impl Theme {
         }
     }
 
+    /// A button that is filled, and the word on it.
+    pub fn button(self) -> (Hsla, Hsla) {
+        const CLEAR_WORD: f32 = 5.;
+        let (white, black) = (gpui::white().into(), gpui::black().into());
+        let color: Rgba = self.ribbon.into();
+        // A colour that is far too light for white has a dark word.
+        let word = if contrast(color, white) >= VISIBLE {
+            white
+        } else {
+            black
+        };
+        let away = if word == white { black } else { white };
+        let color = nudge(color, away, |color| contrast(color, word) >= CLEAR_WORD);
+        (color.into(), word.into())
+    }
+
     pub fn get(cx: &App) -> Self {
         *cx.global::<Self>()
     }

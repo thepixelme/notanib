@@ -1,4 +1,4 @@
-//! A thought jotted down from anywhere, as a note of its own.
+//! What was jotted down in a Quick Note, as a note of its own.
 
 use crate::store;
 use std::io;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// How long a title is at most, in characters. A file name holds 255 bytes.
 const LONGEST: usize = 60;
 
-/// Makes a note of a thought at the top of the folder, named after its first
+/// Makes a note of it at the top of the folder, named after its first
 /// words.
 pub fn as_note(root: &Path, words: &str) -> io::Result<PathBuf> {
     let text = words.trim_end().to_owned() + "\n";
@@ -37,7 +37,7 @@ fn without_lead(line: &str) -> &str {
     }
 }
 
-/// A name for the file of a thought, out of its first line with words.
+/// A name for its file, out of its first line with words.
 fn title(words: &str) -> String {
     let line = words
         .lines()
@@ -77,7 +77,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn a_thought_is_named_after_its_first_words() {
+    fn a_quick_note_is_named_after_its_first_words() {
         assert_eq!(title("Call the framer"), "Call the framer");
         assert_eq!(title("\n## **Mực** tím\nmore"), "Mực tím");
         assert_eq!(title("- [ ] buy ink"), "buy ink");

@@ -14,7 +14,13 @@ The line is no part of the note. It goes as soon as something is written, and a 
 
 ## Making and changing them
 
-**Settings, Templates** has them all, with *Change*, *Duplicate* and *Delete* beside each, and *New template…* under them. Any note can become one, too: **Save as Template**, in File and in the right-click menu.
+**Settings, Templates** has them all, with *Change*, *Duplicate* and *Delete* beside each, and *New template…* under them. Dragging a row by its dots or its name puts it elsewhere, and so do its arrows. From the keyboard, ⌥↑ and ⌥↓ move the row that has the focus. Esc puts a row that is being dragged back.
+
+That order is the order everywhere: ⇧⌘N, the plus, the line on an empty note, and Quick Note. A new template goes last, a copy goes under its original, and another name changes nothing. The order is in `state.toml`, not in the files.
+
+Above them is the template that each [Quick Note](QUICK-NOTE.md) starts with.
+
+Any note can become one, too: **Save as Template**, in File and in the right-click menu.
 
 A template is changed on the page, like a note. The strip over it has its name, *Insert date*, *Duplicate*, *Delete* and the way back to Settings, and so does Esc.
 

@@ -12,7 +12,7 @@ use gpui::{
 pub(super) const ROW: f32 = 32.;
 /// How many rows a menu shows without scrolling.
 const MOST: usize = 9;
-const EDGE: f32 = 5.;
+pub(super) const EDGE: f32 = 5.;
 /// How tall what sets a setting is.
 const HIGH: f32 = 32.;
 
@@ -70,7 +70,7 @@ pub(super) fn ground(theme: Theme, dark: f32) -> gpui::Hsla {
     blend(theme.paper, gpui::white(), 0.6 + (0.04 - 0.6) * dark)
 }
 
-fn shade(color: gpui::Hsla, down: f32, blur: f32, around: f32) -> BoxShadow {
+pub(super) fn shade(color: gpui::Hsla, down: f32, blur: f32, around: f32) -> BoxShadow {
     BoxShadow {
         color,
         offset: point(px(0.), px(down)),
@@ -81,7 +81,7 @@ fn shade(color: gpui::Hsla, down: f32, blur: f32, around: f32) -> BoxShadow {
 }
 
 /// A thin line around something on a card, stronger as `part` comes.
-fn rim(theme: Theme, part: f32) -> BoxShadow {
+pub(super) fn rim(theme: Theme, part: f32) -> BoxShadow {
     let line = blend(theme.paper, theme.soft, 0.26 + 0.29 * part);
     shade(theme.edge.unwrap_or(line), 0., 0., 1.)
 }

@@ -307,7 +307,7 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
 - **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note.
-- **Templates** has a list of all of them to change, duplicate or delete. [How they work](TEMPLATES.md).
+- **Templates** has the default template for Quick Note, and a list of all of them to put in order, change, duplicate or delete. Six dots at the left of a row say that it can be dragged, and two arrows move it by one. Both are always there, and the arrow that leads nowhere is dimmed. In a narrow window the words for the rest go under the name. [How they work](TEMPLATES.md).
 - **Quiet cards** (the owner, 2026-12-30, from mock-ups after Linear's settings). Rows lie on a card a little lighter than the page, with a hairline round it and between them. What is yes or no is a switch with the word *On* or *Off* beside it, so it never has to be guessed from the colour. A choice between a few things is a small button that says what is chosen and opens a menu, with a tick at the chosen one. It opens upwards where there is no room below. The filled slips and boxes from before are gone.
 - **From the keyboard:** Tab goes from one to the next, Space or Return turns a switch or opens a menu, ↑ and ↓ go through it, and Esc shuts only the menu.
 - In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
@@ -371,14 +371,14 @@ Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it i
 - It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
 - It counts what a reader sees. Markdown's marks, bullets and pictures aren't counted. [The rules](EDITOR.md#counting-words).
 
-### The slip of paper
+### Quick Note
 
-Chosen by the owner from mock-ups on 2026-12-29. [What it does](QUICK-CAPTURE.md).
+A card over whatever is on screen, 640 wide and 14% down (the owner, 2026-12-30, "Named card" from mock-ups after Linear's window for a new issue). It took the place of a slip of paper with a ribbon, which marked nothing there.
 
-- 580 wide, with the ribbon at 24 and the words at 68 from its left edge. The words are 20 on 30 whatever size the page has, in the page's own font.
-- It is as high as its words, from three lines to ten, and grows with the key that needs it. Then the words scroll.
-- Under them, *Close* and *Save* with their keys.
-- In the menu bar, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
+- **The top line** says *Quick Note* and the template it starts from, *Blank* at first. Pressing that name opens the menu of templates. At the right, one sign goes on with the note in notanib and one closes.
+- **The words** are 20 on 30 with *Start writing* before there are any. The card is as high as they are, from three lines to 394 points, and then they scroll.
+- **Save** is filled with the ribbon's colour, darkened until white is clear on it, and faint until there is something to save. *Close* is a quiet word at the left.
+- **In the menu bar**, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
 
 ### What moves
 
@@ -403,6 +403,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | A tab being dragged | It goes with the pointer. The others slide aside, and it settles into its place | 200 ms |
 | Index tabs, Side tabs | One kind closes up as the other opens, and the list moves over | 260 ms |
 | Their words, chosen or under the pointer | The colour goes over to the ink | 200 ms |
+| A template in Settings, dragged or sent up or down | It is lifted over the others, which slide aside, and it settles into its place. The lines between them go while it moves | 200 and 100 ms |
 | A second page | Comes in from its side as the first makes room, and goes out the same way | 200 ms |
 | The row of tabs | Comes down from the top row with the second tab or page, and goes back with it | 140 ms |
 | A tab of a page | Opens from nothing to its width, and closes up. Dragged, the others slide aside | 200 ms |
@@ -425,9 +426,10 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | Writing statistics | They fade at the first key, and are back, counted again, once nothing was typed for 0.9 seconds. They ride on the formatting bar | 180 ms |
-| The slip of paper | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |
-| Where a thought goes | The line slides to the chosen word | 200 ms |
-| What became of a thought, near the menu bar | Fades in, and away after seven seconds | 180 ms |
+| Quick Note | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |
+| Its template | The menu comes a few points out of the name, which fades over to the new one. The card grows or closes up to fit | 130, 160 and 200 ms |
+| Its Save button | Comes to its full strength with the first word | 100 ms |
+| What became of a Quick Note, near the menu bar | Fades in, and away after seven seconds | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |
 
 - **One kind of movement.** Each is a spring worked out from the clock (`motion.rs`), so it is the same at any number of frames a second. Only the ribbon goes past its mark.

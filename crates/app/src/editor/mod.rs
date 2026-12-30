@@ -294,7 +294,7 @@ pub struct Editor {
     highlights: Highlights,
     parsing: Option<Task<()>>,
     mode: Mode,
-    /// It is written on a slip of paper, not on a page.
+    /// It is written in a Quick Note, not on a page.
     slip: bool,
     /// There is nothing on screen but the page.
     quiet: bool,
@@ -406,11 +406,11 @@ impl Editor {
         self.twin = None;
     }
 
-    /// A few words on a slip of paper, which is as high as they are.
+    /// The words of a Quick Note, which is as high as they are.
     pub fn slip(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::note(Rope::from(text), window, cx);
         editor.slip = true;
-        editor.label = "Thought".into();
+        editor.label = "Quick Note".into();
         editor.selection = Selection::caret(text.len());
         editor
     }
@@ -601,6 +601,15 @@ impl Editor {
             self.replace(0..0, text, Merge::Never, Some(after), cx);
             self.restyled(cx);
         }
+    }
+
+    /// Has this text after a place instead of what is there, as one edit that
+    /// undo can take back, and goes to `at`.
+    pub fn put_after(&mut self, from: usize, text: &str, at: usize, cx: &mut Context<Self>) {
+        let after = Selection::caret(at);
+        let range = from..self.buffer.len();
+        self.replace(range, text, Merge::Never, Some(after), cx);
+        self.restyled(cx);
     }
 
     /// Takes text from disk as one edit that undo can reverse.

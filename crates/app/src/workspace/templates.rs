@@ -105,7 +105,8 @@ impl Workspace {
             let read = read.await;
             this.update(cx, |this, cx| {
                 let sheets = read.into_iter().map(|(it, read)| Sheet::new(it, read));
-                let sheets = sheets.collect::<Vec<_>>();
+                let mut sheets = sheets.collect::<Vec<_>>();
+                this.put_in_order(&mut sheets);
                 if sheets != this.sheets {
                     this.sheets = sheets;
                     this.tell_finder(cx);
@@ -116,7 +117,7 @@ impl Workspace {
         }));
     }
 
-    fn tell_finder(&self, cx: &mut Context<Self>) {
+    pub(super) fn tell_finder(&self, cx: &mut Context<Self>) {
         if let Some(open) = &self.finder {
             let sheets = self.sheets.clone();
             open.finder
@@ -257,8 +258,9 @@ impl Workspace {
             return self.open_folder(&OpenFolder, window, cx);
         };
         let make = move || templates::keep(&root, "New template", "").map_err(LoadError::Io);
-        let then = |this: &mut Self, path, window: &mut Window, cx: &mut Context<Self>| {
+        let then = |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>| {
             this.name_next = true;
+            this.place_template(&path, None);
             this.go_to_template(path, window, cx);
         };
         self.with_template("Can't make a template", make, then, window, cx);
@@ -278,13 +280,16 @@ impl Workspace {
         };
         let text = self.text_on_screen(template.path.as_deref(), cx);
         let template = template.clone();
+        let original = template.key();
         let make = move || templates::copy(&root, &template, text);
-        let then = move |this: &mut Self, path, window: &mut Window, cx: &mut Context<Self>| {
-            if open {
-                this.name_next = true;
-                this.go_to_template(path, window, cx);
-            }
-        };
+        let then =
+            move |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>| {
+                this.place_template(&path, Some(&original));
+                if open {
+                    this.name_next = true;
+                    this.go_to_template(path, window, cx);
+                }
+            };
         self.with_template("Can't copy the template", make, then, window, cx);
     }
 
@@ -324,6 +329,7 @@ impl Workspace {
         {
             *one = now.to_owned();
         }
+        self.follow_template(was, now);
         if self.is_template(was) || self.is_template(now) {
             self.read_sheets(cx);
         }
@@ -357,6 +363,7 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 match kept {
                     Ok(path) => {
+                        this.place_template(&path, None);
                         let name = store::title(&path);
                         let says = format!("\u{201c}{name}\u{201d} is now a template.");
                         this.message = Some((About::Template, says.into()));

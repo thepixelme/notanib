@@ -229,5 +229,5 @@ Each finding says how we know:
 
 ### 24. ⌘W quits. Low, phase 7
 
-- **Done 2026-12-29 on macOS:** ⌘W closes the window and the app waits in the menu bar ([Quick capture](QUICK-CAPTURE.md)).
+- **Done 2026-12-29 on macOS:** ⌘W closes the window and the app waits in the menu bar ([Quick Note](QUICK-NOTE.md)).
 - **Then (read):** closing the only window ends the program. Some Mac apps stay open. **Do:** decide on purpose, for each system. **Check:** against each system's guidelines.

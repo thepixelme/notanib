@@ -17,7 +17,7 @@ fn others<T: 'static>(cx: &mut VisualTestContext) -> Vec<AnyWindowHandle> {
 fn hang(cx: &mut VisualTestContext) -> VisualTestContext {
     cx.update(|_, cx| {
         ready::listen(cx);
-        ready::think(cx);
+        ready::quick_note(cx);
     });
     cx.run_until_parked();
     let slips = others::<Slip>(cx);
@@ -43,7 +43,7 @@ fn names(desk: &Desk, folder: &str) -> Vec<String> {
 }
 
 #[gpui::test]
-async fn a_thought_becomes_a_note(cx: &mut TestAppContext) {
+async fn a_quick_note_becomes_a_note(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     desk.show("a.md", cx);
     let slip = &mut hang(cx);
@@ -53,7 +53,7 @@ async fn a_thought_becomes_a_note(cx: &mut TestAppContext) {
     press("cmd-enter", slip);
     assert_eq!(desk.read("Buy ink.md"), "Buy ink\nBlue-black\n");
     assert!(others::<Slip>(cx).is_empty());
-    // What was being written is still there, and the thought is in the list.
+    // What was being written is still there, and the new note is in the list.
     assert_eq!(desk.text(cx), "a");
     let titles = desk.workspace.read_with(cx, |this, _| {
         this.notes
@@ -110,4 +110,163 @@ async fn words_stay_on_the_slip_when_they_cannot_be_saved(cx: &mut TestAppContex
     fs::rename(&away, &folder).unwrap();
     press("cmd-enter", slip);
     assert_eq!(desk.read("keep me.md"), "keep me\n");
+}
+
+fn add_template(desk: &Desk, text: &str, cx: &mut VisualTestContext) {
+    fs::create_dir_all(desk.path("Templates")).unwrap();
+    fs::write(desk.path("Templates/Call.md"), text).unwrap();
+    desk.look(cx);
+}
+
+fn begin_with(desk: &Desk, key: &str, cx: &mut VisualTestContext) {
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_settings(window, cx, |settings| {
+            settings.quick_note_template = key.into()
+        });
+    });
+}
+
+#[gpui::test]
+async fn a_quick_note_can_begin_with_a_template(cx: &mut TestAppContext) {
+    let text = "# Call\n\n- \n";
+    let (desk, cx) = Desk::open(&[], cx);
+    add_template(&desk, text, cx);
+    begin_with(&desk, "Call.md", cx);
+    // Nothing was written, so there is nothing to keep.
+    let slip = &mut hang(cx);
+    press("cmd-enter", slip);
+    let slip = &mut hang(cx);
+    press("escape", slip);
+    assert!(others::<Slip>(cx).is_empty());
+    assert!(names(&desk, "").is_empty());
+    // The caret is where the first words go.
+    let slip = &mut hang(cx);
+    slip.simulate_input("An");
+    press("escape", slip);
+    let slip = &mut hang(cx);
+    slip.simulate_input("h");
+    press("cmd-enter", slip);
+    assert_eq!(names(&desk, ""), ["Call.md"]);
+    assert_eq!(desk.read("Call.md"), "# Call\n\n- Anh\n");
+}
+
+#[gpui::test]
+async fn a_quick_note_is_blank_without_its_template(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    add_template(&desk, "# Call\n", cx);
+    begin_with(&desk, "Call.md", cx);
+    let now = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            let kept = Settings::load(&this.paths).unwrap().quick_note_template;
+            assert_eq!(kept, this.settings.quick_note_template);
+            kept
+        })
+    };
+    // With another name it is still the one.
+    let path = desk.path("Templates/Call.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_place(path, Change::Title("Ring".into()), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(now(cx), "Ring.md");
+    fs::remove_file(desk.path("Templates/Ring.md")).unwrap();
+    desk.look(cx);
+    let slip = &mut hang(cx);
+    slip.simulate_input("x");
+    press("cmd-enter", slip);
+    assert_eq!(desk.read("x.md"), "x\n");
+    // A new one by that name was never chosen.
+    fs::write(desk.path("Ring.md"), "new").unwrap();
+    let note = desk.path("Ring.md");
+    desk.workspace
+        .update(cx, |this, cx| this.save_note_as_template(note, cx));
+    cx.run_until_parked();
+    assert_eq!(now(cx), "blank");
+}
+
+/// What is on the paper, and the template in its top line.
+fn on(cx: &mut VisualTestContext) -> (String, String) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let slip = window.root::<Slip>().unwrap().unwrap();
+        slip.read(cx).seen(cx)
+    })
+}
+
+fn choose(name: &str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("cmd-shift-n");
+    cx.simulate_keystrokes(name);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn a_template_is_chosen_for_one_note(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let call = "# {{title}}\n\n- \n";
+    add_template(&desk, call, cx);
+    fs::write(desk.path("Templates/Plan.md"), "# Plan\n\nSteps\n").unwrap();
+    desk.look(cx);
+    let slip = &mut hang(cx);
+    let is = |text: &str, name: &str| (text.to_owned(), name.to_owned());
+    assert_eq!(on(slip), is("", ""));
+    // One takes the place of another while nothing is written.
+    choose("c", slip);
+    assert_eq!(on(slip), is("# Call\n\n- \n", "Call"));
+    choose("p", slip);
+    assert_eq!(on(slip), is("# Plan\n\nSteps\n", "Plan"));
+    choose("b", slip);
+    assert_eq!(on(slip), is("", ""));
+    // Words stay, whatever is chosen.
+    slip.simulate_input("Anh rang");
+    choose("c", slip);
+    assert_eq!(on(slip), is("Anh rang\n\n- \n", "Call"));
+    choose("p", slip);
+    assert_eq!(on(slip), is("Anh rang\n\nSteps\n", "Plan"));
+    // Undo takes back a choice, and its name.
+    slip.simulate_keystrokes("cmd-z");
+    assert_eq!(on(slip), is("Anh rang\n\n- \n", "Call"));
+    slip.simulate_input("at ten");
+    choose("b", slip);
+    assert_eq!(on(slip), is("Anh rang\n\n- at ten\n", ""));
+    // Esc only shuts the menu, and then puts the note away.
+    slip.simulate_keystrokes("cmd-shift-n escape");
+    slip.simulate_input("!");
+    press("escape", slip);
+    assert!(others::<Slip>(cx).is_empty());
+    let kept = desk
+        .workspace
+        .read_with(cx, |this, _| this.settings.quick_note_template.clone());
+    assert_eq!(kept, "blank");
+    let slip = &mut hang(cx);
+    press("cmd-enter", slip);
+    assert_eq!(names(&desk, ""), ["Anh rang.md"]);
+    assert!(desk.read("Anh rang.md").contains("at ten"));
+}
+
+#[gpui::test]
+async fn a_quick_note_goes_on_in_the_window(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let go_on = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let slip = window.root::<Slip>().unwrap().unwrap();
+            slip.update(cx, |slip, cx| slip.go_on(window, cx));
+        });
+        press("", cx);
+    };
+    let slip = &mut hang(cx);
+    slip.simulate_input("Long story");
+    go_on(slip);
+    assert!(others::<Slip>(cx).is_empty());
+    let open = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        desk.workspace
+            .read_with(cx, |this, _| this.note.as_ref().unwrap().path.clone())
+    };
+    assert_eq!(open(cx), desk.path("Long story.md"));
+    // Nothing waits for the next one, and a blank one is a new note.
+    let slip = &mut hang(cx);
+    assert_eq!(on(slip).0, "");
+    go_on(slip);
+    assert_ne!(open(cx), desk.path("Long story.md"));
 }

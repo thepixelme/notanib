@@ -57,14 +57,14 @@ pub async fn walk(window: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update(crate::quit);
 }
 
-/// Brings a slip of paper with the window open and then without it, writes on it
+/// Brings a Quick Note with the window open and then without it, writes on it
 /// and saves, and prints how long it took to be drawn and what is left open.
-pub async fn think(cx: &mut AsyncApp) {
+pub async fn quick_note(cx: &mut AsyncApp) {
     let wait = |ms: u64, cx: &AsyncApp| cx.background_executor().timer(Duration::from_millis(ms));
     wait(3000, cx).await;
     for round in ["open", "closed"] {
         let started = Instant::now();
-        cx.update(crate::ready::think);
+        cx.update(crate::ready::quick_note);
         let slip = loop {
             let slip = cx.update(|cx| {
                 let mut all = cx.windows().into_iter();
@@ -97,7 +97,7 @@ pub async fn think(cx: &mut AsyncApp) {
         wait(1500, cx).await;
         let left = cx.update(|cx| cx.windows().len());
         println!(
-            "thought, window {round}: drawn after {:.0} ms, has the keyboard {:?}, windows left {left}",
+            "quick note, window {round}: drawn after {:.0} ms, has the keyboard {:?}, windows left {left}",
             drawn.get().unwrap_or_default().as_secs_f64() * 1e3,
             active.unwrap_or(false),
         );
@@ -111,12 +111,12 @@ pub async fn think(cx: &mut AsyncApp) {
         }
         wait(9000, cx).await;
         let left = cx.update(|cx| cx.windows().len());
-        println!("thought, later: windows {left}");
+        println!("quick note, later: windows {left}");
     }
     cx.update(|cx| crate::ready::open(None, cx));
     wait(1500, cx).await;
     let back = cx.update(|cx| crate::ready::desk(cx).is_some());
-    println!("thought, opened again: {back}");
+    println!("quick note, opened again: {back}");
     cx.update(crate::quit);
 }
 

@@ -63,25 +63,41 @@ pub fn bind(cx: &mut App) {
     // After them, so that a field takes what it needs first.
     cx.bind_keys(fixed());
     cx.bind_keys(in_small_places());
+    // A Quick Note chooses its template with the same keys.
+    let choose = Shortcuts::get(cx).keys("new-from-template").to_vec();
+    let choose = choose.into_iter().filter_map(|keys| {
+        let place = KeyBindingContextPredicate::parse("Slip").ok().map(Rc::new);
+        KeyBinding::load(
+            &keys.for_gpui(),
+            Box::new(NewFromTemplate),
+            place,
+            false,
+            None,
+            cx,
+        )
+        .ok()
+    });
+    let choose = choose.collect::<Vec<_>>();
+    cx.bind_keys(choose);
     cx.set_global(shortcuts);
     ready::follow_shortcuts(cx);
 }
 
-/// On a slip of paper and in the list, where few commands mean anything. A
+/// In a Quick Note and in the list, where few commands mean anything. A
 /// command may have the same keys everywhere else.
 fn in_small_places() -> [KeyBinding; 11] {
     const SLIP: Option<&str> = Some("Slip");
-    const THOUGHT: Option<&str> = Some("Slip > Editor");
+    const WORDS: Option<&str> = Some("Slip > Editor");
     [
         KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("List")),
         KeyBinding::new("escape", CloseSlip, SLIP),
         KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
-        KeyBinding::new(main_key!("enter"), KeepThought, SLIP),
-        KeyBinding::new(main_key!("enter"), KeepThought, THOUGHT),
+        KeyBinding::new(main_key!("enter"), KeepQuickNote, SLIP),
+        KeyBinding::new(main_key!("enter"), KeepQuickNote, WORDS),
         KeyBinding::new("tab", FocusNext, SLIP),
         KeyBinding::new("shift-tab", FocusPrevious, SLIP),
-        KeyBinding::new("tab", Indent, THOUGHT),
-        KeyBinding::new("shift-tab", Outdent, THOUGHT),
+        KeyBinding::new("tab", Indent, WORDS),
+        KeyBinding::new("shift-tab", Outdent, WORDS),
         KeyBinding::new("ctrl-tab", FocusNext, SLIP),
         KeyBinding::new("ctrl-shift-tab", FocusPrevious, SLIP),
     ]
@@ -98,6 +114,7 @@ pub fn fixed() -> Vec<KeyBinding> {
     const LINK: Option<&str> = Some("LinkBar > Field");
     const SEARCH: Option<&str> = Some("SearchBar > Field");
     const TABS: Option<&str> = Some("Tabs");
+    const ROW: Option<&str> = Some("TemplateRow");
     const MENU: Option<&str> = Some("Menu");
     const EDGE: Option<&str> = Some("Edge");
     const FINDER: Option<&str> = Some("Finder > Field");
@@ -138,6 +155,8 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("alt-up", MoveTabBack, TABS),
         KeyBinding::new("alt-right", MoveTabOn, TABS),
         KeyBinding::new("alt-down", MoveTabOn, TABS),
+        KeyBinding::new("alt-up", MoveRowUp, ROW),
+        KeyBinding::new("alt-down", MoveRowDown, ROW),
         KeyBinding::new("up", PreviousNote, LIST),
         KeyBinding::new("down", NextNote, LIST),
         KeyBinding::new("enter", OpenRow, LIST),
@@ -325,7 +344,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
         Menu::new("notanib").items(app),
         Menu::new("File").items([
             MenuItem::action("New Note", NewNote),
-            MenuItem::action("New Thought", NewThought),
+            MenuItem::action("Quick Note", QuickNote),
             MenuItem::action("Choose a Template\u{2026}", NewFromTemplate),
             MenuItem::action("Open Folder\u{2026}", OpenFolder),
             MenuItem::separator(),

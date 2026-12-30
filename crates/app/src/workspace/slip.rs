@@ -1,32 +1,44 @@
-//! A slip of paper that hangs over whatever the writer is doing, for a thought
-//! that can't wait. It is a window of its own, so notanib's needn't be open.
+//! A Quick Note: a small card that hangs over whatever the writer is doing, for
+//! words that can't wait. It is a window of its own, so notanib's needn't be
+//! open.
 
+mod start;
+
+use super::title_bar::{PRESS, press, tip};
 use super::*;
 use crate::editor::SLIP_EDGE;
+use crate::formats::DateFormat;
 use crate::icons::{self, icon};
 use crate::motion::Moving;
-use crate::{config, fonts, ready};
+use crate::{config, dates, fonts, ready};
 use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, hsla,
 };
-use notanib_core::capture;
+use notanib_core::quick_note;
+use notanib_core::templates::{self, Template};
 use serde::{Deserialize, Serialize};
+use start::{Menu, Start};
 use std::io;
 
-const WIDTH: f32 = 580.;
-/// Around the slip in its window, for its shadow and its way down.
+const WIDTH: f32 = 640.;
+const CORNER: f32 = 12.;
+/// Around the card in its window, for its shadow and its way down.
 const AROUND: f32 = 44.;
 const ABOVE: f32 = 32.;
-/// Its words begin here, clear of the ribbon.
-const LEFT: f32 = 68.;
-const RIGHT: f32 = 28.;
-const TOP: f32 = 26.;
+/// Its name, and the words begin under it.
+const HEAD: f32 = 48.;
+const LEFT: f32 = 22.;
+const GAP: f32 = 4.;
 /// How high the words are at least and at most, before they scroll.
-const HEIGHT: (f32, f32) = (92., 300.);
+const HEIGHT: (f32, f32) = (90., 394.);
+/// Under the words, with the button that saves them.
 const FOOT: f32 = 56.;
+/// The most that is said about something wrong.
+const TROUBLE: f32 = 50.;
 /// How far down the screen it hangs.
 const DOWN: f32 = 0.14;
-const RIBBON: (f32, f32) = (20., 60.);
+/// A spring rests within a thousandth of what it counts in.
+const UNIT: f32 = 100.;
 /// Words are written down for the next time after this long without a key.
 const KEEP_AFTER: Duration = Duration::from_millis(500);
 
@@ -44,13 +56,45 @@ const TOLD_FOR: Duration = Duration::from_secs(7);
 #[serde(default, rename_all = "kebab-case")]
 struct Draft {
     words: String,
+    /// The template they began with.
+    start: Start,
+    /// Where the next ones go. Without it, after the last.
+    at: Option<usize>,
 }
 
 impl Draft {
     fn load(path: &Path) -> Self {
+        // Its name until 2026-12-30.
+        let old = path.with_file_name("thought.toml");
+        if old.is_file() && !path.exists() {
+            let _ = std::fs::rename(old, path);
+        }
         let text = std::fs::read_to_string(path).ok();
         text.and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default()
+    }
+}
+
+/// How the writer has their notes, for one that is made without the window.
+pub struct Wanted {
+    /// Where unfinished words wait.
+    place: PathBuf,
+    formatted: bool,
+    /// The key of the template that each starts with, or `BLANK`.
+    template: String,
+    order: Vec<String>,
+    dates: DateFormat,
+}
+
+impl Wanted {
+    pub fn new(paths: &Paths, state: &State, settings: &Settings) -> Self {
+        Self {
+            place: paths.quick_note.clone(),
+            formatted: !state.source,
+            template: settings.quick_note_template.clone(),
+            order: state.template_order.clone(),
+            dates: settings.date_format,
+        }
     }
 }
 
@@ -62,9 +106,26 @@ impl gpui::Global for Hanging {}
 pub struct Slip {
     editor: Entity<Editor>,
     folder: PathBuf,
-    /// Where unfinished words wait, and what waits there now.
-    place: PathBuf,
+    wanted: Wanted,
+    /// What is written down for the next time.
     waiting: Draft,
+    /// The template it starts from. While it says no more than that, there is
+    /// nothing to keep.
+    start: Start,
+    templates: Vec<Template>,
+    /// The words around each choice of a template, and what they started from.
+    choices: Vec<(String, Start)>,
+    /// Something was written, so the template of the settings comes too late.
+    touched: bool,
+    reading: Option<Task<()>>,
+    choosing: Option<Task<()>>,
+    menu: Option<Menu>,
+    menu_seen: ease::There<Menu>,
+    menu_focus: FocusHandle,
+    /// How high the words are. It follows what is typed at once, and only a
+    /// template that was chosen, with this version of the text, moves it.
+    high: Moving,
+    glides: Option<u64>,
     waits: Option<Task<()>>,
     part: Moving,
     /// How far it has to come or go.
@@ -77,9 +138,8 @@ pub struct Slip {
     _subscriptions: Vec<Subscription>,
 }
 
-/// Hangs a slip, or gives the one that hangs there the keyboard. `formatted` is
-/// how the writer has their notes.
-pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
+/// Hangs one, or gives the one that hangs there the keyboard.
+pub fn hang(folder: PathBuf, wanted: Wanted, cx: &mut App) {
     if let Some(Hanging(there)) = cx.try_global::<Hanging>() {
         let there = *there;
         let back = there.update(cx, |slip, window, cx| slip.come_back(window, cx));
@@ -88,10 +148,9 @@ pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
         }
     }
     let display = cx.active_display().or_else(|| cx.primary_display());
-    let place = paths.thought.clone();
     let size = gpui::size(
         px(WIDTH + AROUND * 2.),
-        px(ABOVE + TOP + HEIGHT.1 + FOOT * 2. + AROUND),
+        px(ABOVE + HEAD + GAP + HEIGHT.1 + TROUBLE + FOOT + AROUND),
     );
     let screen = display.as_ref().map(|display| display.bounds().size);
     let screen = screen.unwrap_or(gpui::size(px(1280.), px(800.)));
@@ -106,7 +165,7 @@ pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
         ..floating(true)
     };
     let opened = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Slip::new(place, folder, formatted, window, cx))
+        cx.new(|cx| Slip::new(folder, wanted, window, cx))
     });
     cx.spawn(async move |cx| match opened.await {
         Ok(window) => cx.update(|cx| {
@@ -115,7 +174,7 @@ pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
             ready::no_system_shadow();
             let _ = window.update(cx, |_, window, _| window.activate_window());
         }),
-        Err(error) => log::error!("couldn't open a slip of paper: {error}"),
+        Err(error) => log::error!("couldn't open a Quick Note: {error}"),
     })
     .detach();
 }
@@ -147,18 +206,16 @@ fn shadow() -> Vec<gpui::BoxShadow> {
 }
 
 impl Slip {
-    fn new(
-        place: PathBuf,
-        folder: PathBuf,
-        formatted: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let waiting = Draft::load(&place);
+    fn new(folder: PathBuf, wanted: Wanted, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let waiting = Draft::load(&wanted.place);
         let editor = cx.new(|cx| {
             let mut editor = Editor::slip(&waiting.words, window, cx);
-            editor.set_placeholder("Write a thought");
-            editor.set_formatted(formatted, cx);
+            editor.set_placeholder("Start writing");
+            editor.set_formatted(wanted.formatted, cx);
+            if let Some(at) = waiting.at {
+                let (_, scroll) = editor.place();
+                editor.restore_place((Selection::caret(at), scroll));
+            }
             editor
         });
         window.focus(&editor.focus_handle(cx), cx);
@@ -166,6 +223,7 @@ impl Slip {
             cx.subscribe(&editor, |this, _, event, cx| {
                 if matches!(event, EditorEvent::Edited) {
                     this.trouble = None;
+                    this.follow_words(cx);
                     this.wait_soon(cx);
                 }
                 cx.notify();
@@ -185,11 +243,22 @@ impl Slip {
         ];
         let mut part = Moving::at(0.);
         part.go(1., motion::HANG, cx);
-        Self {
+        let mut slip = Self {
             editor,
             folder,
-            place,
+            wanted,
+            start: waiting.start.clone(),
             waiting,
+            templates: Vec::new(),
+            choices: Vec::new(),
+            touched: false,
+            reading: None,
+            choosing: None,
+            menu: None,
+            menu_seen: ease::There::default(),
+            menu_focus: cx.focus_handle(),
+            high: Moving::at(HEIGHT.0 / UNIT),
+            glides: None,
             waits: None,
             part,
             way: HANG,
@@ -198,11 +267,25 @@ impl Slip {
             trouble: None,
             been_active: false,
             _subscriptions: subscriptions,
+        };
+        slip.read_templates(window, cx);
+        slip
+    }
+
+    /// What was written on it. A template that nothing was added to is nothing.
+    fn words(&self, cx: &App) -> String {
+        let words = self.editor.read(cx).text().to_string();
+        if self.start.is_all_of(&words) {
+            String::new()
+        } else {
+            words
         }
     }
 
-    fn words(&self, cx: &App) -> String {
-        self.editor.read(cx).text().to_string()
+    #[cfg(test)]
+    pub fn seen(&self, cx: &App) -> (String, String) {
+        let text = self.editor.read(cx).text().to_string();
+        (text, self.start.name().to_owned())
     }
 
     /// Writes down what is on the slip, saved nowhere else yet.
@@ -212,17 +295,25 @@ impl Slip {
             return;
         }
         let words = self.words(cx);
-        self.write_down(words);
+        let draft = if words.is_empty() {
+            Draft::default()
+        } else {
+            Draft {
+                words,
+                start: self.start.clone(),
+                at: Some(self.editor.read(cx).selected().end),
+            }
+        };
+        self.write_down(draft);
     }
 
-    fn write_down(&mut self, words: String) {
-        let draft = Draft { words };
+    fn write_down(&mut self, draft: Draft) {
         if draft == self.waiting {
             return;
         }
         let written = toml::to_string(&draft)
             .map_err(io::Error::other)
-            .and_then(|text| config::write(&self.place, &text));
+            .and_then(|text| config::write(&self.wanted.place, &text));
         match written {
             Ok(()) => self.waiting = draft,
             Err(error) => log::error!("can't keep the words on the slip: {error}"),
@@ -250,6 +341,7 @@ impl Slip {
         if self.saving || self.leaving.is_some() {
             return;
         }
+        self.menu = None;
         self.wait_for_next_time(cx);
         self.leave(LIFT, window, cx);
     }
@@ -276,13 +368,31 @@ impl Slip {
         self.put_away(window, cx);
     }
 
-    fn keep(&mut self, _: &KeepThought, window: &mut Window, cx: &mut Context<Self>) {
+    fn keep(&mut self, _: &KeepQuickNote, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(false, window, cx);
+    }
+
+    /// Goes on with it in notanib. A template that nothing was added to goes
+    /// along, for the writer means to write there.
+    pub(super) fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(true, window, cx);
+    }
+
+    fn save(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving || self.leaving.is_some() {
             return;
         }
-        let words = self.words(cx);
+        self.menu = None;
+        let words = if open {
+            self.editor.read(cx).text().to_string()
+        } else {
+            self.words(cx)
+        };
         if words.trim().is_empty() {
-            self.write_down(String::new());
+            self.write_down(Draft::default());
+            if open {
+                cx.defer(|cx| ready::have_it(Box::new(NewNote), cx));
+            }
             return self.leave(LIFT, window, cx);
         }
         // They stay where they wait until they are in a note.
@@ -292,19 +402,23 @@ impl Slip {
         window.blur(cx);
         let root = self.folder.clone();
         let kept = cx.background_spawn(async move {
-            capture::as_note(&root, &words).map_err(|error| store::why(&error))
+            quick_note::as_note(&root, &words).map_err(|error| store::why(&error))
         });
         cx.spawn_in(window, async move |this, cx| {
             let kept = kept.await;
             this.update_in(cx, |this, window, cx| match kept {
                 Ok(path) => {
-                    this.write_down(String::new());
+                    this.write_down(Draft::default());
                     this.leave(FLY, window, cx);
                     cx.defer(move |cx| {
                         if let Some(desk) = ready::desk(cx) {
                             let _ = desk.update(cx, |desk, _, cx| desk.scan(cx));
                         }
-                        tell("Saved at the top of your Timeline", path, cx);
+                        if open {
+                            ready::open(Some(path), cx);
+                        } else {
+                            tell("Saved at the top of your Timeline", path, cx);
+                        }
                     });
                 }
                 Err(error) => {
@@ -320,53 +434,130 @@ impl Slip {
         .detach();
     }
 
+    fn head(
+        &self,
+        seen: ease::Seen<Menu>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let grow = press("go-on", "Open in notanib", theme)
+            .w(px(PRESS))
+            .justify_center()
+            .child(icon(&icons::GROW, theme.soft))
+            .tooltip(tip("Open in notanib", String::new(), theme))
+            .on_click(cx.listener(|this, _, window, cx| this.go_on(window, cx)));
+        let close = press("put-away", "Close", theme)
+            .w(px(PRESS))
+            .justify_center()
+            .child(icon(&icons::CROSS, theme.soft))
+            .tooltip(tip("Close", "esc".into(), theme))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close(&CloseSlip, window, cx);
+            }));
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(HEAD))
+            .pl(px(LEFT))
+            .pr(px(10.))
+            .gap(px(2.))
+            .text_color(theme.soft)
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.ink)
+                    .child("Quick Note"),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .ml(px(7.))
+                    .mr(px(1.))
+                    .child(icon(&icons::RIGHT, theme.faint)),
+            )
+            .child(self.template_button(seen, theme, cx))
+            .child(div().flex_1())
+            .child(grow)
+            .child(close)
+    }
+
     fn foot(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let word = |id: &'static str, name: &'static str, keys: &'static str| {
-            let el = div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(name)
-                .tab_index(0)
-                .flex()
-                .flex_none()
-                .gap(px(6.))
-                .px(px(8.))
-                .py(px(3.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .child(glow(theme.hover, 6., RING))
-                .child(name)
-                .child(div().text_color(theme.faint).child(keys));
-            focus_ring(el, theme)
-        };
         let keys = if cfg!(target_os = "macos") {
             "\u{2318}\u{21a9}"
         } else {
             "Ctrl+Enter"
         };
-        div()
+        let close = press("close", "Close", theme)
+            .gap(px(7.))
+            // Its word is in line with the others.
+            .ml(px(-6. - RING))
+            .text_color(theme.soft)
+            .child("Close")
+            .child(div().text_color(theme.faint).child("esc"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close(&CloseSlip, window, cx);
+            }));
+        let can = !self.saving && !self.words(cx).trim().is_empty();
+        let (fill, word) = theme.button();
+        let save = div()
+            .id("save")
+            .role(Role::Button)
+            .aria_label("Save")
+            .tab_index(0)
             .flex()
             .items_center()
+            .gap(px(7.))
+            .h(px(32.))
+            .px(px(11.))
+            .rounded(px(7.))
+            .bg(fill)
+            .text_color(word)
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .child(if can {
+                glow(word.opacity(0.14), 7., RING)
+            } else {
+                glow(gpui::transparent_black(), 7., RING).only(false)
+            })
+            .child("Save")
+            .child(div().opacity(0.8).child(keys))
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default();
+            })
+            .when(can, |el| {
+                el.cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.keep(&KeepQuickNote, window, cx);
+                    }))
+            });
+        // It is quiet until there is something to save.
+        let save = turned(
+            "can-save",
+            can,
+            motion::HOVER,
+            save_ring(save, theme),
+            |el, part| el.opacity(motion::between(0.38, 1., part)),
+        );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
             .h(px(FOOT))
-            .mr(px(-10.))
-            .gap(px(4.))
+            .pl(px(LEFT))
+            .pr(px(12.))
+            .child(close)
             .child(div().flex_1())
-            .child(
-                word("close", "Close", "esc")
-                    .text_color(theme.soft)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.close(&CloseSlip, window, cx);
-                    })),
-            )
-            .child(
-                word("save", "Save", keys)
-                    .text_color(theme.accent)
-                    .font_weight(FontWeight::MEDIUM)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.keep(&KeepThought, window, cx);
-                    })),
-            )
+            .child(save)
     }
+}
+
+/// A ring in its own colour can't be seen on a filled button, so it is around it.
+fn save_ring(el: gpui::Stateful<gpui::Div>, theme: Theme) -> gpui::Stateful<gpui::Div> {
+    el.border_2()
+        .border_color(gpui::transparent_black())
+        .focus_visible(|el| el.border_color(theme.ink))
 }
 
 impl Render for Slip {
@@ -374,23 +565,30 @@ impl Render for Slip {
         let theme = Theme::get(cx);
         let part = self.part.now(window, cx);
         let live = self.leaving.is_none();
-        let wide = px(WIDTH - LEFT - RIGHT) + SLIP_EDGE * 2.;
+        let menu = self
+            .menu_seen
+            .follow(self.menu.clone(), motion::MENU, window, cx);
+        // In its own room, for what hangs beside the words.
+        let wide = px(WIDTH - LEFT * 2. - 2.) + SLIP_EDGE * 2.;
         let editor = self.editor.read(cx);
-        // At once, like the words: what is typed is never waited for.
-        let high = editor
+        let version = editor.version();
+        let goal = editor
             .height_on(wide, px(HEIGHT.1), window, cx)
             .max(px(HEIGHT.0));
-        let ribbon = icon(&icons::RIBBON, theme.ribbon)
-            .absolute()
-            .top(px(-1.))
-            .left(px(24.))
-            .w(px(RIBBON.0))
-            .h(px(RIBBON.1));
+        // At once, like the words: what is typed is never waited for.
+        if self.glides == Some(version) {
+            self.high.go(f32::from(goal) / UNIT, motion::MOVE, cx);
+        } else {
+            self.glides = None;
+            self.high.jump(f32::from(goal) / UNIT);
+        }
+        let high = px(self.high.now(window, cx) * UNIT);
         let trouble = self.trouble.clone().map(|trouble| {
             div()
                 .id("trouble")
                 .role(Role::Alert)
                 .aria_label(trouble.clone())
+                .px(px(LEFT))
                 .pt(px(10.))
                 .text_color(theme.accent)
                 .child(trouble)
@@ -399,15 +597,12 @@ impl Render for Slip {
             .id("slip")
             .key_context("Slip")
             .role(Role::Dialog)
-            .aria_label("Quick capture")
+            .aria_label("Quick Note")
             .relative()
             .w(px(WIDTH))
             .flex()
             .flex_col()
-            .pt(px(TOP))
-            .pl(px(LEFT))
-            .pr(px(RIGHT))
-            .rounded(px(6.))
+            .rounded(px(CORNER))
             .bg(theme.paper)
             .border_1()
             .border_color(theme.edge.unwrap_or(theme.soft.opacity(0.35)))
@@ -415,33 +610,51 @@ impl Render for Slip {
             .text_size(px(13.))
             .line_height(px(20.))
             .text_color(theme.ink)
-            // Beside it is what lies under it.
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.put_away(window, cx)))
+            // Beside it is what lies under it. With the menu open a press only
+            // shuts that.
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.menu.is_none() {
+                    this.put_away(window, cx);
+                }
+            }))
             .on_action(cx.listener(Self::close))
             .on_action(cx.listener(Self::keep))
+            .on_action(cx.listener(Self::choose_template))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
-            .child(ribbon)
+            .child(self.head(menu, theme, cx))
             .child(
                 div()
-                    .mx(-SLIP_EDGE)
+                    .mt(px(GAP))
+                    .px(px(LEFT) - SLIP_EDGE)
                     .h(high)
                     .flex_none()
-                    .child(self.editor.clone()),
+                    .overflow_hidden()
+                    // Whole from the start, so that the words lie still.
+                    .child(div().h(goal).child(self.editor.clone())),
             )
             .children(trouble)
             .child(self.foot(theme, cx))
             .opacity(solid(part, live));
+        let behind = self.menu.is_some().then(|| {
+            let el = div().absolute().inset_0().occlude();
+            let el = el.on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.prevent_default();
+                this.close_menu(window, cx);
+            }));
+            gpui::deferred(el).with_priority(1)
+        });
         div()
             .size_full()
             .font_family(fonts::INTERFACE)
             .px(px(AROUND))
             .pt(px(ABOVE - self.way * (1. - part)))
             .child(unless(live, slip))
+            .children(behind)
     }
 }
 
-/// What became of a thought, near the menu bar for a moment. It never takes the
+/// What became of a Quick Note, near the menu bar for a moment. It never takes the
 /// keyboard.
 struct Told {
     says: &'static str,
@@ -499,7 +712,7 @@ fn tell(says: &'static str, path: PathBuf, cx: &mut App) {
             cx.set_global(LastTold(window));
             ready::no_system_shadow();
         }),
-        Err(error) => log::error!("couldn't say that a thought was saved: {error}"),
+        Err(error) => log::error!("couldn't say that a Quick Note was saved: {error}"),
     })
     .detach();
 }
@@ -526,13 +739,15 @@ impl Render for Told {
             .text_size(px(14.))
             .text_color(theme.ink)
             .child(self.says)
-            .child(button("open-thought", "Open", theme).on_click(cx.listener(
-                |this, _, window, cx| {
-                    let path = this.path.clone();
-                    window.remove_window();
-                    cx.defer(move |cx| ready::open(Some(path), cx));
-                },
-            )))
+            .child(
+                button("open-quick-note", "Open", theme).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        let path = this.path.clone();
+                        window.remove_window();
+                        cx.defer(move |cx| ready::open(Some(path), cx));
+                    },
+                )),
+            )
             .opacity(solid(part, true));
         div()
             .size_full()
@@ -555,5 +770,11 @@ mod tests {
         let old = "into = \"somewhere\"\nwords = \"a thought\"\n";
         let draft = toml::from_str::<Draft>(old).unwrap();
         assert_eq!(draft.words, "a thought");
+        // The file had another name, too.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("thought.toml"), old).unwrap();
+        let place = dir.path().join("quick-note.toml");
+        assert_eq!(Draft::load(&place), draft);
+        assert_eq!(Draft::load(&place), draft);
     }
 }

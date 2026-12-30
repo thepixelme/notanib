@@ -168,11 +168,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The system wouldn't give us the keys for a thought from anywhere.
+    /// The system wouldn't give us the keys for Quick Note.
     pub fn keys_taken(&mut self, keys: &str, cx: &mut Context<Self>) {
         let text = format!(
-            "Another program uses {keys}, so it can\u{2019}t bring you a slip of paper. \
-             You can give New Thought another shortcut in Settings."
+            "Another program uses {keys}, so it can\u{2019}t bring you a Quick Note. \
+             You can give Quick Note another shortcut in Settings."
         );
         self.message = Some((About::Shortcuts, text.into()));
         cx.notify();

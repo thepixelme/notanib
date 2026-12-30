@@ -83,7 +83,7 @@ const MAC: bool = cfg!(target_os = "macos");
 const FULL_SCREEN: [&str; 1] = [if MAC { "ctrl+main+f" } else { "f11" }];
 // Where they aren't a Mac's own, the keys that Windows and Linux know them by.
 /// On a Mac from anywhere, whatever program is in front. See ready.rs.
-const NEW_THOUGHT: &[&str] = if MAC { &["ctrl+shift+space"] } else { &[] };
+const QUICK_NOTE: &[&str] = if MAC { &["ctrl+shift+space"] } else { &[] };
 const PALETTE: &[&str] = if MAC {
     &["main+shift+p"]
 } else {
@@ -158,7 +158,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
     ]),
     ("Notes", &[
         command!("new-note", "New Note", "create file", Notes, Nothing, NewNote, ["main+n"]),
-        command!("new-thought", "New Thought", "quick capture jot slip paper", Anywhere, Nothing, NewThought, NEW_THOUGHT),
+        command!("quick-note", "Quick Note", "jot capture slip paper", Anywhere, Nothing, QuickNote, QUICK_NOTE),
         command!("new-from-template", "Choose a Template\u{2026}", "new from template meeting project journal start", Notes, Folder, NewFromTemplate, ["main+shift+n"]),
         command!("open-folder", "Open Folder\u{2026}", "file", Notes, Nothing, OpenFolder, ["main+o"]),
         command!("save", "Save", "file", Notes, Note, Save, ["main+s"]),

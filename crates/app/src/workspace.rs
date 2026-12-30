@@ -42,6 +42,7 @@ mod keys_page;
 mod moves;
 mod offer;
 mod options;
+mod order;
 mod organise;
 mod pages;
 mod pictures;
@@ -107,8 +108,8 @@ actions!(
         CloseFind,
         ShowFolderOrTag,
         MoveNote,
-        NewThought,
-        KeepThought,
+        QuickNote,
+        KeepQuickNote,
         CloseSlip,
         NewFromTemplate,
         SaveAsTemplate,
@@ -141,6 +142,8 @@ actions!(
         LeaveItem,
         MoveTabBack,
         MoveTabOn,
+        MoveRowUp,
+        MoveRowDown,
         SearchNotes,
         OpenFound,
         CloseSearch,
@@ -410,6 +413,8 @@ pub struct Workspace {
     /// And the one of the settings' choices.
     warm_choice: Option<(&'static str, usize)>,
     tabs: tabs::Tabs,
+    /// The templates in the settings, as they are moved.
+    order: order::Rows,
     /// Focus: nothing on screen but the page.
     quiet: bool,
     moves: moves::Moves,
@@ -569,6 +574,7 @@ impl Workspace {
             warm_view: None,
             warm_choice: None,
             tabs: tabs::Tabs::default(),
+            order: order::Rows::default(),
             quiet: false,
             moves: moves::Moves::default(),
             now: moves::Now::default(),
@@ -664,11 +670,10 @@ impl Workspace {
         this
     }
 
-    /// What a slip of paper has to know.
-    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool) {
-        let folder = self.folder.clone();
-        let formatted = !self.state.source;
-        (self.paths.clone(), folder, formatted)
+    /// What a Quick Note has to know.
+    pub fn for_slip(&self) -> (Option<PathBuf>, slip::Wanted) {
+        let wanted = slip::Wanted::new(&self.paths, &self.state, &self.settings);
+        (self.folder.clone(), wanted)
     }
 
     /// Says something went wrong. While the note is in trouble its own notice is

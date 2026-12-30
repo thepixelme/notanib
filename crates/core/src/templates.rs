@@ -173,6 +173,30 @@ impl Template {
             None => Ok(built_in(&self.name).unwrap_or_default().to_owned()),
         }
     }
+
+    /// What it goes by where one is remembered: its file, inside the folder for
+    /// templates. One of ours has it before there is a file.
+    pub fn key(&self) -> String {
+        let file = self.path.as_deref().and_then(Path::file_name);
+        let file = file.map_or_else(
+            || format!("{}.md", self.name),
+            |file| file.to_string_lossy().into_owned(),
+        );
+        if self.folder.is_empty() {
+            file
+        } else {
+            format!("{}/{file}", self.folder)
+        }
+    }
+}
+
+/// The key of the template with this file.
+pub fn key_of(root: &Path, path: &Path) -> Option<String> {
+    let inside = path.strip_prefix(root).ok()?;
+    let mut parts = inside.iter().map(|part| part.to_string_lossy());
+    let is_one = parts.next().is_some_and(|first| is_for_templates(&first));
+    let key = parts.collect::<Vec<_>>().join("/");
+    (is_one && !key.is_empty()).then_some(key)
 }
 
 /// The templates among some notes, in the order they are shown. Until there is a
@@ -208,6 +232,21 @@ pub fn among<'a>(notes: impl Iterator<Item = &'a NoteEntry>, has_folder: bool) -
         )
     });
     all
+}
+
+/// All the templates there are, read from their folder alone.
+pub fn list(root: &Path) -> Vec<Template> {
+    let folder = folder(root, TEMPLATES);
+    let is_there = folder.is_dir();
+    let mut notes = store::scan(&folder).unwrap_or_default();
+    for note in &mut notes {
+        note.folder = if note.folder.is_empty() {
+            TEMPLATES.to_owned()
+        } else {
+            format!("{TEMPLATES}/{}", note.folder)
+        };
+    }
+    among(notes.iter(), is_there)
 }
 
 pub fn has_folder(root: &Path) -> bool {
@@ -382,6 +421,28 @@ mod tests {
         let path = copy(dir.path(), &one, Some("ahead".into())).unwrap();
         assert_eq!(store::title(&path), "Meeting copy 2");
         assert_eq!(fs::read_to_string(path).unwrap(), "ahead");
+    }
+
+    #[test]
+    fn every_template_has_a_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let keys = |root| list(root).iter().map(Template::key).collect::<Vec<_>>();
+        // Ours, before and after they are files.
+        let ours = ["Journal.md", "Meeting.md", "Project.md"];
+        assert_eq!(keys(root), ours);
+        let path = to_change(root, "Meeting").unwrap();
+        assert_eq!(key_of(root, &path).unwrap(), "Meeting.md");
+        assert_eq!(keys(root), ours);
+        let deep = root.join("Templates/Work/Plan.md");
+        fs::create_dir_all(deep.parent().unwrap()).unwrap();
+        fs::write(&deep, "plan").unwrap();
+        fs::write(root.join("a.md"), "a").unwrap();
+        assert_eq!(key_of(root, &deep).unwrap(), "Work/Plan.md");
+        assert_eq!(key_of(root, &root.join("a.md")), None);
+        assert_eq!(keys(root)[3], "Work/Plan.md");
+        fs::remove_file(path).unwrap();
+        assert_eq!(keys(root), ["Journal.md", "Project.md", "Work/Plan.md"]);
     }
 
     #[test]

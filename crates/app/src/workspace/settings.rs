@@ -209,6 +209,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.drop_row(cx) {
+            return;
+        }
         self.stop_asking(window, cx);
         if let Some(mut screen) = self.screen.take() {
             screen.options = None;
@@ -482,6 +485,11 @@ impl Workspace {
             Some(_) if !self.is_original() => Some("Use the original settings"),
             _ => None,
         };
+        self.lay_rows(
+            Parts::new(window.viewport_size().width.into()).width,
+            window,
+            cx,
+        );
         let screen = self.shown_screen()?;
         let scroll = screen.scroll.clone();
         let turns = screen.turns.follow(turns, motion::MENU, window, cx);
@@ -812,7 +820,7 @@ impl Workspace {
                     self.statistics_row(theme, cx),
                 ],
             )),
-            Kind::Templates => el.child(self.templates_page(width, theme, cx)),
+            Kind::Templates => el.child(self.templates_page(width, &options, theme, cx)),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
             Kind::General => el.child(self.card(
                 width,
@@ -884,105 +892,6 @@ impl Workspace {
         };
         let menu = self.menu("number-format", NAME, NUMBERS, now, seen, theme, cx, pick);
         line(NAME, Some(small(says, theme)), Some(menu)).into_any_element()
-    }
-
-    /// All the templates, to change.
-    fn templates_page(
-        &self,
-        width: f32,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let rows = self.sheets.iter().enumerate();
-        let rows = rows
-            .map(|(ix, sheet)| self.template_row(ix, sheet, theme, cx))
-            .collect::<Vec<_>>();
-        let rows = if rows.is_empty() {
-            small("You have no templates yet.", theme)
-        } else {
-            self.card(width, theme, rows).mt(px(0.)).into_any_element()
-        };
-        div()
-            .flex()
-            .flex_col()
-            .child(section("Your templates", theme).mt(px(18.)).mb(px(12.)))
-            .child(rows)
-            .child(
-                div().flex().mt(px(14.)).ml(px(-8.)).child(
-                    quiet_button("new-template", "New template\u{2026}", theme)
-                        .child("New template\u{2026}")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.new_template(window, cx);
-                        })),
-                ),
-            )
-    }
-
-    /// A template, and what can be done with it.
-    fn template_row(
-        &self,
-        ix: usize,
-        sheet: &Sheet,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let name = &sheet.template.name;
-        let act =
-            |label: &'static str,
-             act: fn(&mut Self, &Template, &mut Window, &mut Context<Self>)| {
-                let template = sheet.template.clone();
-                press(label, label, theme)
-                    .aria_label(format!("{label} {name}"))
-                    .px(px(8.))
-                    .text_size(px(15.))
-                    .text_color(theme.soft)
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        act(this, &template, window, cx);
-                    }))
-            };
-        let change = act("Change", Self::change_template);
-        let copy = act("Duplicate", |this, template, window, cx| {
-            this.copy_template(template, false, window, cx);
-        });
-        let throw = act("Delete", Self::throw_template);
-        div()
-            .id(("row", ix))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(16.))
-            .gap_y(px(4.))
-            .min_h(px(62.))
-            .py(px(9.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(150.))
-                    .child(div().truncate().child(name.clone()))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(14.5))
-                            .line_height(px(20.))
-                            .text_color(theme.soft)
-                            .child(sheet.headings.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(2.))
-                    .mr(px(-10.))
-                    .ml_auto()
-                    .child(change)
-                    .child(copy)
-                    .child(throw),
-            )
-            .into_any_element()
     }
 
     /// What Paste does, and one line of it: as it was copied, and as it comes
@@ -1108,7 +1017,7 @@ impl Workspace {
         let says = match self.at_login {
             AtLogin::Unknown => "This needs macOS 13 or later.",
             AtLogin::Blocked => "Your Mac is stopping this. Allow notanib under Login Items.",
-            _ => "The menu bar and New Thought are ready at once.",
+            _ => "The menu bar and Quick Note are ready at once.",
         };
         let says = small(says, theme);
         if self.at_login == AtLogin::Unknown {
@@ -1441,7 +1350,7 @@ fn title(name: &'static str, theme: Theme) -> gpui::Div {
         .child(name)
 }
 
-fn section(name: &'static str, theme: Theme) -> gpui::Div {
+pub(super) fn section(name: &'static str, theme: Theme) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -1451,7 +1360,11 @@ fn section(name: &'static str, theme: Theme) -> gpui::Div {
         .child(div().text_size(px(19.)).line_height(px(28.)).child(name))
 }
 
-fn quiet_button(id: &'static str, label: &'static str, theme: Theme) -> gpui::Stateful<gpui::Div> {
+pub(super) fn quiet_button(
+    id: &'static str,
+    label: &'static str,
+    theme: Theme,
+) -> gpui::Stateful<gpui::Div> {
     press(id, label, theme)
         .text_size(px(15.))
         .text_color(theme.accent)

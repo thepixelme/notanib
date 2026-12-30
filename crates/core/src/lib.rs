@@ -4,7 +4,6 @@
 //! command-line tool or a mobile app reuse it later.
 
 pub mod buffer;
-pub mod capture;
 pub mod case;
 pub mod count;
 pub mod fold;
@@ -16,6 +15,7 @@ pub mod library;
 pub mod markdown;
 pub mod motion;
 pub mod note;
+pub mod quick_note;
 pub mod reading;
 pub mod recovery;
 pub mod store;

@@ -7,7 +7,7 @@
 //! writer is told which.
 
 use crate::commands::{self, Command};
-use crate::config::{Pasting, edit_file, with_line, without_line};
+use crate::config::{Pasting, edit_file, sets, with_line, without_line};
 use crate::keys;
 use gpui::{Action, App, Global, KeyBinding, Keystroke, Modifiers};
 use std::collections::BTreeMap;
@@ -459,8 +459,24 @@ fn read(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// What a file asks for, and what in it means nothing.
+/// Quick Note had another name before 2026-12-30. Its keys are kept, and written
+/// under the new one.
+fn renamed(text: &str) -> String {
+    const OLD: &str = "new-thought";
+    const NEW: &str = "quick-note";
+    let is_new = text.lines().any(|line| sets(line, NEW));
+    let lines = text.split_inclusive('\n').filter_map(|line| {
+        if !sets(line, OLD) {
+            return Some(line.to_owned());
+        }
+        (!is_new).then(|| line.replacen(OLD, NEW, 1))
+    });
+    lines.collect()
+}
+
 fn parse(text: &str) -> Result<(Own, Vec<String>), String> {
-    let table: toml::Table = toml::from_str(text).map_err(|error| error.message().to_owned())?;
+    let table: toml::Table =
+        toml::from_str(&renamed(text)).map_err(|error| error.message().to_owned())?;
     let mut own = Own::new();
     let mut odd = Vec::new();
     for (id, value) in table {
@@ -495,7 +511,7 @@ fn parse(text: &str) -> Result<(Own, Vec<String>), String> {
 pub fn save(path: &Path, own: &Own) -> io::Result<()> {
     edit_file(path, TEMPLATE, |text| {
         let (before, _) = parse(text).ok()?;
-        let mut text = text.to_owned();
+        let mut text = renamed(text);
         for command in commands::all() {
             let id = command.id;
             if before.get(id) == own.get(id) {
@@ -538,6 +554,29 @@ mod tests {
         let all = all.iter();
         all.map(|(id, text)| (*id, (!text.is_empty()).then(|| keys(text))))
             .collect()
+    }
+
+    #[test]
+    fn the_keys_of_quick_note_outlive_its_old_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shortcuts.toml");
+        let old = "notanib-shortcuts = 1\nnew-thought = \"cmd+alt+y\" # mine\n";
+        fs::write(&path, old).unwrap();
+        let shortcuts = Shortcuts::load(&path);
+        assert_eq!(shortcuts.keys("quick-note"), [keys("cmd+alt+y")]);
+        let mut own = shortcuts.own().clone();
+        own.insert("find-next", Keys::parse("cmd+alt+u"));
+        save(&path, &own).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("quick-note = \"cmd+alt+y\" # mine\n"),
+            "{text}"
+        );
+        assert!(!text.contains("new-thought"), "{text}");
+        // Back to ours, and the old line doesn't come back.
+        own.remove("quick-note");
+        save(&path, &own).unwrap();
+        assert_eq!(Shortcuts::load(&path).own(), &own);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use crate::config::{Paths, Settings, State};
 use crate::open_desk;
 use crate::shortcuts::Shortcuts;
-use crate::workspace::{NewThought, OpenFolder, OpenSettings, Workspace, slip};
+use crate::workspace::{OpenFolder, OpenSettings, QuickNote, Workspace, slip};
 use gpui::{Action, App, Context, Window, WindowHandle};
 use std::path::PathBuf;
 
@@ -34,7 +34,7 @@ pub fn open(note: Option<PathBuf>, cx: &mut App) {
 }
 
 /// Has the window do something, and opens it first if it is closed.
-fn have_it(action: Box<dyn Action>, cx: &mut App) {
+pub fn have_it(action: Box<dyn Action>, cx: &mut App) {
     let Some(desk) = desk(cx) else {
         return open_desk(None, Some(action), cx);
     };
@@ -45,21 +45,24 @@ fn have_it(action: Box<dyn Action>, cx: &mut App) {
     cx.activate(true);
 }
 
-/// Hangs a slip of paper over whatever is on screen.
-pub fn think(cx: &mut App) {
+/// Hangs a Quick Note over whatever is on screen.
+pub fn quick_note(cx: &mut App) {
     // Not in the middle of what the window is doing.
     cx.defer(|cx| {
         let desk = desk(cx).and_then(|desk| desk.update(cx, |desk, _, _| desk.for_slip()).ok());
-        let (paths, folder, formatted) = desk.unwrap_or_else(|| {
+        let (folder, wanted) = desk.unwrap_or_else(|| {
             let paths = cx.try_global::<Paths>().cloned();
             let paths = paths.unwrap_or_else(Paths::find);
             let state = State::load(&paths);
             let settings = Settings::load(&paths).unwrap_or_default();
             cx.set_global(settings.formats());
-            (paths, state.folder, !state.source)
+            (
+                state.folder.clone(),
+                slip::Wanted::new(&paths, &state, &settings),
+            )
         });
         match folder.filter(|folder| folder.is_dir()) {
-            Some(folder) => slip::hang(&paths, folder, formatted, cx),
+            Some(folder) => slip::hang(folder, wanted, cx),
             None => have_it(Box::new(OpenFolder), cx),
         }
     });
@@ -67,7 +70,7 @@ pub fn think(cx: &mut App) {
 
 /// What everything that has no window yet is told to do.
 pub fn listen(cx: &mut App) {
-    cx.on_action(|_: &NewThought, cx| think(cx));
+    cx.on_action(|_: &QuickNote, cx| quick_note(cx));
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -106,14 +109,14 @@ mod mac {
         now: Option<HotKey>,
         /// Another program has the keys.
         taken: bool,
-        thought: MenuItem,
+        quick_note: MenuItem,
         _icon: TrayIcon,
     }
 
     impl Global for Ready {}
 
     enum Asked {
-        Thought,
+        QuickNote,
         Item(String),
     }
 
@@ -143,7 +146,7 @@ mod mac {
             let ask = ask.clone();
             move |event: GlobalHotKeyEvent| {
                 if event.state() == HotKeyState::Pressed {
-                    let _ = ask.unbounded_send(Asked::Thought);
+                    let _ = ask.unbounded_send(Asked::QuickNote);
                 }
             }
         }));
@@ -153,9 +156,9 @@ mod mac {
         cx.spawn(async move |cx| {
             while let Some(asked) = asked.next().await {
                 cx.update(|cx| match asked {
-                    Asked::Thought => think(cx),
+                    Asked::QuickNote => quick_note(cx),
                     Asked::Item(id) => match id.as_str() {
-                        "thought" => think(cx),
+                        "quick-note" => quick_note(cx),
                         "open" => open(None, cx),
                         "settings" => have_it(Box::new(OpenSettings), cx),
                         "quit" => crate::quit(cx),
@@ -169,12 +172,12 @@ mod mac {
 
     fn make(cx: &App) -> Result<Ready, Box<dyn std::error::Error>> {
         let item = |id: &str, name: &str| MenuItem::with_id(id, name, true, None);
-        let thought = item("thought", "New Thought");
+        let quick_note = item("quick-note", "Quick Note");
         let quit = item("quit", "Quit notanib");
         let q = Accelerator::new(Modifiers::META, Code::KeyQ);
         quit.set_accelerator(Some(q))?;
         let menu = Menu::with_items(&[
-            &thought,
+            &quick_note,
             &PredefinedMenuItem::separator(),
             &item("open", "Open notanib"),
             &item("settings", "Settings\u{2026}"),
@@ -197,17 +200,17 @@ mod mac {
             keys: GlobalHotKeyManager::new()?,
             now: None,
             taken: false,
-            thought,
+            quick_note,
             _icon: icon,
         })
     }
 
-    /// Asks the system for the keys that New Thought has now.
+    /// Asks the system for the keys that Quick Note has now.
     pub fn follow_shortcuts(cx: &mut App) {
         let shortcuts = Shortcuts::get(cx);
         let Some(keys) = cx
             .has_global::<Ready>()
-            .then(|| shortcuts.keys("new-thought"))
+            .then(|| shortcuts.keys("quick-note"))
         else {
             return;
         };
@@ -225,7 +228,7 @@ mod mac {
             match ready.keys.register(wanted) {
                 Ok(()) => ready.now = Some(wanted),
                 Err(error) => {
-                    log::warn!("the shortcut for a thought: {error}");
+                    log::warn!("the shortcut for Quick Note: {error}");
                     ready.taken = true;
                     let shown = first.map(Keys::shown).unwrap_or_default();
                     // The window may be what asked.
@@ -238,7 +241,7 @@ mod mac {
             }
         }
         let shown = wanted.map(|keys| Accelerator::new(keys.mods, keys.key));
-        let _ = cx.global::<Ready>().thought.set_accelerator(shown);
+        let _ = cx.global::<Ready>().quick_note.set_accelerator(shown);
     }
 
     /// The system knows a key by its place on the keyboard, as a US one has it.
@@ -290,7 +293,7 @@ mod mac {
         Some(HotKey::new(Some(mods), code.parse::<Code>().ok()?))
     }
 
-    /// The same for a slip of paper as for the window. See
+    /// The same for a Quick Note as for the window. See
     /// `tell_readers_about_focus`.
     #[expect(unsafe_code)]
     pub fn tell_readers_about_panels() {

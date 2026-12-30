@@ -34,7 +34,7 @@ pub const DROP: Feel = Feel {
     rate: 20.5,
     damping: 0.72,
 };
-/// A slip of paper, on its way down.
+/// A Quick Note, on its way down.
 pub const HANG: Feel = glide(240.);
 pub const DRAW_BACK: Feel = glide(220.);
 pub const LIST: Feel = glide(200.);
@@ -134,6 +134,11 @@ impl Moving {
 
     pub fn is_moving(&self) -> bool {
         self.since.is_some()
+    }
+
+    /// Where it is, when no frame is being drawn.
+    pub fn here(&self, cx: &App) -> f32 {
+        self.state(cx.background_executor().now()).0
     }
 
     /// Where it is, for the frame being drawn. Asks for another frame only
