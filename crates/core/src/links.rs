@@ -1,0 +1,489 @@
+//! Links from one note to another.
+//!
+//! What notanib writes is Markdown's own link, with an address that counts from
+//! the note it is in, so any other program can follow it. It also understands
+//! the `[[Note]]` that some programs write, and leaves it in that form.
+
+use crate::markdown::{front_matter, options};
+use crate::store::{is_note, title};
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// `[words](address)`, a picture, or a line at the foot of the note that
+    /// says where links go.
+    Markdown,
+    /// `[[Note]]`
+    Brackets,
+}
+
+/// Something in a note that goes to another file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// All of it.
+    pub range: Range<usize>,
+    pub form: Form,
+    /// Where it goes, without what stands for a letter and without the heading.
+    pub to: String,
+    /// The part of the text that says so, if it can be written anew.
+    pub written: Option<Range<usize>>,
+    /// It only says where links go, and isn't one itself.
+    pub is_definition: bool,
+}
+
+/// The links in a note that go to files beside it, in order. Those to the web,
+/// and to places in the same note, are left out.
+pub fn links(text: &str) -> Vec<Link> {
+    if !text.contains("](") && !text.contains("]:") && !text.contains("[[") {
+        return Vec::new();
+    }
+    let from = front_matter(text);
+    let body = &text[from..];
+    let parser = Parser::new_ext(body, options() | Options::ENABLE_WIKILINKS);
+    let mut found = Vec::new();
+    for (_, definition) in parser.reference_definitions().iter() {
+        let span = definition.span.clone();
+        let written = body[span.clone()]
+            .find("]:")
+            .and_then(|at| destination(body, span.start + at + 2, &definition.dest));
+        found.extend(link(span, Form::Markdown, &definition.dest, written, true));
+    }
+    // The links it is inside of, and where the words of each have ended so far.
+    let mut open: Vec<(Range<usize>, LinkType, String, usize)> = Vec::new();
+    for (event, range) in parser.into_offset_iter() {
+        match event {
+            Event::Start(
+                Tag::Link {
+                    link_type,
+                    dest_url,
+                    ..
+                }
+                | Tag::Image {
+                    link_type,
+                    dest_url,
+                    ..
+                },
+            ) => {
+                let words = range.start + 1;
+                open.push((range, link_type, dest_url.to_string(), words));
+            }
+            Event::End(TagEnd::Link | TagEnd::Image) => {
+                let Some((range, kind, to, words)) = open.pop() else {
+                    continue;
+                };
+                let (form, written) = match kind {
+                    LinkType::Inline => {
+                        let after = body[words..range.end].find("](");
+                        let at = after.map(|at| words + at + 2);
+                        let written = at.and_then(|at| destination(body, at, &to));
+                        (Form::Markdown, written)
+                    }
+                    LinkType::WikiLink { .. } => {
+                        let start = body[range.clone()]
+                            .find("[[")
+                            .map(|at| range.start + at + 2);
+                        let written = start
+                            .map(|at| at..at + to.len())
+                            .filter(|it| body.get(it.clone()) == Some(to.as_str()));
+                        (Form::Brackets, written)
+                    }
+                    LinkType::Autolink | LinkType::Email => continue,
+                    _ => (Form::Markdown, None),
+                };
+                if let Some(over) = open.last_mut() {
+                    over.3 = over.3.max(range.end);
+                }
+                found.extend(link(range, form, &to, written, false));
+            }
+            _ => {
+                if let Some(over) = open.last_mut() {
+                    over.3 = over.3.max(range.end);
+                }
+            }
+        }
+    }
+    found.sort_by_key(|link| (link.range.start, link.range.end));
+    for link in &mut found {
+        link.range = link.range.start + from..link.range.end + from;
+        if let Some(written) = &mut link.written {
+            *written = written.start + from..written.end + from;
+        }
+    }
+    found
+}
+
+/// Where the address itself is written, from the bracket before it. Nothing,
+/// unless what is written there is surely what the parser read.
+fn destination(text: &str, at: usize, to: &str) -> Option<Range<usize>> {
+    let rest = &text[at..];
+    let start = at + rest.len() - rest.trim_start().len();
+    let rest = &text[start..];
+    let bracket = rest.starts_with('<');
+    let start = start + usize::from(bracket);
+    let rest = &text[start..];
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let end = rest.find(|c: char| {
+        if std::mem::take(&mut escaped) {
+            return false;
+        }
+        match c {
+            '\\' => escaped = true,
+            '>' if bracket => return true,
+            '(' if !bracket => depth += 1,
+            ')' if !bracket => {
+                if depth == 0 {
+                    return true;
+                }
+                depth -= 1;
+            }
+            _ => return !bracket && c.is_whitespace(),
+        }
+        false
+    });
+    let end = start + end.unwrap_or(rest.len());
+    let mut read = String::new();
+    let mut letters = text[start..end].chars().peekable();
+    while let Some(c) = letters.next() {
+        let escaped = c == '\\' && letters.peek().is_some_and(char::is_ascii_punctuation);
+        read.push(if escaped {
+            letters.next().unwrap_or(c)
+        } else {
+            c
+        });
+    }
+    (read == to).then_some(start..end)
+}
+
+fn link(
+    range: Range<usize>,
+    form: Form,
+    to: &str,
+    written: Option<Range<usize>>,
+    is_definition: bool,
+) -> Option<Link> {
+    // The heading in the note, which stays as it is wherever the note goes.
+    let end = to.find('#').unwrap_or(to.len());
+    let path = &to[..end];
+    let written = written.map(|it| it.start..it.end - (to.len() - end).min(it.len()));
+    let to = match form {
+        Form::Markdown => {
+            if path.is_empty() || path.starts_with("//") || has_scheme(path) {
+                return None;
+            }
+            decoded(path)?
+        }
+        Form::Brackets => path.trim().to_owned(),
+    };
+    (!to.is_empty()).then_some(Link {
+        range,
+        form,
+        to,
+        written,
+        is_definition,
+    })
+}
+
+/// `https:`, `mailto:` and the like.
+fn has_scheme(address: &str) -> bool {
+    let Some((scheme, _)) = address.split_once(':') else {
+        return false;
+    };
+    scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+/// `%20` and the like, as the letters they stand for.
+fn decoded(address: &str) -> Option<String> {
+    let bytes = address.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let digits = bytes.get(at + 1..at + 3).filter(|_| bytes[at] == b'%');
+        let code = digits
+            .and_then(|it| std::str::from_utf8(it).ok())
+            .filter(|it| it.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|it| u8::from_str_radix(it, 16).ok());
+        match code {
+            Some(code) => {
+                out.push(code);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok().filter(|it| !it.contains('\0'))
+}
+
+/// How a note in `folder` writes where a file is. Letters of any language stay
+/// readable, and what would end the address or mean something in it is coded.
+pub fn address(folder: &Path, file: &Path) -> String {
+    let mut from = folder.components().peekable();
+    let mut to = file.components().peekable();
+    while from.peek().is_some() && from.peek() == to.peek() {
+        from.next();
+        to.next();
+    }
+    let up = from.map(|_| "..".to_owned());
+    let down = to.map(|part| part.as_os_str().to_string_lossy().into_owned());
+    let path = up.chain(down).collect::<Vec<_>>().join("/");
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        let means_something = matches!(
+            c,
+            '%' | '#'
+                | '?'
+                | '('
+                | ')'
+                | '<'
+                | '>'
+                | '\\'
+                | '&'
+                | '*'
+                | '_'
+                | '`'
+                | '['
+                | ']'
+                | '|'
+                | '~'
+                | '"'
+        );
+        // An underline inside a name is common, and harmless in an address.
+        if c != '_' && means_something || c.is_whitespace() || c.is_control() {
+            for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                out += &format!("%{byte:02X}");
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    if has_scheme(&out) {
+        // "Plan: B.md" would be read as a program to open.
+        out.insert_str(0, "./");
+    }
+    out
+}
+
+/// A path without `.` and `..` in it, by its letters alone.
+fn tidy(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// The notes there are, by what links call them.
+#[derive(Clone, Debug, Default)]
+pub struct Names {
+    root: PathBuf,
+    /// Capitals don't count, as they don't on most disks.
+    paths: HashMap<String, PathBuf>,
+    titles: HashMap<String, Vec<PathBuf>>,
+}
+
+fn key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+impl Names {
+    pub fn new<'a>(root: &Path, notes: impl IntoIterator<Item = &'a Path>) -> Self {
+        let mut names = Self {
+            root: root.to_owned(),
+            ..Self::default()
+        };
+        for note in notes {
+            names.paths.insert(key(note), note.to_owned());
+            let title = title(note).to_lowercase();
+            names.titles.entry(title).or_default().push(note.to_owned());
+        }
+        for same in names.titles.values_mut() {
+            // The one nearest the top comes first.
+            same.sort_by_key(|path| (path.components().count(), path.clone()));
+        }
+        names
+    }
+
+    fn at(&self, path: &Path) -> Option<&PathBuf> {
+        let path = tidy(path);
+        let found = self.paths.get(&key(&path));
+        found.or_else(|| {
+            if is_note(&path) {
+                return None;
+            }
+            // Some programs leave the ending out.
+            ["md", "markdown", "txt"].iter().find_map(|ending| {
+                let whole = format!("{}.{ending}", path.to_string_lossy());
+                self.paths.get(&whole.to_lowercase())
+            })
+        })
+    }
+
+    /// The same, for a link whose address counts from the note it is in.
+    fn beside(&self, from: &Path, link: &Link) -> Option<&Path> {
+        if link.form == Form::Brackets || link.to.starts_with('/') {
+            return None;
+        }
+        let folder = from.parent().unwrap_or(&self.root);
+        self.at(&folder.join(&link.to)).map(PathBuf::as_path)
+    }
+
+    /// The note that a link in another goes to.
+    pub fn note(&self, from: &Path, link: &Link) -> Option<&Path> {
+        let folder = from.parent().unwrap_or(&self.root);
+        let to = link.to.trim_start_matches('/');
+        let beside = || self.at(&folder.join(to));
+        let from_top = || self.at(&self.root.join(to));
+        let found = match link.form {
+            Form::Markdown if link.to.starts_with('/') => from_top(),
+            Form::Markdown => beside().or_else(from_top),
+            Form::Brackets => {
+                if to.contains('/') {
+                    from_top().or_else(beside).or_else(|| self.ending_in(to))
+                } else {
+                    beside().or_else(|| self.titled(to))
+                }
+            }
+        };
+        found.map(PathBuf::as_path)
+    }
+
+    fn titled(&self, name: &str) -> Option<&PathBuf> {
+        let titles = |name: &str| self.titles.get(&name.to_lowercase())?.first();
+        titles(name).or_else(|| {
+            let path = Path::new(name);
+            is_note(path).then(|| titles(&title(path))).flatten()
+        })
+    }
+
+    /// `[[Trips/Oslo]]` can leave out the folders that Trips is in.
+    fn ending_in(&self, name: &str) -> Option<&PathBuf> {
+        let path = Path::new(name);
+        let last = if is_note(path) {
+            title(path)
+        } else {
+            path.file_name()?.to_string_lossy().into_owned()
+        };
+        let folder = path.parent()?.to_string_lossy().to_lowercase();
+        let same = self.titles.get(&last.to_lowercase())?;
+        same.iter().find(|it| {
+            it.parent()
+                .is_some_and(|it| Path::new(&key(it)).ends_with(&folder))
+        })
+    }
+}
+
+/// One piece of a text to write anew.
+pub type Piece = (Range<usize>, String);
+
+/// What has to change in a note so that its links still go where they went, once
+/// a note is at another place. `from` is the note the text is of, `moved` the
+/// one that moved, and either can be the other. Only the addresses change, and
+/// only those that would be wrong.
+///
+/// `names` are the notes before the move, and `after` those after it.
+pub fn kept_right(
+    text: &str,
+    from: &Path,
+    moved: (&Path, &Path),
+    names: &Names,
+    after: &Names,
+) -> Vec<Piece> {
+    let (old, new) = moved;
+    let now = if from == old { new } else { from };
+    let mut pieces: Vec<Piece> = Vec::new();
+    for link in links(text) {
+        let Some(written) = link.written.clone() else {
+            continue;
+        };
+        let note = names.note(from, &link);
+        let target = match note {
+            Some(note) => note.to_owned(),
+            // A picture, or something that isn't there. If the note it is in
+            // goes to another folder, it has to go on pointing to the same.
+            None if link.form == Form::Markdown && !link.to.starts_with('/') => {
+                let folder = from.parent().unwrap_or(Path::new(""));
+                tidy(&folder.join(&link.to))
+            }
+            None => continue,
+        };
+        let target = if target == old { new } else { &target };
+        let right = match note {
+            // One that any program could follow stays such a one.
+            Some(_) if names.beside(from, &link).is_some() => {
+                after.beside(now, &link) == Some(target)
+            }
+            Some(_) => after.note(now, &link) == Some(target),
+            None => now.parent() == from.parent(),
+        };
+        if right {
+            continue;
+        }
+        let ending = is_note(Path::new(&link.to));
+        let bare = |path: &Path| match note {
+            Some(_) if !ending => path.with_extension(""),
+            _ => path.to_owned(),
+        };
+        let anew = match link.form {
+            Form::Markdown => address(now.parent().unwrap_or(Path::new("")), &bare(target)),
+            Form::Brackets => {
+                let name = bare(target);
+                let short = name.file_name().unwrap_or_default().to_string_lossy();
+                let whole = name.strip_prefix(&after.root).unwrap_or(&name);
+                let whole = whole.to_string_lossy();
+                let goes = |to: &str| {
+                    let link = Link {
+                        to: to.to_owned(),
+                        ..link.clone()
+                    };
+                    after.note(now, &link) == Some(target)
+                };
+                let name = if !link.to.contains('/') && goes(&short) {
+                    short
+                } else {
+                    whole
+                };
+                // These end the name, and there is no other way to write them.
+                if name.contains(['[', ']', '|', '#', '^']) {
+                    continue;
+                }
+                name.into_owned()
+            }
+        };
+        if text[written.clone()] != anew {
+            pieces.push((written, anew));
+        }
+    }
+    pieces.sort_by_key(|(range, _)| range.start);
+    pieces.dedup_by(|next, last| next.0.start < last.0.end);
+    pieces
+}
+
+pub fn with_pieces(text: &str, pieces: &[Piece]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (range, new) in pieces {
+        out += &text[at..range.start];
+        out += new;
+        at = range.end;
+    }
+    out + &text[at..]
+}
+
+#[cfg(test)]
+#[path = "links_tests.rs"]
+mod tests;

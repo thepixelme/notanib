@@ -1,7 +1,7 @@
 //! Putting other words in the place of those that were found, in either view.
 
 use crate::fold::Query;
-use crate::formatted::Page;
+use crate::formatted::{LineKind, Page};
 use crate::markdown::highlight;
 use crate::{Buffer, Edit, Rope};
 use std::ops::Range;
@@ -43,72 +43,17 @@ pub fn fitted(query: &Query, found: &str, with: &str) -> String {
     }
 }
 
-/// Where the words are that can be replaced.
-pub fn places(page: &Page, query: &Query, formatted: bool) -> Vec<Range<usize>> {
-    if !formatted {
-        return query.find(&page.buffer.rope().to_string());
-    }
-    let mut places = page.find(query);
-    places.retain(|place| !page.hides(place));
-    places
-}
-
 /// Replaces everything that was found. In the formatted view the marks around
 /// the words stay whole, as they do when someone types over them.
 pub fn all(page: &Page, query: &Query, with: &str, formatted: bool) -> Option<Replaced> {
-    let mut left = places(page, query, formatted);
-    let count = left.len();
+    let old = page.buffer.rope().to_string();
+    let (text, edits, count) = if formatted {
+        on_page(page, &old, query, with)
+    } else {
+        in_text(&old, query, with)
+    };
     if count == 0 {
         return None;
-    }
-    let old = page.buffer.rope().to_string();
-    let mut text = old.clone();
-    let mut edits = Vec::new();
-    let mut buffer = Buffer::new(page.buffer.rope().clone());
-    let mut marks = None;
-    while !left.is_empty() {
-        let now = Page {
-            buffer: &buffer,
-            marks: marks.as_ref().unwrap_or(page.marks),
-            fields: page.fields,
-        };
-        // From the end, so what is before stays where it is. A change to the
-        // marks can reach over another place, and that one waits for the next
-        // time around.
-        let mut made: Vec<Edit> = Vec::new();
-        let mut later = Vec::new();
-        let mut from = usize::MAX;
-        for place in left.into_iter().rev() {
-            let new = fitted(query, &buffer.slice(place.clone()), with);
-            let (range, new) = if formatted {
-                let change = now.write(place.clone(), &new, None);
-                (change.range, change.text)
-            } else {
-                (place.clone(), new)
-            };
-            if place.end > from || range.end > from {
-                later.push(place);
-                continue;
-            }
-            from = range.start;
-            text.replace_range(range.clone(), &new);
-            made.push(Edit {
-                range,
-                new_len: new.len(),
-            });
-        }
-        let moved = |at: usize| made.iter().fold(at, |at, edit| edit.map(at));
-        left = later
-            .into_iter()
-            .rev()
-            .map(|place| moved(place.start)..moved(place.end))
-            .filter(|place| !place.is_empty())
-            .collect();
-        edits.append(&mut made);
-        if !left.is_empty() {
-            buffer = Buffer::new(Rope::from(text.as_str()));
-            marks = Some(highlight(&text));
-        }
     }
     let same = |(a, b): &((usize, char), (usize, char))| a.1 == b.1;
     let front = old
@@ -130,6 +75,118 @@ pub fn all(page: &Page, query: &Query, with: &str, formatted: bool) -> Option<Re
         edits,
         count,
     })
+}
+
+fn in_text(old: &str, query: &Query, with: &str) -> (String, Vec<Edit>, usize) {
+    let places = query.find(old);
+    let mut text = String::with_capacity(old.len());
+    let mut edits = Vec::new();
+    let mut at = 0;
+    for place in &places {
+        let new = fitted(query, &old[place.clone()], with);
+        text += &old[at..place.start];
+        let start = text.len();
+        text += &new;
+        at = place.end;
+        edits.push(Edit {
+            range: start..start + place.len(),
+            new_len: new.len(),
+        });
+    }
+    text += &old[at..];
+    (text, edits, places.len())
+}
+
+/// Words in a line as it is shown. A change to the marks after them can move
+/// them in the file, but not on the page.
+struct Shown {
+    line: usize,
+    range: Range<usize>,
+}
+
+fn on_page(page: &Page, old: &str, query: &Query, with: &str) -> (String, Vec<Edit>, usize) {
+    let mut left = Vec::new();
+    for number in 0..page.buffer.line_count() {
+        let view = page.line(number);
+        let hidden = view.map();
+        let found = query.find(&page.shown(number)).into_iter();
+        let seen = found.filter(|it| !page.hides(&view.in_file(&hidden, it)));
+        left.extend(seen.map(|range| Shown {
+            line: view.range.start,
+            range,
+        }));
+    }
+    let count = left.len();
+    let mut text = old.to_owned();
+    let mut edits = Vec::new();
+    let mut buffer = Buffer::new(page.buffer.rope().clone());
+    let mut marks = None;
+    while !left.is_empty() {
+        let now = Page {
+            buffer: &buffer,
+            marks: marks.as_ref().unwrap_or(page.marks),
+            fields: page.fields,
+        };
+        // From the end, so what is before stays where it is. Words beside a mark
+        // can change it, so of these there is one at a time in a paragraph.
+        // What is before them there waits for the next time around.
+        let mut made: Vec<Edit> = Vec::new();
+        let mut later = Vec::new();
+        let mut from = usize::MAX;
+        let mut busy = usize::MAX;
+        for shown in left.into_iter().rev() {
+            let number = buffer.line_of(shown.line);
+            let view = now.line(number);
+            let place = view.in_file(&view.map(), &shown.range);
+            if number >= busy {
+                later.push(shown);
+                continue;
+            }
+            let new = fitted(query, &buffer.slice(place.clone()), with);
+            let change = now.write(place.clone(), &new, None);
+            if change.range.end > from {
+                busy = paragraph(&now, number);
+                later.push(shown);
+                continue;
+            }
+            let beside = view
+                .hidden()
+                .any(|gone| gone.range.start <= place.end && gone.range.end >= place.start);
+            if beside || change.range != place {
+                busy = paragraph(&now, number);
+            }
+            from = change.range.start;
+            text.replace_range(change.range.clone(), &change.text);
+            made.push(Edit {
+                range: change.range,
+                new_len: change.text.len(),
+            });
+        }
+        for shown in &mut later {
+            shown.line = made.iter().fold(shown.line, |at, edit| edit.map(at));
+        }
+        later.reverse();
+        left = later;
+        edits.append(&mut made);
+        if !left.is_empty() {
+            buffer = Buffer::new(Rope::from(text.as_str()));
+            marks = Some(highlight(&text));
+        }
+    }
+    (text, edits, count)
+}
+
+/// The first line of the paragraph that a line is in. Marks don't reach out of
+/// it, nor out of a row of a table.
+fn paragraph(page: &Page, line: usize) -> usize {
+    if matches!(page.line(line).kind, LineKind::Row(..)) {
+        return line;
+    }
+    let blank = |line: usize| page.buffer.line_text(line).trim().is_empty();
+    (0..line)
+        .rev()
+        .find(|line| blank(*line))
+        .map_or(0, |it| it + 1)
 }
 
 #[cfg(test)]
@@ -237,13 +294,20 @@ mod tests {
         #[test]
         fn the_page_shows_the_new_words(
             words in proptest::collection::vec("(\\*\\*)?(a|b|ab)(\\*\\*)?|\\*a b\\*|`b`", 1..8),
+            lines in 1..3usize,
             with in "[xy]{1,3}",
         ) {
-            let text = words.join(" ");
+            let lines: Vec<String> = words
+                .chunks(words.len().div_ceil(lines))
+                .map(|line| line.join(" "))
+                .collect();
+            let text = lines.join("\n");
             let shown = |text: &str| {
                 let buffer = Buffer::new(Rope::from(text));
                 let marks = highlight(text);
-                Page { buffer: &buffer, marks: &marks, fields: false }.shown(0)
+                let page = Page { buffer: &buffer, marks: &marks, fields: false };
+                let lines: Vec<String> = (0..buffer.line_count()).map(|it| page.shown(it)).collect();
+                lines.join("\n")
             };
             let (new, count) = replaced(&text, "a", &with, true);
             prop_assert_eq!(count, shown(&text).matches('a').count());

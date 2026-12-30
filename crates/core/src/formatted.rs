@@ -126,6 +126,12 @@ impl LineView {
         whole.into_iter().chain(lead).chain(cuts)
     }
 
+    /// Where words are in the file, from where they are in the line as shown.
+    pub(crate) fn in_file(&self, hidden: &Hidden, shown: &Range<usize>) -> Range<usize> {
+        let start = self.range.start;
+        start + hidden.letter(shown.start)..start + hidden.in_file(shown.end)
+    }
+
     pub fn map(&self) -> Hidden {
         let lead = if self.is_whole() {
             0
@@ -835,10 +841,8 @@ impl Page<'_> {
             let view = self.line(number);
             let hidden = view.map();
             let shown = hidden.show(&self.buffer.slice(view.range.clone()));
-            let start = view.range.start;
-            places.extend(query.find(&shown).into_iter().map(|place| {
-                start + hidden.letter(place.start)..start + hidden.in_file(place.end)
-            }));
+            let found = query.find(&shown).into_iter();
+            places.extend(found.map(|place| view.in_file(&hidden, &place)));
         }
         places
     }
