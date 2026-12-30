@@ -552,6 +552,11 @@ impl History {
         kept
     }
 
+    #[cfg(test)]
+    pub fn pretend_full(&mut self, full: bool) {
+        self.full = full;
+    }
+
     /// The versions of the note that is there now.
     pub fn of(&mut self, note: &Path) -> Option<Id> {
         let here = |kept: &&Kept| kept.state == State::Here && kept.note == note;
@@ -1274,6 +1279,18 @@ mod tests {
         fs::write(&note, "b").unwrap();
         desk.compare(8);
         assert_eq!(desk.texts(&note), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_name_that_had_versions_keeps_them_apart() {
+        let mut desk = Desk::new();
+        let old = desk.add("b.md", &["old one"]);
+        let note = desk.add("a.md", &["a", "b"]);
+        desk.history.renamed(&note, &old, at(5)).unwrap();
+        assert_eq!(desk.texts(&old), ["a", "b"]);
+        let states: Vec<_> = desk.history.all().iter().map(|it| it.state).collect();
+        assert_eq!(states.len(), 2);
+        assert!(states.contains(&State::Missing(at(5))) && states.contains(&State::Here));
     }
 
     #[test]

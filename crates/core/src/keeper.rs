@@ -538,18 +538,6 @@ impl Drafts {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_mistake_in_one_does_not_end_all_of_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
-        let note = dir.path().join("a.md");
-        // Without the words of the panic among those of the tests.
-        let failed = keeper.ask(|_| std::panic::resume_unwind(Box::new(())));
-        assert!(failed.recv().is_err());
-        keeper.saved(&note, &Rope::from("before"), &Rope::from("after"));
-        let there = keeper.ask(move |history| history.of(&note).is_some());
-        assert_eq!(there.recv(), Ok(true));
-    }
     use crate::store;
     use std::fs;
 
@@ -608,6 +596,55 @@ mod tests {
             });
             all
         }
+    }
+
+    #[test]
+    fn a_mistake_in_one_does_not_end_all_of_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let note = dir.path().join("a.md");
+        // Without the words of the panic among those of the tests.
+        let failed = keeper.ask(|_| std::panic::resume_unwind(Box::new(())));
+        assert!(failed.recv().is_err());
+        keeper.saved(&note, &Rope::from("before"), &Rope::from("after"));
+        let there = keeper.ask(move |history| history.of(&note).is_some());
+        assert_eq!(there.recv(), Ok(true));
+    }
+
+    #[test]
+    fn what_another_program_did_before_a_save_is_kept() {
+        let mut desk = Desk::new("start");
+        desk.save("start here");
+        desk.wait(200);
+        // It wrote in the file, and that was read just before the next save.
+        desk.text = "theirs".to_owned();
+        desk.save("theirs and mine");
+        desk.wait(200);
+        let versions = desk.versions();
+        assert_eq!(
+            versions,
+            ["start", "start here", "theirs", "theirs and mine"]
+        );
+    }
+
+    #[test]
+    fn of_many_that_wait_the_first_is_not_dropped() {
+        let mut desk = Desk::new("the first");
+        desk.drafts.history.pretend_full(true);
+        for number in 0..MOST_OWED + 5 {
+            let (note, text) = (desk.note(), format!("version {number}"));
+            desk.drafts.owe(&note, text, Why::Written, desk.today);
+        }
+        desk.drafts.history.pretend_full(false);
+        let note = desk.note();
+        desk.drafts.pay(&note);
+        let versions = desk.versions();
+        assert_eq!(versions.len(), MOST_OWED);
+        assert_eq!(versions[0], "version 0");
+        assert_eq!(
+            versions[MOST_OWED - 1],
+            format!("version {}", MOST_OWED + 4)
+        );
     }
 
     #[test]

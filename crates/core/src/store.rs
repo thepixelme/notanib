@@ -598,7 +598,9 @@ pub fn move_to(path: &Path, root: &Path, folder: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(&target)?;
     target.push(name);
     match rename_without_replacing(path, &target) {
-        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => carry(path, &target)?,
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            carry(path, &target, || {})?;
+        }
         done => done?,
     }
     sync_folder(&target);
@@ -608,7 +610,9 @@ pub fn move_to(path: &Path, root: &Path, folder: &str) -> io::Result<PathBuf> {
 
 /// Moves a file to another disk. It is there as a whole before it is gone here,
 /// and it is only gone here if nobody wrote in it meanwhile.
-fn carry(from: &Path, to: &Path) -> io::Result<()> {
+///
+/// `meanwhile` is for tests: what others do while the copy is made.
+fn carry(from: &Path, to: &Path, meanwhile: impl FnOnce()) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -619,6 +623,7 @@ fn carry(from: &Path, to: &Path) -> io::Result<()> {
     let times = fs::FileTimes::new().set_modified(before.modified);
     let _ = temporary.file.set_times(times);
     temporary.file.sync_all()?;
+    meanwhile();
     if Stamp::read(from)? != before {
         return Err(io::Error::other("another program is writing in it"));
     }
@@ -751,11 +756,18 @@ mod tests {
             .set_modified(old)
             .unwrap();
         fs::write(&to, "another").unwrap();
-        let taken = carry(&from, &to).unwrap_err();
+        let taken = carry(&from, &to, || {}).unwrap_err();
         assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(names(dir.path()), ["a.md", "b.md"]);
         fs::remove_file(&to).unwrap();
-        carry(&from, &to).unwrap();
+        let write = || fs::write(&from, "last words of another program").unwrap();
+        assert!(carry(&from, &to, write).is_err());
+        assert_eq!(names(dir.path()), ["a.md"]);
+        assert_eq!(fs::read(&from).unwrap(), b"last words of another program");
+        fs::write(&from, "\u{feff}one\r\n").unwrap();
+        let file = File::options().write(true).open(&from).unwrap();
+        file.set_modified(old).unwrap();
+        carry(&from, &to, || {}).unwrap();
         assert_eq!(names(dir.path()), ["b.md"]);
         assert_eq!(fs::read(&to).unwrap(), "\u{feff}one\r\n".as_bytes());
         assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), old);

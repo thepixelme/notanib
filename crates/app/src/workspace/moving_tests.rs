@@ -84,3 +84,25 @@ async fn saving_over_the_note_beside_keeps_its_last_words(cx: &mut TestAppContex
     });
     assert!(said.recv().unwrap().contains("last words "));
 }
+
+/// Words that are nowhere but in the recovery folder.
+fn aside(desk: &Desk, cx: &mut gpui::VisualTestContext) -> PathBuf {
+    desk.workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone())
+}
+
+#[gpui::test]
+async fn unsaved_words_go_along_to_a_new_name(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "a"), ("b.md", "b")], cx);
+    desk.show("b.md", cx);
+    let (from, to) = (desk.path("a.md"), desk.path("c.md"));
+    let recovery = aside(&desk, cx);
+    recovery::write(&recovery, &from, &Rope::from("unsaved")).unwrap();
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_place(from.clone(), Change::Title("c".into()), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(to.exists());
+    assert_eq!(recovery::read(&recovery, &to), Some(Rope::from("unsaved")));
+    assert_eq!(recovery::read(&recovery, &from), None);
+}

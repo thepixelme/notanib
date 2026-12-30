@@ -121,6 +121,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    #[ignore = "uses the Trash of whoever runs it, for a moment"]
     fn goes_to_the_trash_and_comes_back() {
         use std::fs;
 

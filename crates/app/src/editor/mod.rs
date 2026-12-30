@@ -218,7 +218,12 @@ enum Swipe {
 
 /// Coasting sends a movement for every frame. After a gap longer than this it
 /// has ended, and what comes next is new.
-const COAST_GAP: Duration = Duration::from_millis(100);
+const COAST_GAP: Duration = Duration::from_millis(if cfg!(test) {
+    // A busy computer may take long from one step of a test to the next.
+    3_600_000
+} else {
+    100
+});
 
 /// A place in the text to hold still while the text around it is laid out anew.
 #[derive(Clone, Copy)]

@@ -148,6 +148,27 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_cannot_be_written_leaves_the_one_there_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = Path::new("/notes/a.md");
+        write(dir.path(), note, &Rope::from("all of it")).unwrap();
+        // Something is where the new one is made first.
+        fs::create_dir(file(dir.path(), note).with_extension("tmp")).unwrap();
+        assert!(write(dir.path(), note, &Rope::from("half")).is_err());
+        assert_eq!(read(dir.path(), note), Some(Rope::from("all of it")));
+    }
+
+    #[test]
+    fn a_copy_is_only_of_the_note_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let [one, other] = ["/notes/a.md", "/notes/b.md"].map(Path::new);
+        write(dir.path(), one, &Rope::from("words")).unwrap();
+        fs::rename(file(dir.path(), one), file(dir.path(), other)).unwrap();
+        assert_eq!(read(dir.path(), other), None);
+        assert!(list(dir.path()).unwrap().is_empty());
+    }
+
+    #[test]
     fn any_name_is_found_again() {
         let dir = tempfile::tempdir().unwrap();
         let mut names = vec![PathBuf::from("/notes/one\ntwo.md")];

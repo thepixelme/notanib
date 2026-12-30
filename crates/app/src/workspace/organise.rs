@@ -11,6 +11,7 @@ use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
 use notanib_core::library::Hit;
+#[cfg(not(test))]
 use notanib_core::trash;
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
@@ -1292,5 +1293,18 @@ impl Workspace {
     pub(super) fn threw_template(&self) -> bool {
         let told = matches!(self.message, Some((About::Trash, _)));
         told && self.trashed.as_ref().is_some_and(|it| it.template)
+    }
+}
+
+/// Tests keep out of the Trash of whoever runs them.
+#[cfg(test)]
+mod trash {
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    pub fn throw_away(path: &Path) -> io::Result<Option<PathBuf>> {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let now = path.with_file_name(format!(".thrown away {name}"));
+        std::fs::rename(path, &now).map(|()| Some(now))
     }
 }

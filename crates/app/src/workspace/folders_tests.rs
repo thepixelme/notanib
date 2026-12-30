@@ -238,6 +238,13 @@ fn a_folder_is_found_where_it_went(cx: &mut TestAppContext) {
         this.state.bookmarks.push(drive.join("Drive.md"))
     });
     let moved = desk.dir.path().join("Moved");
+    let (was, now) = (drive.join("Drive.md"), moved.join("Drive.md"));
+    // Words that couldn't be saved, and a version.
+    let recovery = desk.workspace.read_with(cx, |this, _| {
+        this.keeper.saved(&was, &"before".into(), &"after".into());
+        this.paths.recovery.clone()
+    });
+    notanib_core::recovery::write(&recovery, &was, &"unsaved".into()).unwrap();
     fs::rename(&drive, &moved).unwrap();
     desk.look(cx);
     desk.workspace.update_in(cx, |this, window, cx| {
@@ -251,6 +258,12 @@ fn a_folder_is_found_where_it_went(cx: &mut TestAppContext) {
         .workspace
         .read_with(cx, |this, _| this.state.bookmarks.clone());
     assert_eq!(marks, [moved.join("Drive.md")]);
+    let unsaved = notanib_core::recovery::read(&recovery, &now);
+    assert_eq!(unsaved, Some("unsaved".into()));
+    let kept = desk.workspace.read_with(cx, |this, _| {
+        this.keeper.ask(move |history| history.of(&now).is_some())
+    });
+    assert!(kept.recv().unwrap());
 }
 
 #[gpui::test]
