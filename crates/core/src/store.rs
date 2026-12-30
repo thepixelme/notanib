@@ -317,7 +317,7 @@ pub fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let temporary = Temporary::create(&target)?;
     (&temporary.file).write_all(bytes)?;
-    temporary.file.sync_all()?;
+    to_disk(&temporary.file)?;
     fs::rename(&temporary.path, &target)?;
     temporary.placed();
     sync_folder(&target);
@@ -382,7 +382,7 @@ impl Temporary {
         if let Some(original) = original {
             self.keep_metadata(original)?;
         }
-        self.file.sync_all()
+        to_disk(&self.file)
     }
 
     /// A rename swaps in a new file, so carry over what belongs to the note:
@@ -422,13 +422,21 @@ impl Drop for Temporary {
     }
 }
 
+/// Waits until it is on the disk itself, where a power cut leaves it.
+fn to_disk(file: &File) -> io::Result<()> {
+    file.sync_all()?;
+    #[cfg(all(test, unix))]
+    tests::is_on_disk(file);
+    Ok(())
+}
+
 /// Makes the rename itself survive a power cut, where the platform allows it.
 fn sync_folder(path: &Path) {
     #[cfg(unix)]
     if let Some(folder) = path.parent()
         && let Ok(folder) = File::open(folder)
     {
-        let _ = folder.sync_all();
+        let _ = to_disk(&folder);
     }
     #[cfg(not(unix))]
     let _ = path;
@@ -489,7 +497,7 @@ pub fn save_beside(path: &Path, contents: &Contents) -> io::Result<PathBuf> {
         for chunk in contents.text.chunks() {
             file.write_all(chunk.as_bytes())?;
         }
-        file.sync_all()
+        to_disk(&file)
     })
 }
 
@@ -622,13 +630,16 @@ fn carry(from: &Path, to: &Path, meanwhile: impl FnOnce()) -> io::Result<()> {
     temporary.keep_metadata(from)?;
     let times = fs::FileTimes::new().set_modified(before.modified);
     let _ = temporary.file.set_times(times);
-    temporary.file.sync_all()?;
+    to_disk(&temporary.file)?;
     meanwhile();
     if Stamp::read(from)? != before {
         return Err(io::Error::other("another program is writing in it"));
     }
     rename_without_replacing(&temporary.path, to)?;
     temporary.placed();
+    // They are two disks. Its new name has to be on the one before it goes from
+    // the other, or a power cut leaves it on neither.
+    sync_folder(to);
     fs::remove_file(from).inspect_err(|_| {
         // Two of it would be worse than one in the old place.
         let _ = fs::remove_file(to);
@@ -732,6 +743,90 @@ mod tests {
         names
     }
 
+    #[cfg(unix)]
+    thread_local! {
+        /// The files and folders that reached the disk, in order, and how long
+        /// each was then.
+        static ON_DISK: std::cell::RefCell<Vec<(u64, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[cfg(unix)]
+    pub(super) fn is_on_disk(file: &File) {
+        use std::os::unix::fs::MetadataExt;
+        let it = file.metadata().unwrap();
+        ON_DISK.with_borrow_mut(|all| all.push((it.ino(), it.len())));
+    }
+
+    /// Nobody can cut the power in a test. What can be checked is that the words
+    /// are on the disk before they have the note's name, and then the name.
+    #[cfg(unix)]
+    #[test]
+    fn a_power_cut_after_a_save_finds_the_words_and_the_name() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let there = tempfile::tempdir().unwrap();
+        let (path, new) = (dir.path().join("a.md"), dir.path().join("b.md"));
+        let words = contents("all of the words");
+        let check = |path: &Path| {
+            let (file, folder) = (fs::metadata(path), fs::metadata(path.parent().unwrap()));
+            let (file, folder) = (file.unwrap(), folder.unwrap());
+            let all = ON_DISK.take();
+            let words = all.iter().position(|it| *it == (file.ino(), file.len()));
+            let name = all.iter().rposition(|it| it.0 == folder.ino());
+            assert!(words.is_some() && words < name, "{all:?}");
+        };
+        save(&path, &words, None).unwrap();
+        check(&path);
+        create_only(&new, "all of the words").unwrap();
+        check(&new);
+        put(&new, b"other words").unwrap();
+        check(&new);
+        let far = there.path().join("a.md");
+        carry(&path, &far, || {}).unwrap();
+        check(&far);
+        let beside = save_beside(&far, &words).unwrap();
+        let ino = fs::metadata(beside).unwrap().ino();
+        assert!(ON_DISK.take().iter().any(|it| it.0 == ino));
+    }
+
+    #[test]
+    fn a_name_that_is_taken_is_refused_on_every_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.md"), dir.path().join("b.md"));
+        fs::write(&from, "mine").unwrap();
+        fs::write(&to, "theirs").unwrap();
+        for rename in [rename_without_replacing, rename_after_checking] {
+            let error = rename(&from, &to).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&from).unwrap(), "mine");
+            assert_eq!(fs::read_to_string(&to).unwrap(), "theirs");
+        }
+    }
+
+    /// Looking first and renaming then isn't enough: one can come between.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn of_notes_that_want_one_name_at_once_none_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("one.md");
+        for _ in 0..200 {
+            let start = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for number in 0..4 {
+                    let (from, to) = (dir.path().join(format!("{number}.md")), &to);
+                    fs::write(&from, number.to_string()).unwrap();
+                    let start = &start;
+                    scope.spawn(move || {
+                        start.wait();
+                        let _ = rename_without_replacing(&from, to);
+                    });
+                }
+            });
+            assert_eq!(names(dir.path()).len(), 4);
+            fs::remove_file(&to).unwrap();
+        }
+    }
+
     #[test]
     fn another_file_is_put_in_one_step() {
         let folder = tempfile::tempdir().unwrap();
@@ -764,6 +859,10 @@ mod tests {
         assert!(carry(&from, &to, write).is_err());
         assert_eq!(names(dir.path()), ["a.md"]);
         assert_eq!(fs::read(&from).unwrap(), b"last words of another program");
+        let write = || fs::write(&from, "LAST words of another program").unwrap();
+        assert!(carry(&from, &to, write).is_err());
+        assert_eq!(names(dir.path()), ["a.md"]);
+        assert_eq!(fs::read(&from).unwrap(), b"LAST words of another program");
         fs::write(&from, "\u{feff}one\r\n").unwrap();
         let file = File::options().write(true).open(&from).unwrap();
         file.set_modified(old).unwrap();
@@ -822,6 +921,12 @@ mod tests {
         let result = save(&path, &contents("mine"), Some(&contents("base")));
         assert!(matches!(result, Err(SaveError::Changed)));
         assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+        // Nor one that isn't ordinary text any more.
+        let other = b"\xff\xfet\0h\0e\0m\0";
+        fs::write(&path, other).unwrap();
+        let result = save(&path, &contents("mine"), Some(&contents("base")));
+        assert!(matches!(result, Err(SaveError::Changed)));
+        assert_eq!(fs::read(&path).unwrap(), other);
 
         fs::remove_file(&path).unwrap();
         let result = save(&path, &contents("mine"), Some(&contents("theirs")));
@@ -974,6 +1079,12 @@ mod tests {
             names(dir.path()),
             ["a (my version) 2.md", "a (my version).md", "a.md"]
         );
+        let marked = Contents {
+            bom: true,
+            ..contents("mine")
+        };
+        let beside = save_beside(&path, &marked).unwrap();
+        assert_eq!(load(&beside).unwrap(), marked);
     }
 
     #[test]
