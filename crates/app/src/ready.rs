@@ -5,8 +5,7 @@
 
 use crate::config::{Paths, Settings, State};
 use crate::open_desk;
-use crate::shortcuts::Shortcuts;
-use crate::workspace::{NewNote, OpenSettings, QuickNote, Workspace, slip};
+use crate::workspace::{NewNote, QuickNote, Workspace, slip};
 use gpui::{Action, App, Context, Window, WindowHandle};
 use std::path::PathBuf;
 
@@ -95,7 +94,8 @@ mod elsewhere {
 mod mac {
     use super::*;
     use crate::icons;
-    use crate::shortcuts::Keys;
+    use crate::shortcuts::{Keys, Shortcuts};
+    use crate::workspace::OpenSettings;
     use futures::StreamExt;
     use futures::channel::mpsc;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};

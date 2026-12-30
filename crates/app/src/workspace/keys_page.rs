@@ -169,6 +169,10 @@ impl Workspace {
     }
 
     /// The system wouldn't give us the keys for Quick Note.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only a Mac has it yet")
+    )]
     pub fn keys_taken(&mut self, keys: &str, cx: &mut Context<Self>) {
         let text = format!(
             "Another program uses {keys}, so it can\u{2019}t bring you a Quick Note. \

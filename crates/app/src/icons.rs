@@ -98,6 +98,10 @@ pub const RIBBON: Icon = Icon {
 
 /// The nib, for the menu bar. Its slit is over two pixels wide there, or it
 /// would be lost.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only a Mac has it yet")
+)]
 pub const MENU_BAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M9 .3C9.600 4.200 14.700 6.500 14.700 10.900c0 2.700-1.500 3.900-1.900 6.800H5.200C4.800 14.800 3.300 13.600 3.300 10.900 3.300 6.500 8.400 4.200 9 .3zM8.350 4.800v4.700a1.900 1.900 0 1 0 1.300 0V4.800z"/></svg>"#;
 
 pub fn icon(icon: &Icon, color: Hsla) -> Svg {

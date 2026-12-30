@@ -102,6 +102,10 @@ fn ours(font: &Font) -> Option<Face> {
 }
 
 /// Which of the typefaces in a file has a name. Most files have only one.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only a Mac has it yet")
+)]
 fn index_of(data: &[u8], name: &str) -> Option<u32> {
     let long = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
     match data.get(..4)? {
@@ -115,6 +119,10 @@ fn index_of(data: &[u8], name: &str) -> Option<u32> {
 }
 
 /// Whether the typeface that starts at a place in a file has this name.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only a Mac has it yet")
+)]
 fn is_called(data: &[u8], start: usize, name: &str) -> bool {
     let short = |at: usize| {
         let bytes = data.get(at..at + 2);

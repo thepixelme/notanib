@@ -3,13 +3,13 @@
 # all of it is committed, it notes which commit that was, for scripts/push.sh.
 #
 #   scripts/check.sh           everything that needs nothing of yours
-#   scripts/check.sh --trash   also puts a test file in your Trash and takes it out
+#   scripts/check.sh --trash   also puts a test file in your Trash or Recycle Bin and takes it out
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
 failed=() skipped=()
-log=$(mktemp -t notanib-check)
+log=$(mktemp)
 passed="$(git rev-parse --absolute-git-dir)/notanib-checked"
 commit=$(git rev-parse HEAD)
 rm -f "$passed"

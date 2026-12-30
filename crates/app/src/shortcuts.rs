@@ -41,7 +41,7 @@ pub struct Keys {
 }
 
 /// Keys without a letter on them, as the file calls them and as they are shown.
-const NAMED: [(&str, &str, &str); 14] = [
+const NAMED: [(&str, &str, &str); 15] = [
     ("up", "\u{2191}", "Up"),
     ("down", "\u{2193}", "Down"),
     ("left", "\u{2190}", "Left"),
@@ -49,6 +49,7 @@ const NAMED: [(&str, &str, &str); 14] = [
     ("enter", "\u{21a9}", "Enter"),
     ("backspace", "\u{232b}", "Backspace"),
     ("delete", "\u{2326}", "Delete"),
+    ("insert", "Insert", "Insert"),
     ("tab", "\u{21e5}", "Tab"),
     ("escape", "Esc", "Esc"),
     ("space", "Space", "Space"),
@@ -183,6 +184,10 @@ impl Keys {
     }
 
     /// What is held down and the key itself, for what isn't GPUI.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only a Mac has it yet")
+    )]
     pub fn parts(&self) -> (Modifiers, &str) {
         (self.modifiers, &self.key)
     }

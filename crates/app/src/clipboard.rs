@@ -1,8 +1,6 @@
 //! Formatted words that another program has put on the clipboard, of which
 //! GPUI 0.3 reads only the plain ones.
 
-use notanib_core::html::to_markdown;
-
 /// What is on the clipboard as Markdown, if there is formatting to keep.
 pub fn formatted() -> Option<String> {
     // Tests have no business with the clipboard of the Mac they run on.
@@ -15,7 +13,7 @@ pub fn formatted() -> Option<String> {
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code)]
 mod mac {
-    use super::to_markdown;
+    use notanib_core::html::to_markdown;
     use std::ffi::{CStr, c_char, c_void};
     use std::ptr;
 

@@ -201,5 +201,9 @@ pub struct Face {
 #[derive(Clone)]
 pub enum Bytes {
     Ours(&'static [u8]),
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only a Mac has it yet")
+    )]
     Read(Arc<Vec<u8>>),
 }
