@@ -36,6 +36,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `relink` | Writing links anew in other notes' files, and taking that back |
 | `glimpse` | How a note begins, and the sentence a link is in |
 | `replace` | Replacing what was found, once or everywhere, in either view |
+| `insert` | What the Insert menu puts in, as edits to the Markdown |
 | `outline` | The headings of a note |
 | `compare` | Two texts side by side, paragraph by paragraph, and where one paragraph goes back |
 | `diff` | What differs between two texts, by paragraph and by word |
@@ -96,6 +97,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `contrast` | Whether macOS has been asked for more contrast or less motion |
 | `commands` | Every command, once: its name, its action and the keys it comes with |
 | `shortcuts` | The keys someone chose, their file, and which can't be used |
+| `bench` | Times the app by itself, only with the `profiler` feature |
 | `keys` | Puts both in use, with the keys that never change, and makes the menus |
 
 All work with notes on disk runs in the background, and so does parsing large notes. While the next note loads, the one before it stays on screen and can still be written in. It goes only once its words are in the file or in the recovery folder. If neither works, it stays. Four things do wait on the main thread: quitting, which has to know the words are safe; the first note, for at most 0.1 s, so the window opens with it; whether a folder or a tab's file is there, for at most 0.25 s (`folders::ask`); and the app's own small files. A folder whose disk doesn't answer in that time counts as away until it does.

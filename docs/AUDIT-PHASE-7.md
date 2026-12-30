@@ -2,7 +2,9 @@
 
 2026-12-30, of `0210df3`. Made before notanib goes to Windows and Linux.
 
-Two faults that could cost words were found first and are already repaired: files left open after every save (`6b8adaa`), and renaming a link over its own note (`fd4f2d1`). **Nothing else here has been changed.**
+Two faults that could cost words were found first and are already repaired: files left open after every save (`6b8adaa`), and renaming a link over its own note (`fd4f2d1`).
+
+**Repaired on 2026-12-30, for the Mac:** W1 to W7, B1 to B8, S1 to S4, T1, T3, T4 and D1, and of T2 the breaks that could cost words. Each has a test that was seen to fail without its repair. Times before and after are in [PERFORMANCE](PERFORMANCE.md#after-the-audit). It was tried once that notanib builds on Windows and Linux. What is said below is how it was before. **The rest isn't started.**
 
 ## In short
 

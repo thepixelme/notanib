@@ -79,7 +79,7 @@ Each finding says how we know:
 
 **Checked 2026-12-28.** 200 kills, no damaged file, at most 5.02 seconds lost.
 
-**Accepted by the owner, 2026-12-28.** The kill test is still to do.
+**Accepted by the owner, 2026-12-28.** The kill test was done the same day, with 200 kills.
 
 - **Now (read):** saving waits for a pause of one second, or five at most.
 - **Why it matters:** five seconds is a sentence.
@@ -208,7 +208,7 @@ Each finding says how we know:
 
 - **Now (seen):** there is no command. **Do:** move to the system's trash. **Check:** delete, then put it back from the trash.
 
-### 21. Return doesn't continue a list. Medium, phase 5
+### 21. Return doesn't continue a list. Medium, phase 5. Fixed
 
 - **Now (seen):** each marker is typed by hand. **Do:** continue it, and end the list on an empty item. One undo removes the marker. **Check:** bullets, numbers, tasks and quotes, with a Vietnamese input method running.
 

@@ -22,6 +22,7 @@ Few direct ones, each with a reason. Versions are pinned by `Cargo.lock`. Checke
 | `tray-icon` 0.29 (macOS) | The nib in the menu bar and its menu | MIT or Apache-2.0 | Calling AppKit ourselves, the same |
 | `serde`, `toml` | Settings and state | MIT or Apache-2.0 | |
 | `dirs` | Where those files belong | MIT or Apache-2.0 | |
+| `unicode-segmentation` 1 | Letters as people see them, as in the core | MIT or Apache-2.0 | |
 | `futures`, `smallvec` | Used with GPUI, which already brings them | MIT or Apache-2.0 | |
 | `krilla` 0.8, without its extra parts but pictures | Writes a PDF. Only `print/pdf.rs` knows it: [how to use another](PDF.md#writing-it-with-something-else) | MIT or Apache-2.0 | `typst`: 14 times the size, for page styles we don't have; `pdf-writer`: leaves fonts and tags to us |
 | `log`, `env_logger` | Diagnostics, printed locally | MIT or Apache-2.0 | |
@@ -38,7 +39,7 @@ GPUI brings most of the few hundred crates in the tree. That is the largest cost
 
 notanib is GPL-3.0-or-later since 2026-12-30 (before that, MIT). What it is made of keeps its own licence, and all of it may be part of such an app: that was checked for every crate on macOS, Windows and Linux, the three fonts (SIL Open Font License), and the icon, signs and themes, which are our own. A crate that is only under GPL-2.0, or under Apache-1.1 or a licence with a limit on use, can't come in.
 
-Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. Neither says that it can't be combined with the GPL. A third, `cbindgen`, is used only while building. CI checks this, known security problems and where crates come from with `cargo-deny`, by the rules in `deny.toml`, for macOS only so far.
+Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. Neither says that it can't be combined with the GPL. A third, `cbindgen`, is used only while building. CI checks this, known security problems and where crates come from with `cargo-deny`, by the rules in `deny.toml`, for macOS only so far. Linux waits for [a repaired `zbus`](PLAN.md).
 
 Downloads must include the notices of what they contain, GPUI's Apache-2.0 licence among them. **The bundle script doesn't do that yet**, so don't hand out its builds. It is in [the roadmap](ROADMAP.md#phase-9-public-beta).
 

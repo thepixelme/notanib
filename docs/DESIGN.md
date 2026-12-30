@@ -8,7 +8,7 @@ Values here have one of three standings:
 - **Proposed**: reasoned but not built.
 - **Checked**: measured or seen, with how.
 
-**Phase 6 changed the window, the list, the type's size and the default colours**, on the same day, to the owner's own [Binding Ribbon design](images/binding-ribbon/README.md). Older pictures below show the app before it.
+**Phase 6 changed the window, the list, the type's size and the default colours**, on the same day, to the owner's own [Binding Ribbon design](images/binding-ribbon/README.md). Some of the pictures below show the app before it.
 
 The type, page and colours below went into the app on 2026-12-28. The owner accepted them as a starting point, not as finished. The type and the page were settled in Phase 3.1, the colours in 3.2, and how Markdown, the list and the empty screens look in 3.3. All of it stays open to what a day of real writing shows.
 
@@ -19,7 +19,7 @@ The type, page and colours below went into the app on 2026-12-28. The owner acce
 3. **One accent**, used for the caret, links and actions, with a tint of it behind selected text.
 4. **Every state is designed**: empty, focused, hovered, selected, inactive, failed.
 5. **Nothing moves by itself**, and nothing you are reading jumps.
-6. **Native first.** The system's fonts for controls, its menus, keys, dialogs and appearance.
+6. **Native first.** The system's menus, keys, dialogs and appearance.
 7. **No decoration.** Never gold, leather, paper texture or pens.
 
 ## Type
@@ -214,7 +214,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 | Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. Left arranges the window: the button for the list, the open book for a second page, and the gear for Settings, only while the list is hidden. Right is about the note: outline and backlinks, *Aa* and Focus |
 | List | 324 wide until its edge is dragged, under a head of 108 with search, a new note and the three views as index tabs. With side tabs they are a strip of 36 at its left |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
-| Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
+| Ribbon | Hangs from the top row, 24 wide and 72 long, 23 from the list |
 | A narrow window | A list wider than 324 gets smaller first. Then it lies over the page, when the text would have less than 320 |
 
 **Every command, by name** (2026-12-29). ⇧⌘P opens a panel near the top and in the middle, with commands and their shortcuts. Before a word is typed it shows those the owner listed, in that order. Only what can be done now is there. *Switch Theme* opens it with the themes, and the window wears the one that is chosen until Return keeps it or Esc doesn't. Shortcuts stand beside commands in menus and under signs, always the ones in use.
@@ -278,7 +278,7 @@ One list with three views. Their names are always in sight, and one press change
 
 - **Index tabs**, the default. Three tabs across the head, like the ones in a card index. The head is a shade deeper than the list, and the chosen tab has the list's own ground and runs into it.
 - **Side tabs.** The same three down the left edge, read from below, as on the side of a notebook. The names of notes start 36 further in.
-- **Every word has the same space on both sides,** so a longer word has a longer tab (the owner, 2026-12-30: *Bookmarks* was close to its edges when all three were alike). It is 15 on each side at the usual width and 8 in the narrowest list. Down the side it is 20.
+- **Every word has the same space on both sides,** so a longer word has a longer tab (the owner, 2026-12-30: *Bookmarks* was close to its edges when all three were alike). It is 8 on each side at the usual width and 5 in the narrowest list. Down the side it is 20.
 - In a narrow list the words get smaller, so that all three fit. A long folder or tag name is cut short.
 - **Their order is the writer's.** A tab is dragged past its neighbours, which slide aside, and settles where it is let go. A press that moves less than a few points is still a press. Without a mouse: ⌥ and an arrow, on the tab that has the keyboard. Both styles share one order, kept in `state.toml`.
 
@@ -297,7 +297,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. *Settings*, with a gear, is a row of 50 under the notes, whatever the list shows (the owner, 2026-12-30: too many buttons at the top right). While the list is hidden the gear is in the top row, after the open book. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back. *Notes* leads back from the same spot (the owner, 2026-12-30), and *Done* at the top right and Esc do too.
 
-It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are six parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are seven parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Folders**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
 
 - **Folders** has the folder for new notes and all the others, with *Add Folder…* always in sight at the top right. [How it works](FOLDERS.md).
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
@@ -374,7 +374,6 @@ Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so 
 Chosen by the owner from mock-ups on 2026-12-29. Off until someone asks for it in Settings.
 
 - Small and slanted at the foot of the page on the right, as a page number is, in the soft colour: *65 words, 312 characters*, or any part of that, always in this order. In a narrow page the line gets a little smaller before anything is cut.
-- How hard the note is to read is for notes in English. It says it in words and never as a score. In other languages that part is left out.
 - With words selected it says *12 of 65 words*.
 - It has a place of its own under the page, 40 high, and words going under it fade into the paper. It stays in Focus.
 - It counts what a reader sees. Markdown's marks, bullets and pictures aren't counted. [The rules](EDITOR.md#counting-words).

@@ -42,7 +42,7 @@ In this order. macOS only for now: Windows and Linux come later (the owner, 2026
 8. **Vietnamese by hand.** Moved to [final product testing](#final-product-testing).
 9. - [x] **Keyboard and screen readers, first pass** (audit 7, 8). *Every action works without a mouse. macOS is told the note, the caret, the list and its selection, and the name of every button. What GPUI prevents is written down.* Built and checked against what macOS reports. VoiceOver itself hasn't been turned on: moved to [final product testing](#final-product-testing).
 10. - [x] **Guard the speed.** Time limits in CI for parsing, loading, saving and listing, loose enough not to fail by chance. `scripts/measure.py` before each release. *A deliberate slowdown fails CI.* `crates/core/tests/speed.rs`, at about ten times what this Mac takes. Typing itself is only measured by hand.
-11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19, which has a published flaw ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) with no fix in version 5.
+11. **Later: Windows and Linux.** CI, `cargo-deny` and the hand checks below on each. On 2026-12-30 it was tried once that notanib builds on both. Known already: on Linux, GPUI 0.3 brings `zbus` 5.19.0 and 6.9.0, which have published flaws ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724), [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740)). 5.19.2 and 6.10 repair both. On 2026-12-30 `cargo update` got only as far as 5.19.1 and changed packages for Windows as well, so it was left for when Linux is worked on.
 12. **A day of real writing.** Moved to [final product testing](#final-product-testing).
 
 ## Done: Phase 3.1, typography and the writing surface
@@ -131,11 +131,11 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** VoiceOver, a real Vietnamese keyboard, opening a link in a real browser, copying into other programs, and the time from a key to the screen itself.
 
-## Built: Phase 6, the Binding Ribbon
+## Done: Phase 6, the Binding Ribbon
 
 2026-12-28. The owner's own design, after four rounds of proposals were turned down. The [references](images/binding-ribbon/README.md) are twelve pictures; how it works is in [DESIGN](DESIGN.md#layout), and the figures are in [PERFORMANCE](PERFORMANCE.md#after-phase-6).
 
-- [x] **Window**: one row at the top with the wordmark, the list, the page, thin lines
+- [x] **Window**: one row at the top, the list, the page, thin lines
 - [x] **List**: Timeline, Folders and Bookmarks from one control, search in its place, ⌘N
 - [x] **Ribbon**, kept in `state.toml` and never in a file
 - [x] **Focus**, and Esc back to what was there
@@ -164,7 +164,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.
 
-## Being built: six features the owner asked for on 2026-12-30
+## Done: six features the owner asked for on 2026-12-30
 
 What can be seen of each is drawn as options first, and the owner picks.
 

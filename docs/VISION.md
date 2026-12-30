@@ -21,7 +21,7 @@ That is the quality we are after. It is a standard, not a style. There is no gol
 | In the pen | In notanib |
 | --- | --- |
 | The nib: it responds at once and goes where you mean | Speed, and exact editing |
-| The ink: colour with depth, easy to read | A dark, slightly blue text colour, and one accent |
+| The ink: colour with depth, easy to read | A dark text colour with a little colour in it, brown in the default theme, and one accent |
 | The paper: it takes the ink and stays out of the way | Type, line length, spacing and a calm surface |
 | The body: balanced in the hand | Layout, native behaviour, and every state finished, including the empty and the broken ones |
 | The making: the parts you never see are finished too | Tests, careful file handling, honest measurements |
