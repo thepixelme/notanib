@@ -330,3 +330,20 @@ async fn return_that_ends_a_word_does_not_save(cx: &mut TestAppContext) {
     assert!(others::<Slip>(cx).is_empty());
     assert_eq!(desk.read("vi\u{1ec7}t.md"), "vi\u{1ec7}t\n");
 }
+
+/// Where the slip's words wait.
+fn place(desk: &Desk, cx: &mut VisualTestContext) -> PathBuf {
+    desk.workspace
+        .read_with(cx, |this, _| this.paths.quick_note.clone())
+}
+
+#[gpui::test]
+async fn quitting_keeps_the_words_on_the_slip(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let place = place(&desk, cx);
+    let slip = &mut hang(cx);
+    slip.simulate_input("half a thought");
+    slip.cx.update(App::shutdown);
+    let kept = fs::read_to_string(place).unwrap();
+    assert!(kept.contains("half a thought"), "{kept}");
+}

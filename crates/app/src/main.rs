@@ -192,6 +192,13 @@ fn in_front(cx: &mut App, act: fn(&Window)) {
 
 /// Closes the window the way its button does, which saves first, and ends the app.
 pub(crate) fn quit(cx: &mut App) {
+    if may_quit(cx) {
+        cx.quit();
+    }
+}
+
+/// Saves everything. False if a window holds words that couldn't be kept.
+pub(crate) fn may_quit(cx: &mut App) -> bool {
     let windows = cx.windows();
     let mut stay = false;
     for window in windows {
@@ -203,9 +210,7 @@ pub(crate) fn quit(cx: &mut App) {
         });
         stay |= !closed.unwrap_or(true);
     }
-    if !stay {
-        cx.quit();
-    }
+    !stay
 }
 
 fn window_options(state: &State, cx: &App) -> WindowOptions {

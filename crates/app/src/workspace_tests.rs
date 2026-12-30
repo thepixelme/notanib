@@ -1151,3 +1151,57 @@ async fn a_pasted_picture_is_kept_beside_the_notes(cx: &mut TestAppContext) {
             .contains("![Picture](Pictures/Picture.png)")
     );
 }
+
+/// A file where the recovery folder should be, so that no copy can be kept.
+fn no_copies(desk: &Desk, cx: &mut VisualTestContext) -> PathBuf {
+    let recovery = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone());
+    let _ = fs::remove_dir_all(&recovery);
+    fs::create_dir_all(recovery.parent().unwrap()).unwrap();
+    fs::write(&recovery, "").unwrap();
+    recovery
+}
+
+#[gpui::test]
+async fn nothing_closes_over_words_that_are_nowhere_else(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    let recovery = no_copies(&desk, cx);
+    cx.simulate_input("?");
+    let closing = |cx: &mut VisualTestContext| {
+        desk.workspace
+            .update_in(cx, |this, window, cx| this.closing(window, cx))
+    };
+    assert!(!closing(cx));
+    assert!(!cx.cx.update(crate::may_quit));
+    fs::remove_file(&recovery).unwrap();
+    assert!(cx.cx.update(crate::may_quit));
+    assert!(closing(cx));
+}
+
+#[gpui::test]
+async fn quitting_saves_the_last_words(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("last words");
+    // The system can end the app without asking its window.
+    cx.cx.update(App::shutdown);
+    assert_eq!(desk.read("a.md"), "last words");
+}
+
+#[gpui::test]
+async fn words_written_while_it_saves_are_saved_too(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("one");
+    let version = desk.workspace.read_with(cx, |this, cx| {
+        let editor = &this.note.as_ref().unwrap().editor;
+        editor.read(cx).version()
+    });
+    cx.simulate_input(" two");
+    // The first word is in the file, and nothing is written after the second.
+    desk.workspace
+        .update(cx, |this, cx| this.now_saved(version, cx));
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), "one two");
+}

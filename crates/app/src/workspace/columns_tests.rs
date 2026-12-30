@@ -375,3 +375,19 @@ fn a_note_is_dragged_from_the_list(cx: &mut TestAppContext) {
     drag(point(px(100.), px(700.)), cx);
     assert_eq!(pages(&desk, cx), "a [c]* | [c]");
 }
+
+#[gpui::test]
+fn both_pages_are_saved_when_the_window_goes(cx: &mut TestAppContext) {
+    let (desk, cx) = open(cx);
+    put(&desk, "b.md", Spot::Beside, cx);
+    put(&desk, "a.md", Spot::Here, cx);
+    desk.workspace.update(cx, |this, cx| {
+        this.on_each(|this| {
+            let editor = this.note.as_ref().unwrap().editor.clone();
+            editor.update(cx, |editor, cx| editor.put(0..0, "last ", cx));
+        });
+        assert!(this.flush(cx));
+    });
+    assert!(desk.read("a.md").starts_with("last "));
+    assert!(desk.read("b.md").starts_with("last "));
+}
