@@ -1,6 +1,8 @@
 //! Copies of unsaved text, kept only while a note can't be saved normally.
 //!
 //! Each is a plain text file: the note's path on the first line, then its text.
+//! In the path a line break is `\\n` and a backslash is two of them. Copies from
+//! before 2026-12-30 have it as it is, and the file's name tells which it was.
 
 use crate::store;
 use crop::Rope;
@@ -26,7 +28,8 @@ pub fn write(folder: &Path, note: &Path, text: &Rope) -> io::Result<()> {
     let path = file(folder, note);
     let temporary = path.with_extension("tmp");
     let mut out = io::BufWriter::new(fs::File::create(&temporary)?);
-    writeln!(out, "{}", note.display())?;
+    out.write_all(&first_line(note))?;
+    out.write_all(b"\n")?;
     for chunk in text.chunks() {
         out.write_all(chunk.as_bytes())?;
     }
@@ -34,10 +37,65 @@ pub fn write(folder: &Path, note: &Path, text: &Rope) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
+fn first_line(note: &Path) -> Vec<u8> {
+    let mut line = Vec::new();
+    for byte in note.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'\n' => line.extend(b"\\n"),
+            b'\\' => line.extend(b"\\\\"),
+            byte => line.push(*byte),
+        }
+    }
+    line
+}
+
+/// The path in the first line of a copy, whose file has the name for it.
+fn note_in(line: &[u8], copy: &Path) -> Option<PathBuf> {
+    let mut plain = Vec::with_capacity(line.len());
+    let mut bytes = line.iter();
+    while let Some(byte) = bytes.next() {
+        plain.push(match byte {
+            b'\\' => match bytes.next() {
+                Some(b'n') => b'\n',
+                Some(next) => *next,
+                None => b'\\',
+            },
+            byte => *byte,
+        });
+    }
+    let folder = copy.parent()?;
+    [plain, line.to_vec()]
+        .into_iter()
+        .filter_map(as_path)
+        .find(|note| file(folder, note) == copy)
+}
+
+#[cfg(unix)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "elsewhere not every name can be one"
+)]
+fn as_path(bytes: Vec<u8>) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    Some(std::ffi::OsString::from_vec(bytes).into())
+}
+
+#[cfg(not(unix))]
+fn as_path(bytes: Vec<u8>) -> Option<PathBuf> {
+    String::from_utf8(bytes).ok().map(PathBuf::from)
+}
+
+fn open(copy: &Path) -> Option<(PathBuf, Rope)> {
+    let bytes = fs::read(copy).ok()?;
+    let end = bytes.iter().position(|byte| *byte == b'\n')?;
+    let note = note_in(&bytes[..end], copy)?;
+    let text = str::from_utf8(&bytes[end + 1..]).ok()?;
+    Some((note, Rope::from(text)))
+}
+
 pub fn read(folder: &Path, note: &Path) -> Option<Rope> {
-    let text = fs::read_to_string(file(folder, note)).ok()?;
-    let (path, text) = text.split_once('\n')?;
-    (path == note.display().to_string()).then(|| Rope::from(text))
+    let (path, text) = open(&file(folder, note))?;
+    (path == note).then_some(text)
 }
 
 /// Every note with a copy, whatever became of its own file. A copy that says the
@@ -54,14 +112,7 @@ pub fn list(folder: &Path) -> io::Result<Vec<PathBuf>> {
         if path.extension().is_none_or(|ext| ext != "txt") {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Some((note, _)) = text.split_once('\n') else {
-            continue;
-        };
-        let note = PathBuf::from(note);
-        let Some(copy) = read(folder, &note) else {
+        let Some((note, copy)) = open(&path) else {
             continue;
         };
         if store::load(&note).is_ok_and(|contents| contents.text == copy) {
@@ -94,6 +145,26 @@ mod tests {
         assert_eq!(read(&folder, Path::new("/notes/other.md")), None);
         clear(&folder, note);
         assert_eq!(read(&folder, note), None);
+    }
+
+    #[test]
+    fn any_name_is_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut names = vec![PathBuf::from("/notes/one\ntwo.md")];
+        names.push("/notes/back\\nslash\\.md".into());
+        #[cfg(unix)]
+        names.extend(as_path(b"/notes/caf\xe9.md".to_vec()));
+        for note in &names {
+            write(dir.path(), note, &Rope::from("words\nmore")).unwrap();
+            assert_eq!(read(dir.path(), note), Some(Rope::from("words\nmore")));
+            assert_eq!(list(dir.path()).unwrap(), [note.clone()]);
+            clear(dir.path(), note);
+        }
+        // One from before, when the path was written as it is.
+        let old = Path::new("/notes/a\\new.md");
+        fs::write(file(dir.path(), old), "/notes/a\\new.md\nwords").unwrap();
+        assert_eq!(list(dir.path()).unwrap(), [old.to_owned()]);
+        assert_eq!(read(dir.path(), old), Some(Rope::from("words")));
     }
 
     #[test]

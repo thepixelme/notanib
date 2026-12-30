@@ -69,9 +69,23 @@ impl Draft {
         if old.is_file() && !path.exists() {
             let _ = std::fs::rename(old, path);
         }
-        let text = std::fs::read_to_string(path).ok();
-        text.and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default()
+        let text = match std::fs::read(path) {
+            Ok(text) => text,
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    log::warn!("couldn't read the last Quick Note: {error}");
+                }
+                return Self::default();
+            }
+        };
+        let draft = str::from_utf8(&text).ok();
+        draft
+            .and_then(|text| toml::from_str(text).ok())
+            .unwrap_or_else(|| {
+                // The words in it can still be read by a person.
+                config::set_aside(path);
+                Self::default()
+            })
     }
 }
 
@@ -138,6 +152,9 @@ pub struct Slip {
     saving: bool,
     /// Why it couldn't be saved.
     trouble: Option<SharedString>,
+    trouble_seen: ease::There<SharedString>,
+    /// The words are nowhere but on the slip, which stays for them.
+    unkept: bool,
     been_active: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -245,7 +262,9 @@ impl Slip {
         let subscriptions = vec![
             cx.subscribe(&editor, |this, _, event, cx| {
                 if matches!(event, EditorEvent::Edited) {
-                    this.trouble = None;
+                    if !this.unkept {
+                        this.trouble = None;
+                    }
                     this.follow_words(cx);
                     this.wait_soon(cx);
                 }
@@ -289,6 +308,8 @@ impl Slip {
             leaving: None,
             saving: false,
             trouble: None,
+            trouble_seen: ease::There::default(),
+            unkept: false,
             been_active: false,
             _subscriptions: subscriptions,
         };
@@ -312,16 +333,22 @@ impl Slip {
     }
 
     #[cfg(test)]
+    pub fn trouble(&self) -> Option<SharedString> {
+        self.trouble.clone()
+    }
+
+    #[cfg(test)]
     pub fn seen(&self, cx: &App) -> (String, String) {
         let text = self.editor.read(cx).text().to_string();
         (text, self.start.name().to_owned())
     }
 
-    /// Writes down what is on the slip, saved nowhere else yet.
-    fn wait_for_next_time(&mut self, cx: &App) {
+    /// Writes down what is on the slip, saved nowhere else yet. False if the
+    /// words are nowhere but there.
+    fn wait_for_next_time(&mut self, cx: &mut Context<Self>) -> bool {
         self.waits = None;
         if self.saving {
-            return;
+            return !self.unkept;
         }
         let words = self.words(cx);
         let draft = if words.is_empty() {
@@ -333,26 +360,53 @@ impl Slip {
                 at: Some(self.editor.read(cx).selected().end),
             }
         };
-        self.write_down(draft);
+        let written = self.write_down(draft);
+        if let Err(error) = &written {
+            log::error!("can't keep the words on the slip: {error}");
+            self.trouble = Some(not_saved(&store::why(error)));
+            cx.notify();
+        } else if self.unkept {
+            self.trouble = None;
+            cx.notify();
+        }
+        self.unkept = written.is_err();
+        !self.unkept
     }
 
-    fn write_down(&mut self, draft: Draft) {
+    fn write_down(&mut self, draft: Draft) -> io::Result<()> {
         if draft == self.waiting {
-            return;
+            return Ok(());
         }
-        let written = toml::to_string(&draft)
-            .map_err(io::Error::other)
-            .and_then(|text| config::write(&self.wanted.place, &text));
-        match written {
-            Ok(()) => self.waiting = draft,
-            Err(error) => log::error!("can't keep the words on the slip: {error}"),
+        let place = &self.wanted.place;
+        if draft == Draft::default() {
+            // A full disk still lets go of a file.
+            match std::fs::remove_file(place) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        } else {
+            let text = toml::to_string(&draft).map_err(io::Error::other)?;
+            config::write(place, &text)?;
+        }
+        self.waiting = draft;
+        Ok(())
+    }
+
+    /// Nothing is on the slip now that isn't in a note.
+    fn let_go(&mut self) {
+        self.unkept = false;
+        if let Err(error) = self.write_down(Draft::default()) {
+            log::warn!("the last Quick Note will be there again: {error}");
         }
     }
 
     fn wait_soon(&mut self, cx: &mut Context<Self>) {
         self.waits = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(KEEP_AFTER).await;
-            this.update(cx, |this, cx| this.wait_for_next_time(cx)).ok();
+            this.update(cx, |this, cx| {
+                this.wait_for_next_time(cx);
+            })
+            .ok();
         }));
     }
 
@@ -366,13 +420,20 @@ impl Slip {
         cx.notify();
     }
 
-    fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Stays if the words can't be kept for the next time.
+    pub fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving || self.leaving.is_some() {
             return;
         }
         self.menu = None;
-        self.wait_for_next_time(cx);
-        self.leave(LIFT, window, cx);
+        if self.wait_for_next_time(cx) {
+            self.leave(LIFT, window, cx);
+        }
+    }
+
+    /// For when the app wants to go. False if words would go with it.
+    pub fn may_go(&mut self, cx: &mut Context<Self>) -> bool {
+        self.wait_for_next_time(cx)
     }
 
     fn leave(&mut self, way: f32, window: &mut Window, cx: &mut Context<Self>) {
@@ -425,7 +486,7 @@ impl Slip {
             self.words(cx)
         };
         if words.trim().is_empty() {
-            self.write_down(Draft::default());
+            self.let_go();
             if open {
                 cx.defer(|cx| ready::have_it(Box::new(NewNote), cx));
             }
@@ -444,7 +505,7 @@ impl Slip {
             let kept = kept.await;
             this.update_in(cx, |this, window, cx| match kept {
                 Ok(path) => {
-                    this.write_down(Draft::default());
+                    this.let_go();
                     this.leave(FLY, window, cx);
                     cx.defer(move |cx| {
                         if let Some(desk) = ready::desk(cx) {
@@ -459,8 +520,7 @@ impl Slip {
                 }
                 Err(error) => {
                     this.saving = false;
-                    this.trouble =
-                        Some(format!("Not saved: {error}. Your words are still here.").into());
+                    this.trouble = Some(not_saved(&error));
                     window.focus(&this.editor.focus_handle(cx), cx);
                     cx.notify();
                 }
@@ -585,6 +645,10 @@ impl Slip {
     }
 }
 
+fn not_saved(why: &str) -> SharedString {
+    format!("Not saved: {why}. Your words are still here.").into()
+}
+
 /// A ring in its own colour can't be seen on a filled button, so it is around it.
 fn save_ring(el: gpui::Stateful<gpui::Div>, theme: Theme) -> gpui::Stateful<gpui::Div> {
     el.border_2()
@@ -615,15 +679,19 @@ impl Render for Slip {
             self.high.jump(f32::from(goal) / UNIT);
         }
         let high = px(self.high.now(window, cx) * UNIT);
-        let trouble = self.trouble.clone().map(|trouble| {
-            div()
+        let trouble = self
+            .trouble_seen
+            .follow(self.trouble.clone(), motion::NOTICE, window, cx);
+        let trouble = trouble.map(|(trouble, part, live)| {
+            let line = div()
                 .id("trouble")
                 .role(Role::Alert)
                 .aria_label(trouble.clone())
                 .px(px(LEFT))
                 .pt(px(10.))
                 .text_color(theme.accent)
-                .child(trouble)
+                .child(trouble);
+            bar_in("trouble-line", part, live, line)
         });
         let slip = div()
             .id("slip")
@@ -812,5 +880,22 @@ mod tests {
         let place = dir.path().join("quick-note.toml");
         assert_eq!(Draft::load(&place), draft);
         assert_eq!(Draft::load(&place), draft);
+    }
+
+    #[test]
+    fn words_that_cannot_be_read_are_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = dir.path().join("quick-note.toml");
+        for (damaged, aside) in [
+            (
+                &b"words = \"yesterday's thought\n"[..],
+                "quick-note before 1.toml",
+            ),
+            (b"words = \"caf\xe9\"", "quick-note before 2.toml"),
+        ] {
+            std::fs::write(&place, damaged).unwrap();
+            assert_eq!(Draft::load(&place), Draft::default());
+            assert_eq!(std::fs::read(dir.path().join(aside)).unwrap(), damaged);
+        }
     }
 }

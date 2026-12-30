@@ -395,7 +395,13 @@ pub fn close_front(cx: &mut App) {
         let _ = window.update(cx, |root, window, cx| {
             let may = match root.downcast::<Workspace>() {
                 Ok(desk) => desk.update(cx, |desk, cx| desk.closing(window, cx)),
-                Err(_) => true,
+                Err(root) => match root.downcast::<slip::Slip>() {
+                    Ok(slip) => {
+                        slip.update(cx, |slip, cx| slip.put_away(window, cx));
+                        false
+                    }
+                    Err(_) => true,
+                },
             };
             if may {
                 window.remove_window();

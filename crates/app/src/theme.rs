@@ -282,9 +282,10 @@ impl Theme {
         }
     }
 
-    /// The same theme for what sits on an alarm: its buttons.
+    /// The same theme for what sits on an alarm: its words and its buttons.
     pub fn on_alarm(self) -> Self {
         Self {
+            ink: self.on_alarm,
             accent: self.on_alarm,
             hover: self.on_alarm.opacity(0.1),
             ..self
@@ -430,7 +431,8 @@ pub mod tests {
             ("emphasis", t.inks.emphasis, &page),
             ("code", t.inks.code, &page),
             ("link", t.inks.link, &page),
-            ("alarm", t.on_alarm, &alarm),
+            ("words on an alarm", t.on_alarm().ink, &alarm),
+            ("button on an alarm", t.on_alarm().accent, &alarm),
         ] {
             for ground in grounds {
                 let ratio = contrast(text.into(), (*ground).into());

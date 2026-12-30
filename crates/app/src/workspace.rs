@@ -2,7 +2,8 @@
 //! keeping what is on screen and what is on disk the same.
 
 use crate::config::{
-    Appearance, Pasting, Paths, Place, QuickNoteSave, Settings, Shown, State, Typography, View,
+    Appearance, Pasting, Paths, Place, QuickNoteSave, Settings, Shown, State, StateFile,
+    Typography, View,
 };
 use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
@@ -351,6 +352,8 @@ struct OpenNote {
     saved: u64,
     /// The newest version that is in the file or in the recovery folder.
     safe: u64,
+    /// The newest version whose save has ended, well or not.
+    settled: u64,
     dirty_since: Option<Instant>,
     trouble: Option<Trouble>,
     /// What else went wrong while in trouble, as a sentence.
@@ -513,6 +516,7 @@ pub struct Workspace {
     /// Something is being done with the other, in the place of the first.
     behind: bool,
     remember_soon: bool,
+    state_file: StateFile,
     opening: Option<pages::Opening>,
     /// The page that just closed.
     /// Whether the system opens notanib by itself, as it last said.
@@ -614,6 +618,7 @@ impl Workspace {
             }),
             cx.on_app_quit(|this, cx| {
                 this.flush(cx);
+                this.state_file.write_now(&this.state, &this.paths);
                 // What isn't a version by then becomes one with the next change.
                 this.keeper.finish(LAST_VERSIONS);
                 async {}
@@ -708,6 +713,7 @@ impl Workspace {
             other: None,
             behind: false,
             remember_soon: false,
+            state_file: StateFile::new(cx.background_executor()),
             opening: None,
             at_login: Default::default(),
             asking_login: None,
@@ -1468,11 +1474,16 @@ impl Workspace {
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(note) = self.note.take() {
+            let (recovery, path) = (self.paths.recovery.clone(), note.path.clone());
+            let clear = move || recovery::clear(&recovery, &path);
             if note.dirty(cx) {
                 let text = note.editor.read(cx).text().clone();
-                self.keeper.keep(&note.path, &text, Why::SetAside);
+                // The copy stays until the words are a version.
+                self.keeper
+                    .keep_then(&note.path, &text, Why::SetAside, clear);
+            } else {
+                clear();
             }
-            recovery::clear(&self.paths.recovery, &note.path);
             self.drop_note(&note.path, true, window, cx);
         }
         self.focus_note(window, cx);
@@ -1995,9 +2006,7 @@ impl Workspace {
             self.remember_soon = true;
             return;
         }
-        if let Err(error) = self.state.save(&self.paths) {
-            log::warn!("couldn't remember the window: {error}");
-        }
+        self.state_file.write_soon(&self.state, &self.paths);
     }
 
     /// For the window's own close button.
@@ -2010,7 +2019,7 @@ impl Workspace {
             bounds.size.width.into(),
             bounds.size.height.into(),
         ]);
-        self.remember();
+        self.state_file.write_now(&self.state, &self.paths);
         self.flush(cx)
     }
 }
@@ -2025,6 +2034,11 @@ impl OpenNote {
 
     /// Takes in how a save ended.
     fn settle(&mut self, outcome: Outcome, version: u64, blocked: bool) {
+        if version < self.settled {
+            // A later one ended first, and what it said still holds.
+            return;
+        }
+        self.settled = version;
         let choosing = self.trouble.as_ref().is_some_and(Trouble::needs_a_choice);
         match outcome.trouble {
             // Kept as a recovery copy. The choice is still open.
@@ -2062,7 +2076,7 @@ fn write(
     } else {
         match file.save(text, version) {
             Ok(()) => {
-                recovery::clear(recovery, file.path());
+                file.clear_aside(recovery, version);
                 return Outcome {
                     written: file.written(),
                     ..Outcome::default()
@@ -2073,7 +2087,8 @@ fn write(
             Err(SaveError::Io(error)) => Some(Trouble::Failed(store::why(&error))),
         }
     };
-    let unkept = recovery::write(recovery, file.path(), text)
+    let unkept = file
+        .keep_aside(recovery, text, version)
         .err()
         .map(|error| store::why(&error));
     Outcome {

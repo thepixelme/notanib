@@ -521,6 +521,7 @@ impl Workspace {
             twin: None,
             saved: 0,
             safe: 0,
+            settled: 0,
             dirty_since: None,
             trouble,
             aside: None,

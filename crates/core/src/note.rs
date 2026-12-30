@@ -2,6 +2,7 @@
 //! to write over it.
 
 use crate::keeper::Keeper;
+use crate::recovery;
 use crate::store::{self, Contents, LoadError, SaveError, Stamp};
 use crop::Rope;
 use std::io;
@@ -16,6 +17,8 @@ pub struct NoteFile {
     /// The buffer version last written, so saves that finish out of order
     /// can't put older text back.
     version: u64,
+    /// The one last kept in the recovery folder, for the same reason.
+    aside: u64,
     /// The file as this app last left it.
     written: Option<Stamp>,
     /// Told of every change to the file.
@@ -37,6 +40,7 @@ impl NoteFile {
             path: path.to_owned(),
             known: store::load(path)?,
             version: 0,
+            aside: 0,
             written: None,
             keeper: None,
         })
@@ -53,6 +57,7 @@ impl NoteFile {
             path: path.to_owned(),
             known: Contents::default(),
             version: 0,
+            aside: 0,
             written: None,
             keeper: None,
         }
@@ -147,6 +152,7 @@ impl NoteFile {
             path: store::save_beside(&self.path, &contents)?,
             known: contents,
             version,
+            aside: 0,
             written: None,
             keeper: self.keeper.clone(),
         })
@@ -167,10 +173,27 @@ impl NoteFile {
             path: path.to_owned(),
             known: contents,
             version,
+            aside: 0,
             written: Some(stamp),
             keeper: self.keeper.take(),
         };
         Ok(())
+    }
+
+    /// Keeps `text` in the recovery folder, unless a newer one is there.
+    pub fn keep_aside(&mut self, recovery: &Path, text: &Rope, version: u64) -> io::Result<()> {
+        if version >= self.aside {
+            recovery::write(recovery, &self.path, text)?;
+            self.aside = version;
+        }
+        Ok(())
+    }
+
+    /// The file holds this version, so an older copy has done its work.
+    pub fn clear_aside(&self, recovery: &Path, version: u64) {
+        if version >= self.aside {
+            recovery::clear(recovery, &self.path);
+        }
     }
 
     pub fn rename(&mut self, title: &str) -> io::Result<()> {
@@ -204,6 +227,19 @@ mod tests {
         file.save(&Rope::from("newer"), 7).unwrap();
         file.save(&Rope::from("older"), 5).unwrap();
         assert_eq!(fs::read_to_string(file.path()).unwrap(), "newer");
+    }
+
+    #[test]
+    fn a_late_save_cannot_put_an_older_copy_aside() {
+        let (dir, mut file) = note("start");
+        let recovery = dir.path().join("recovery");
+        file.keep_aside(&recovery, &Rope::from("newer"), 7).unwrap();
+        file.keep_aside(&recovery, &Rope::from("older"), 5).unwrap();
+        file.clear_aside(&recovery, 5);
+        let kept = || recovery::read(&recovery, file.path());
+        assert_eq!(kept(), Some(Rope::from("newer")));
+        file.clear_aside(&recovery, 7);
+        assert_eq!(kept(), None);
     }
 
     #[test]

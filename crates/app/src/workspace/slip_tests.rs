@@ -347,3 +347,50 @@ async fn quitting_keeps_the_words_on_the_slip(cx: &mut TestAppContext) {
     let kept = fs::read_to_string(place).unwrap();
     assert!(kept.contains("half a thought"), "{kept}");
 }
+
+#[gpui::test]
+async fn a_slip_stays_while_its_words_are_nowhere_else(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let place = place(&desk, cx);
+    let slip = &mut hang(cx);
+    // The disk refuses: a folder is where the file goes.
+    fs::create_dir_all(place.join("x")).unwrap();
+    slip.simulate_input("only here");
+    let trouble = |slip: &mut VisualTestContext| {
+        slip.update(|window, cx| window.root::<Slip>().flatten().unwrap().read(cx).trouble())
+    };
+    press("escape", slip);
+    assert_eq!(others::<Slip>(cx).len(), 1);
+    assert!(trouble(slip).unwrap().starts_with("Not saved: "));
+    // Nor by the keys for a window, going elsewhere or quitting.
+    slip.update(|window, _| window.activate_window());
+    slip.run_until_parked();
+    slip.update(|_, cx| ready::close_front(cx));
+    slip.deactivate_window();
+    press("escape", slip);
+    assert_eq!(others::<Slip>(cx).len(), 1);
+    assert!(!cx.cx.update(crate::may_quit));
+    // Writing on doesn't take the warning away, for it is still so.
+    slip.simulate_input("!");
+    assert!(trouble(slip).is_some());
+    fs::remove_dir_all(&place).unwrap();
+    assert!(cx.cx.update(crate::may_quit));
+    assert_eq!(trouble(slip), None);
+    press("escape", slip);
+    assert!(others::<Slip>(cx).is_empty());
+    assert_eq!(on(&mut hang(cx)).0, "only here!");
+}
+
+#[gpui::test]
+async fn a_slip_closed_like_a_window_keeps_its_words(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let place = place(&desk, cx);
+    let slip = &mut hang(cx);
+    slip.simulate_input("a thought");
+    slip.update(|window, _| window.activate_window());
+    slip.run_until_parked();
+    slip.update(|_, cx| ready::close_front(cx));
+    press("", cx);
+    assert!(others::<Slip>(cx).is_empty());
+    assert!(fs::read_to_string(place).unwrap().contains("a thought"));
+}

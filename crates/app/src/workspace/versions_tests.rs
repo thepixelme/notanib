@@ -530,3 +530,35 @@ async fn every_version_can_be_deleted_in_settings(cx: &mut TestAppContext) {
     assert_eq!(says(&desk, cx), "All previous versions deleted.");
     assert_eq!(desk.read("a.md"), SECOND);
 }
+
+#[gpui::test]
+async fn discarding_lets_go_of_the_copy_once_there_is_a_version(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "start"), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("not saved ");
+    fs::remove_file(desk.path("a.md")).unwrap();
+    desk.wait(cx);
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Missing"));
+    let (recovery, keeper) = desk.workspace.read_with(cx, |this, _| {
+        (this.paths.recovery.clone(), this.keeper.clone())
+    });
+    let path = desk.path("a.md");
+    let copy = || recovery::read(&recovery, &path);
+    assert!(copy().is_some());
+    // The versions are busy with something else.
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let busy = keeper.ask(move |_| wait.recv());
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.discard(window, cx));
+    cx.run_until_parked();
+    assert!(copy().is_some(), "gone before there was a version");
+    go.send(()).unwrap();
+    let _ = busy.recv();
+    let id = path.clone();
+    let last = keeper.ask(move |history| {
+        let id = history.of(&id).unwrap();
+        history.read(&id).unwrap().last().unwrap().1.to_string()
+    });
+    assert!(last.recv().unwrap().contains("not saved"));
+    assert_eq!(copy(), None);
+}

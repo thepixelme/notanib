@@ -37,6 +37,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use themes::Themes;
 use workspace::Workspace;
+use workspace::slip::Slip;
 
 /// The menu bar and the shortcut from anywhere can come a moment after the page.
 const READY_AFTER: Duration = Duration::from_millis(250);
@@ -202,11 +203,11 @@ pub(crate) fn may_quit(cx: &mut App) -> bool {
     let windows = cx.windows();
     let mut stay = false;
     for window in windows {
-        let closed = window.update(cx, |root, window, cx| {
-            let Ok(workspace) = root.downcast::<Workspace>() else {
-                return true;
-            };
-            workspace.update(cx, |workspace, cx| workspace.closing(window, cx))
+        let closed = window.update(cx, |root, window, cx| match root.downcast::<Workspace>() {
+            Ok(desk) => desk.update(cx, |desk, cx| desk.closing(window, cx)),
+            Err(root) => root
+                .downcast::<Slip>()
+                .map_or(true, |slip| slip.update(cx, Slip::may_go)),
         });
         stay |= !closed.unwrap_or(true);
     }

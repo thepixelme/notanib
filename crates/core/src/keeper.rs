@@ -118,6 +118,24 @@ impl Keeper {
         self.tell(move |drafts| drafts.keep(&note, &text, why, at));
     }
 
+    /// The same, and does something once it is one. Not if the disk refuses.
+    pub fn keep_then(
+        &self,
+        note: &Path,
+        text: &Rope,
+        why: Why,
+        then: impl FnOnce() + Send + 'static,
+    ) {
+        let (note, text, at) = (note.to_owned(), text.clone(), SystemTime::now());
+        self.tell(move |drafts| {
+            drafts.keep(&note, &text, why, at);
+            let kept = drafts.drafts.get(&note);
+            if kept.is_none_or(|draft| draft.owed.is_empty()) {
+                then();
+            }
+        });
+    }
+
     pub fn renamed(&self, from: &Path, to: &Path) {
         let (from, to, at) = (from.to_owned(), to.to_owned(), SystemTime::now());
         self.tell(move |drafts| drafts.renamed(&from, &to, at));

@@ -6,12 +6,17 @@ use crate::fonts;
 use crate::formats::{DateFormat, Formats, NumberFormat};
 use crate::open::Open;
 use crate::print::Paper;
-use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
+use gpui::{
+    App, BackgroundExecutor, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance,
+    font, px,
+};
 use notanib_core::keeper::Keep;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 const TEMPLATE: &str = "\
 # notanib settings. The settings screen in the app changes them here.
@@ -356,12 +361,31 @@ pub fn edit_file(
     if let Some(text) = text.and_then(|text| change(&text)) {
         return write(&path, &text);
     }
-    let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    let aside = (1..)
-        .map(|number| path.with_file_name(format!("{name} before {number}.toml")))
-        .find(|aside| !aside.exists());
-    fs::copy(&path, aside.unwrap_or_default())?;
+    fs::copy(&path, aside(&path))?;
     write(&path, &change(template).ok_or(io::ErrorKind::InvalidData)?)
+}
+
+/// A name beside it that nothing has yet.
+fn aside(path: &Path) -> PathBuf {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    (1..)
+        .map(|number| path.with_file_name(format!("{name} before {number}.toml")))
+        .find(|aside| !aside.exists())
+        .unwrap_or_default()
+}
+
+/// Gives a file that can't be understood another name, so that a new one doesn't
+/// take its place.
+pub fn set_aside(path: &Path) {
+    let aside = aside(path);
+    match fs::rename(path, &aside) {
+        Ok(()) => log::warn!(
+            "{} is damaged, and is now {}",
+            path.display(),
+            aside.display()
+        ),
+        Err(error) => log::error!("couldn't set {} aside: {error}", path.display()),
+    }
 }
 
 /// Settings from before 2026-12-30 had one word where any of them can be now.
@@ -685,12 +709,21 @@ pub struct State {
 }
 
 impl State {
-    /// Losing this costs a click, so a damaged file is the same as none.
+    /// What can't be understood costs only itself, and the file is set aside:
+    /// the bookmarks are nowhere else.
     pub fn load(paths: &Paths) -> Self {
-        let mut state: Self = fs::read_to_string(&paths.state)
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default();
+        let text = fs::read(&paths.state).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        let mut state: Self = toml::from_str(&text).unwrap_or_else(|_| {
+            let table = text.parse::<toml::Table>().unwrap_or_default();
+            let parts = table.into_iter().filter(|(key, value)| {
+                let one = toml::Table::from_iter([(key.clone(), value.clone())]);
+                one.try_into::<Self>().is_ok()
+            });
+            let state = toml::Table::from_iter(parts).try_into();
+            set_aside(&paths.state);
+            state.unwrap_or_default()
+        });
         state.settle_folders();
         state
     }
@@ -796,8 +829,54 @@ impl State {
     }
 
     pub fn save(&self, paths: &Paths) -> io::Result<()> {
-        let text = toml::to_string(self).map_err(io::Error::other)?;
-        write(&paths.state, &text)
+        write(&paths.state, &self.text()?)
+    }
+
+    fn text(&self) -> io::Result<String> {
+        toml::to_string(self).map_err(io::Error::other)
+    }
+}
+
+/// Writes the state where nobody waits for the disk, the newest last.
+pub struct StateFile {
+    disk: BackgroundExecutor,
+    asked: u64,
+    written: Arc<Mutex<u64>>,
+}
+
+impl StateFile {
+    pub fn new(disk: &BackgroundExecutor) -> Self {
+        Self {
+            disk: disk.clone(),
+            asked: 0,
+            written: Arc::default(),
+        }
+    }
+
+    pub fn write_soon(&mut self, state: &State, paths: &Paths) {
+        let work = self.work(state, paths);
+        self.disk.spawn(async move { work() }).detach();
+    }
+
+    /// For when the app goes.
+    pub fn write_now(&mut self, state: &State, paths: &Paths) {
+        self.work(state, paths)();
+    }
+
+    fn work(&mut self, state: &State, paths: &Paths) -> impl FnOnce() + Send + use<> {
+        self.asked += 1;
+        let (number, written) = (self.asked, self.written.clone());
+        let (text, path) = (state.text(), paths.state.clone());
+        move || {
+            let mut written = written.lock().unwrap_or_else(PoisonError::into_inner);
+            if *written >= number {
+                return;
+            }
+            *written = number;
+            if let Err(error) = text.and_then(|text| write(&path, &text)) {
+                log::warn!("couldn't remember the window: {error}");
+            }
+        }
     }
 }
 
@@ -805,9 +884,20 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, text)?;
-    fs::rename(temporary, path)
+    // Two at once must not write in the same file.
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let temporary = path.with_extension(format!("{}-{count}.tmp", std::process::id()));
+    let written = fs::File::create(&temporary).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        // On the disk before it has the name, or a power cut leaves nothing.
+        file.sync_all()
+    });
+    let written = written.and_then(|()| fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 #[derive(Clone, Debug)]
@@ -1072,5 +1162,46 @@ mod tests {
         assert_eq!(state.shown, Shown::Folder("/c/d/x".into()));
         assert_eq!(state.places[0].note, Path::new("/c/d/1.md"));
         assert_eq!(state.page_places[1][0].note, Path::new("/c/d/x/1.md"));
+    }
+
+    #[test]
+    fn one_unknown_word_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
+        let state = State {
+            bookmarks: vec!["/notes/a.md".into()],
+            folders: vec!["/notes".into()],
+            folder: Some("/notes".into()),
+            zoom: 2,
+            ..State::default()
+        };
+        state.save(&paths).unwrap();
+        let text = fs::read_to_string(&paths.state).unwrap();
+        // From a newer notanib.
+        let newer = text.replace("view = \"timeline\"", "view = \"calendar\"");
+        assert_ne!(newer, text);
+        fs::write(&paths.state, &newer).unwrap();
+        assert_eq!(State::load(&paths), state);
+        let aside = paths.state.with_file_name("state before 1.toml");
+        assert_eq!(fs::read_to_string(&aside).unwrap(), newer);
+        // One that isn't in any order at all is still there to read.
+        fs::write(&paths.state, "bookmarks = [\"/notes/a.md\"").unwrap();
+        assert_eq!(State::load(&paths), State::default());
+        assert!(aside.with_file_name("state before 2.toml").exists());
+    }
+
+    #[gpui::test]
+    fn the_newest_state_is_written_last(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(&dir.path().join("config"), &dir.path().join("data"));
+        let mut file = StateFile::new(&cx.executor());
+        let zoomed = |zoom| State {
+            zoom,
+            ..State::default()
+        };
+        let older = file.work(&zoomed(1), &paths);
+        file.write_now(&zoomed(2), &paths);
+        older();
+        assert_eq!(State::load(&paths).zoom, 2);
     }
 }
