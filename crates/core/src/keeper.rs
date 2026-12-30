@@ -54,6 +54,11 @@ impl Keep {
         }
     }
 
+    /// What was replaced before this is deleted.
+    pub fn before(self, today: SystemTime) -> Option<SystemTime> {
+        today.checked_sub(self.time()?)
+    }
+
     fn time(self) -> Option<Duration> {
         match self {
             Self::Off | Self::Forever => None,
@@ -462,7 +467,7 @@ impl Drafts {
         }
         if self.cleaned.is_none_or(|cleaned| cleaned + DAY <= now) {
             self.cleaned = Some(now);
-            if let Some(before) = self.keep.time().and_then(|time| today.checked_sub(time)) {
+            if let Some(before) = self.keep.before(today) {
                 let done = self.history.forget_before(before);
                 self.note(done);
             }

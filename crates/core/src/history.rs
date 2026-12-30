@@ -4,7 +4,9 @@
 //! Everything here blocks. When a version is made is up to the `keeper`.
 
 use crate::diff;
+use crate::library::in_parallel;
 use crate::store::{self, NoteEntry};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
@@ -85,6 +87,18 @@ pub struct Kept {
     /// Where the note is, or was.
     pub note: PathBuf,
     pub state: State,
+}
+
+/// How much is kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub notes: usize,
+    pub versions: usize,
+    /// Of these, the notes that were deleted.
+    pub gone_notes: usize,
+    pub gone_versions: usize,
+    /// In bytes on the disk.
+    pub size: u64,
 }
 
 fn millis(at: SystemTime) -> u64 {
@@ -290,6 +304,25 @@ impl Log {
         Some(text)
     }
 
+    /// In how many versions a paragraph is, with exactly these words.
+    pub fn having(&self, passage: &str) -> usize {
+        let mut count = 0;
+        self.each(|_, text| {
+            count += usize::from(without(text, passage).is_some());
+            true
+        });
+        count
+    }
+
+    /// How many versions were replaced, or went with their note, before this.
+    fn older_than(&self, before: SystemTime) -> usize {
+        let ends = self.versions().skip(1).map(|version| Some(version.at));
+        let ends = ends.chain([self.state.gone_since()]);
+        ends.filter(|end| end.is_some_and(|end| end < before))
+            .count()
+            .min(self.records.len())
+    }
+
     /// Every change from one version to the next, in order: which paragraphs
     /// went, and what came in their place.
     pub(crate) fn changes(&self, mut see: impl FnMut(Change<'_>)) {
@@ -339,6 +372,19 @@ impl Log {
         let version = self.versions().next_back()?;
         Some((version, self.text(version.at)?))
     }
+}
+
+/// A text without a paragraph, if it has it.
+fn without(text: &str, passage: &str) -> Option<String> {
+    let passage = passage.trim();
+    let mut left = String::with_capacity(text.len());
+    for paragraph in diff::paragraphs(text) {
+        let paragraph = &text[paragraph];
+        if passage.is_empty() || paragraph.trim() != passage {
+            left += paragraph;
+        }
+    }
+    (left.len() < text.len()).then_some(left)
 }
 
 fn find(bytes: &[u8], from: usize) -> Option<usize> {
@@ -638,14 +684,14 @@ impl History {
         );
     }
 
-    /// Writes a file again, with only some of its versions. With none of them
-    /// left the file goes too.
+    /// Writes a file again, with what `keep` makes of each version. With none of
+    /// them left the file goes too.
     fn write_again(
         &mut self,
         id: &Id,
         note: &Path,
         state: State,
-        keep: impl Fn(SystemTime) -> bool,
+        keep: impl for<'a> Fn(SystemTime, &'a str) -> Option<Cow<'a, str>>,
     ) -> io::Result<()> {
         let log = self.read(id)?;
         self.last.remove(id);
@@ -654,9 +700,10 @@ impl History {
         };
         let mut last: Option<Last> = None;
         log.each(|version, text| {
-            if !keep(version.at) {
+            let Some(text) = keep(version.at, text) else {
                 return true;
-            }
+            };
+            let text = text.as_ref();
             let sum = sum(text.as_bytes());
             if last.as_ref().is_some_and(|last| last.sum == sum) {
                 return true;
@@ -693,7 +740,7 @@ impl History {
     }
 
     fn put(&mut self, id: &Id, note: &Path, state: State) -> io::Result<()> {
-        self.write_again(id, note, state, |_| true)
+        self.write_again(id, note, state, |_, text| Some(text.into()))
     }
 
     /// The note has another name or place now, and its versions go along.
@@ -828,16 +875,12 @@ impl History {
             let Ok(log) = self.read(&kept.id) else {
                 continue;
             };
-            let times: Vec<SystemTime> = log.versions().map(|version| version.at).collect();
-            let ends = times.iter().skip(1).copied().map(Some);
-            let ends = ends.chain([kept.state.gone_since()]);
-            let old = ends.filter(|end| end.is_some_and(|end| end < before));
-            let old = old.count();
+            let old = log.older_than(before);
             if old > 0 {
-                let from = times.get(old).copied();
+                let from = log.versions().nth(old).map(|version| version.at);
                 let _turn = self.take_turn()?;
-                self.write_again(&kept.id, &kept.note, kept.state, |at| {
-                    from.is_some_and(|from| at >= from)
+                self.write_again(&kept.id, &kept.note, kept.state, |at, text| {
+                    from.is_some_and(|from| at >= from).then(|| text.into())
                 })?;
             }
         }
@@ -848,7 +891,22 @@ impl History {
     pub fn forget(&mut self, id: &Id, at: SystemTime) -> io::Result<()> {
         let _turn = self.take_turn()?;
         let log = self.read(id)?;
-        self.write_again(id, &log.note, log.state, |it| it != at)
+        self.write_again(id, &log.note, log.state, |it, text| {
+            (it != at).then(|| text.into())
+        })
+    }
+
+    /// Deletes a paragraph for good from every version of a note that has it
+    /// with exactly these words. A version with nothing else goes too.
+    pub fn forget_passage(&mut self, id: &Id, passage: &str) -> io::Result<()> {
+        let _turn = self.take_turn()?;
+        let log = self.read(id)?;
+        self.write_again(id, &log.note, log.state, |_, text| {
+            match without(text, passage) {
+                Some(left) => (!left.trim().is_empty()).then(|| left.into()),
+                None => Some(text.into()),
+            }
+        })
     }
 
     /// Deletes all versions of a note for good.
@@ -857,6 +915,44 @@ impl History {
         self.last.remove(id);
         self.read = None;
         fs::remove_file(self.file(id))
+    }
+
+    /// Deletes all versions of the notes that are gone, for good.
+    pub fn forget_gone(&mut self) -> io::Result<()> {
+        for kept in self.all().to_vec() {
+            if kept.state != State::Here {
+                self.forget_note(&kept.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn logs<R: Send>(&mut self, see: impl Fn(&Log) -> R + Sync) -> Vec<R> {
+        let ids: Vec<Id> = self.all().iter().map(|it| it.id.clone()).collect();
+        let files: Vec<PathBuf> = ids.iter().map(|id| self.file(id)).collect();
+        let seen = in_parallel(&files, |file| Log::read(file).ok().map(|log| see(&log)));
+        seen.into_iter().flatten().collect()
+    }
+
+    pub fn totals(&mut self) -> Totals {
+        let mut totals = Totals {
+            size: self.size(),
+            ..Totals::default()
+        };
+        for (gone, versions) in self.logs(|log| (log.state != State::Here, log.records.len())) {
+            totals.notes += 1;
+            totals.versions += versions;
+            if gone {
+                totals.gone_notes += 1;
+                totals.gone_versions += versions;
+            }
+        }
+        totals
+    }
+
+    /// How many versions `forget_before` would delete.
+    pub fn older_than(&mut self, before: SystemTime) -> usize {
+        self.logs(|log| log.older_than(before)).into_iter().sum()
     }
 
     /// Deletes every version of every note for good.
@@ -1195,6 +1291,68 @@ mod tests {
         assert_eq!(desk.history.all().len(), 1);
         desk.history.put_back(&gone).unwrap();
         assert_eq!(desk.texts(&gone), [""; 0]);
+    }
+
+    #[test]
+    fn a_passage_goes_from_every_version() {
+        let mut desk = Desk::new();
+        let note = desk.add(
+            "a.md",
+            &[
+                "My secret.",
+                "One.\n\nMy secret.\n\nTwo.\n",
+                "One.\n\nMy secret.\n\nTwo, and more.\n\nMy secret.\n",
+                "One.\n\nMy secret is safe.\n",
+            ],
+        );
+        let id = desk.history.of(&note).unwrap();
+        assert_eq!(desk.history.read(&id).unwrap().having("My secret."), 3);
+        assert_eq!(desk.history.read(&id).unwrap().having("  "), 0);
+        desk.history.forget_passage(&id, "My secret.\n").unwrap();
+        // What says something else stays, even if it starts the same.
+        let left = [
+            "One.\n\nTwo.\n",
+            "One.\n\nTwo, and more.\n\n",
+            "One.\n\nMy secret is safe.\n",
+        ];
+        assert_eq!(desk.texts(&note), left);
+        let file = fs::read_to_string(desk.only_file()).unwrap();
+        assert!(!file.contains("My secret."));
+        assert!(!desk.history.read(&id).unwrap().damaged);
+        // With nothing else in any of them, the note has no versions.
+        let note = desk.add("b.md", &["Only this.", "Only this.\n"]);
+        let id = desk.history.of(&note).unwrap();
+        desk.history.forget_passage(&id, "Only this.").unwrap();
+        assert_eq!(desk.history.of(&note), None);
+    }
+
+    #[test]
+    fn says_how_much_there_is_and_what_would_go() {
+        let mut desk = Desk::new();
+        assert_eq!(desk.history.totals(), Totals::default());
+        desk.add("here.md", &["a", "b", "c"]);
+        let gone = desk.add("gone.md", &["x", "y"]);
+        desk.history.trashed(&gone, at(50)).unwrap();
+        let totals = desk.history.totals();
+        assert!(totals.size > 0);
+        let counts = (
+            totals.notes,
+            totals.versions,
+            totals.gone_notes,
+            totals.gone_versions,
+        );
+        assert_eq!(counts, (2, 5, 1, 2));
+        for minute in [0, 1, 2, 49, 51] {
+            let before = desk.history.totals().versions;
+            let old = desk.history.older_than(at(minute));
+            desk.history.forget_before(at(minute)).unwrap();
+            assert_eq!(desk.history.totals().versions, before - old);
+        }
+        let gone = desk.add("gone too.md", &["x", "y"]);
+        desk.history.trashed(&gone, at(50)).unwrap();
+        desk.history.forget_gone().unwrap();
+        assert_eq!(desk.history.totals().gone_notes, 0);
+        assert_eq!(desk.history.totals().notes, 1);
     }
 
     #[test]
