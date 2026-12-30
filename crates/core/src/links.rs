@@ -390,27 +390,28 @@ impl Names {
 /// One piece of a text to write anew.
 pub type Piece = (Range<usize>, String);
 
-/// What has to change in a note so that its links still go where they went, once
-/// a note is at another place. `from` is the note the text is of, `moved` the
-/// one that moved, and either can be the other. Only the addresses change, and
-/// only those that would be wrong.
-///
-/// `names` are the notes before the move, and `after` those after it.
-pub fn kept_right(
-    text: &str,
-    from: &Path,
-    moved: (&Path, &Path),
-    names: &Names,
-    after: &Names,
-) -> Vec<Piece> {
-    let (old, new) = moved;
-    let now = if from == old { new } else { from };
-    let mut pieces: Vec<Piece> = Vec::new();
-    for link in links(text) {
-        let Some(written) = link.written.clone() else {
-            continue;
-        };
-        let note = names.note(from, &link);
+/// A note that is at another place now, and the notes there were before and
+/// after that.
+#[derive(Clone, Copy, Debug)]
+pub struct Move<'a> {
+    pub from: &'a Path,
+    pub to: &'a Path,
+    pub before: &'a Names,
+    pub after: &'a Names,
+}
+
+impl Move<'_> {
+    /// Where a note is now that was here before.
+    pub fn now<'b>(&'b self, note: &'b Path) -> &'b Path {
+        if note == self.from { self.to } else { note }
+    }
+
+    /// The address a link needs to go on going where it went. Nothing if it
+    /// does already, or if there is no saying. `from` is the note it is in, as
+    /// it was called before.
+    pub fn anew(&self, from: &Path, link: &Link) -> Option<String> {
+        let now = self.now(from);
+        let note = self.before.note(from, link);
         let target = match note {
             Some(note) => note.to_owned(),
             // A picture, or something that isn't there. If the note it is in
@@ -419,58 +420,56 @@ pub fn kept_right(
                 let folder = from.parent().unwrap_or(Path::new(""));
                 tidy(&folder.join(&link.to))
             }
-            None => continue,
+            None => return None,
         };
-        let target = if target == old { new } else { &target };
+        let target = self.now(&target);
         let right = match note {
             // One that any program could follow stays such a one.
-            Some(_) if names.beside(from, &link).is_some() => {
-                after.beside(now, &link) == Some(target)
+            Some(_) if self.before.beside(from, link).is_some() => {
+                self.after.beside(now, link) == Some(target)
             }
-            Some(_) => after.note(now, &link) == Some(target),
+            Some(_) => self.after.note(now, link) == Some(target),
             None => now.parent() == from.parent(),
         };
         if right {
-            continue;
+            return None;
         }
-        let ending = is_note(Path::new(&link.to));
-        let bare = |path: &Path| match note {
-            Some(_) if !ending => path.with_extension(""),
-            _ => path.to_owned(),
+        let name = match note {
+            Some(_) if !is_note(Path::new(&link.to)) => target.with_extension(""),
+            _ => target.to_owned(),
         };
-        let anew = match link.form {
-            Form::Markdown => address(now.parent().unwrap_or(Path::new("")), &bare(target)),
-            Form::Brackets => {
-                let name = bare(target);
-                let short = name.file_name().unwrap_or_default().to_string_lossy();
-                let whole = name.strip_prefix(&after.root).unwrap_or(&name);
-                let whole = whole.to_string_lossy();
-                let goes = |to: &str| {
-                    let link = Link {
-                        to: to.to_owned(),
-                        ..link.clone()
-                    };
-                    after.note(now, &link) == Some(target)
-                };
-                let name = if !link.to.contains('/') && goes(&short) {
-                    short
-                } else {
-                    whole
-                };
-                // These end the name, and there is no other way to write them.
-                if name.contains(['[', ']', '|', '#', '^']) {
-                    continue;
-                }
-                name.into_owned()
-            }
-        };
-        if text[written.clone()] != anew {
-            pieces.push((written, anew));
+        if link.form == Form::Markdown {
+            return Some(address(now.parent().unwrap_or(Path::new("")), &name));
         }
+        let short = name.file_name().unwrap_or_default().to_string_lossy();
+        let short_goes = || {
+            let link = Link {
+                to: short.clone().into_owned(),
+                ..link.clone()
+            };
+            self.after.note(now, &link) == Some(target)
+        };
+        let anew = if !link.to.contains('/') && short_goes() {
+            short
+        } else {
+            let whole = name.strip_prefix(&self.after.root).unwrap_or(&name);
+            whole.to_string_lossy()
+        };
+        // These end the name, and there is no other way to write them.
+        (!anew.contains(['[', ']', '|', '#', '^'])).then(|| anew.into_owned())
     }
-    pieces.sort_by_key(|(range, _)| range.start);
-    pieces.dedup_by(|next, last| next.0.start < last.0.end);
-    pieces
+
+    /// What has to change in a note so that its links still go where they went.
+    /// Only the addresses change, and only those that would be wrong.
+    pub fn pieces(&self, from: &Path, text: &str) -> Vec<Piece> {
+        let links = links(text).into_iter();
+        let mut pieces: Vec<Piece> = links
+            .filter_map(|link| Some((link.written.clone()?, self.anew(from, &link)?)))
+            .collect();
+        pieces.sort_by_key(|(range, _)| range.start);
+        pieces.dedup_by(|next, last| next.0.start < last.0.end);
+        pieces
+    }
 }
 
 pub fn with_pieces(text: &str, pieces: &[Piece]) -> String {

@@ -113,9 +113,13 @@ fn after(text: &str, from: &str, old: &str, new: &str, notes: &[&str]) -> String
         .iter()
         .map(|it| if *it == old { new } else { it })
         .collect();
-    let moved = (Path::new(old), Path::new(new));
-    let pieces = kept_right(text, Path::new(from), moved, &names(notes), &names(&now));
-    with_pieces(text, &pieces)
+    let moved = Move {
+        from: Path::new(old),
+        to: Path::new(new),
+        before: &names(notes),
+        after: &names(&now),
+    };
+    with_pieces(text, &moved.pieces(Path::new(from), text))
 }
 
 const NOTES: &[&str] = &["/n/a.md", "/n/b.md", "/n/T/b.md", "/n/T/c.md"];

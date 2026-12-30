@@ -24,6 +24,7 @@ pub mod past;
 pub mod quick_note;
 pub mod reading;
 pub mod recovery;
+pub mod relink;
 pub mod replace;
 pub mod store;
 pub mod table;

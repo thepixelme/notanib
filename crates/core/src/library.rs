@@ -5,6 +5,7 @@
 
 use crate::fold::{self, Accents, Query, fold};
 use crate::formatted::marks_in;
+use crate::links::{self, Link, Move, Names};
 use crate::store::{self, NoteEntry};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -33,6 +34,7 @@ struct Page {
     place: String,
     text: Folded,
     tags: Vec<String>,
+    links: Vec<Link>,
     /// False if only its name can be searched.
     read: bool,
 }
@@ -68,6 +70,7 @@ impl Page {
             ),
             text: text.map(Folded::new).unwrap_or_default(),
             tags: text.map(tags).unwrap_or_default(),
+            links: text.map(links::links).unwrap_or_default(),
             read: text.is_some(),
             entry,
         }
@@ -194,6 +197,47 @@ impl Library {
         };
         let pages = self.pages.iter().filter(has);
         pages.map(|page| page.entry.path.clone()).collect()
+    }
+
+    /// The notes by what links call them.
+    pub fn names(&self, root: &Path) -> Names {
+        Names::new(
+            root,
+            self.pages.iter().map(|page| page.entry.path.as_path()),
+        )
+    }
+
+    /// The notes with links to this one, most recently changed first, and where
+    /// in each the links are.
+    pub fn linking_to(&self, note: &Path, names: &Names) -> Vec<(NoteEntry, Vec<Range<usize>>)> {
+        let found = in_parallel(&self.pages, |page| {
+            let from = &page.entry.path;
+            let to_it = page.links.iter().filter(|link| {
+                !link.is_definition && from != note && names.note(from, link) == Some(note)
+            });
+            to_it.map(|link| link.range.clone()).collect::<Vec<_>>()
+        });
+        let mut found: Vec<_> = self
+            .pages
+            .iter()
+            .zip(found)
+            .filter(|(_, links)| !links.is_empty())
+            .map(|(page, links)| (page.entry.clone(), links))
+            .collect();
+        found.sort_by(|(a, _), (b, _)| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
+        found
+    }
+
+    /// The notes, by their paths before it, in which a move leaves a link wrong.
+    pub fn wrong_after(&self, moved: &Move) -> Vec<PathBuf> {
+        let wrong = in_parallel(&self.pages, |page| {
+            let from = &page.entry.path;
+            page.links
+                .iter()
+                .any(|link| link.written.is_some() && moved.anew(from, link).is_some())
+        });
+        let wrong = self.pages.iter().zip(wrong).filter(|(_, wrong)| *wrong);
+        wrong.map(|(page, _)| page.entry.path.clone()).collect()
     }
 
     /// Finds notes by name and by what they say. All the words have to be there,
