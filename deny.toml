@@ -28,6 +28,7 @@ allow = [
 ]
 exceptions = [
     { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "dwrote", allow = ["MPL-2.0"] }, # on Windows, through GPUI
     { crate = "cbindgen", allow = ["MPL-2.0"] }, # only while building
 ]
 
