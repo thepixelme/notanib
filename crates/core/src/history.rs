@@ -7,7 +7,7 @@ use crate::diff;
 use crate::library::in_parallel;
 use crate::store::{self, NoteEntry};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write as _};
@@ -815,6 +815,35 @@ impl History {
         Ok(())
     }
 
+    /// On most disks a note with other capitals in its name is still found by the
+    /// old one, so it never looks gone.
+    fn follow_capitals(&mut self, root: &Path, notes: &[NoteEntry]) -> io::Result<()> {
+        let listed: HashSet<&Path> = notes.iter().map(|note| note.path.as_path()).collect();
+        let unlisted: Vec<Kept> = self
+            .all()
+            .iter()
+            .filter(|kept| kept.state == State::Here && kept.note.starts_with(root))
+            .filter(|kept| !listed.contains(kept.note.as_path()))
+            .cloned()
+            .collect();
+        if unlisted.is_empty() {
+            return Ok(());
+        }
+        let small = |path: &Path| path.to_string_lossy().to_lowercase();
+        let by_letters: HashMap<String, &Path> =
+            listed.iter().map(|path| (small(path), *path)).collect();
+        for old in unlisted {
+            if let Some(now) = by_letters.get(&small(&old.note))
+                && self.of(now).is_none()
+                && old.note.symlink_metadata().is_ok()
+            {
+                let _turn = self.take_turn()?;
+                self.put(&old.id, now, State::Here)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Compares with the notes there are in a folder. Finds those that another
     /// program renamed, moved, threw away or brought back. `is_new` says which
     /// of the notes weren't there the last time. `away` are other folders that
@@ -835,6 +864,7 @@ impl History {
             let found = path.symlink_metadata();
             found.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         };
+        self.follow_capitals(root, notes)?;
         let kept: Vec<Kept> = self.all().to_vec();
         for old in &kept {
             if old.state != State::Here && old.note.starts_with(root) && !is_gone(&old.note) {
@@ -1244,6 +1274,19 @@ mod tests {
         fs::write(&note, "b").unwrap();
         desk.compare(8);
         assert_eq!(desk.texts(&note), ["a", "b"]);
+    }
+
+    #[test]
+    fn follows_a_change_of_capitals() {
+        let mut desk = Desk::new();
+        let note = desk.add("a note.md", &["a", "b"]);
+        // Too short to be known by its words.
+        fs::write(&note, "b").unwrap();
+        let now = desk.note("A Note.md");
+        fs::rename(&note, &now).unwrap();
+        desk.compare(5);
+        assert_eq!(desk.texts(&now), ["a", "b"]);
+        assert_eq!(desk.history.of(&note), None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ Asked for by the owner on 2026-12-30. How links look, are read, written and kept
 
 - **What notanib writes is Markdown's own link:** `[Website redesign](../Work/Website%20redesign.md)`. The address counts from the note it is in, so other programs can follow it. Letters of any language stay as they are, and only what would end an address or mean something in it is coded.
 - **`[[Website redesign]]` is understood,** with a folder, a heading (`#`) or other words (`|`), as some programs write it. It is never turned into the other form. When its note gets another name, only the name inside the brackets changes.
-- **Where an address goes:** first from the note it is in, then from the top of the folder, which is how some programs write it. The ending `.md` can be left out, and capitals don't count. A name in brackets is looked for beside the note first, then in the same [folder of notes](FOLDERS.md), then in the others, and the one nearest the top wins.
+- **Where an address goes:** first from the note it is in, then from the top of the folder, which is how some programs write it. The ending `.md` can be left out, and capitals don't count, unless two notes differ in nothing else. A name in brackets is looked for beside the note first, then in the same [folder of notes](FOLDERS.md), then in the others, and the one nearest the top wins.
 - Links inside code are words. Links to the web are left out of all this. So are links written as HTML, and addresses with HTML's own codes in them (`&amp;`): they are read but never written.
 
 **Known limit:** an accent can be stored in a name as one letter or as two. Both look the same, but a link only finds a note if it is written the way the name is. What notanib writes always is.

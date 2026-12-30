@@ -120,7 +120,7 @@ All work with notes on disk runs in the background, and so does parsing large no
 
 Each save carries the text's version, so a slow save can't replace a newer one.
 
-On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered when that note is opened. At launch, and on leaving such a note, the app says that writing was kept, even if the file or its folder is gone. Saving it then never replaces another file. When the disk refuses a save, it is tried again after 2 seconds, then less and less often, up to every 30. If even the recovery copy fails, the notice says so, and the window won't close over the words. Files that aren't UTF-8 are refused and left alone. A byte order mark and line endings are kept.
+On a conflict the writer chooses: keep mine, use the file (which can be undone), or keep both. While a note can't be saved, its text goes to a recovery copy, offered when that note is opened. An older save never replaces a newer copy. The copy goes only once the words are in the file or, if the writer lets go of them, in the note's history. At launch, and on leaving such a note, the app says that writing was kept, even if the file or its folder is gone. Saving it then never replaces another file. When the disk refuses a save, it is tried again after 2 seconds, then less and less often, up to every 30. If even the recovery copy fails, the notice says so, and the window won't close over the words. Files that aren't UTF-8 are refused and left alone. If one takes the place of an open note and the writer chooses *Keep mine*, what it said becomes a version first, as well as it can be read. A byte order mark and line endings are kept.
 
 **Limits.** Another program can still write in the instant between the check and the rename. Replacing a file breaks hard links to it and doesn't carry over access control lists. A crash can lose up to five seconds of typing, which the owner accepts and `scripts/crash.py` checks. A crash during a save also leaves a hidden `.notanib-*.tmp` beside the note. The first listing at least an hour later removes it.
 
@@ -138,6 +138,8 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, the order of the templates, [the folders of notes](FOLDERS.md#how-it-is-kept) and which are open, the bookmarks and how they and the timeline are sorted, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
 
 `quick-note.toml` holds the words of a Quick Note that aren't in a note yet.
+
+Each of these files is written whole beside the old one and flushed to disk before it takes its place. Flushing takes a few milliseconds, so `state.toml` is written in the background, the newest last, and at once when the window closes or the app quits. In `state.toml` a value that isn't understood costs only itself. The file as it was, or a `quick-note.toml` that can't be read, is set aside under another name, as `settings.toml` is.
 
 `shortcuts.toml` holds only [the shortcuts someone changed](SHORTCUTS.md), and is written the same way.
 

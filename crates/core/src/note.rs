@@ -84,10 +84,18 @@ impl NoteFile {
     /// seen the conflict and chosen this.
     pub fn overwrite(&mut self, text: &Rope, version: u64) -> Result<(), SaveError> {
         // What is about to be replaced may have never been seen here.
-        if self.keeper.is_some()
-            && let Disk::Changed(theirs) = self.look()
-        {
-            self.accept(theirs, self.version, None);
+        if self.keeper.is_some() {
+            let theirs = match self.look() {
+                Disk::Changed(theirs) => Some(theirs),
+                Disk::Unreadable(LoadError::NotText) => {
+                    let text = store::guess(&self.path).map_err(SaveError::Io)?;
+                    Some(Contents { text, bom: false })
+                }
+                _ => None,
+            };
+            if let Some(theirs) = theirs {
+                self.accept(theirs, self.version, None);
+            }
         }
         self.write(text, version, false)
     }
@@ -167,6 +175,8 @@ impl NoteFile {
         let replaced = self.keeper.as_ref().and_then(|_| store::load(path).ok());
         let stamp = store::save(path, &contents, None)?;
         if let (Some(keeper), Some(replaced)) = (&self.keeper, replaced) {
+            // It is another note, so however short, what it said is a version.
+            keeper.settle(path);
             keeper.saved(path, &replaced.text, text);
         }
         *self = Self {
@@ -194,6 +204,11 @@ impl NoteFile {
         if version >= self.aside {
             recovery::clear(recovery, &self.path);
         }
+    }
+
+    /// The file has another path now, whoever moved it.
+    pub fn moved_to(&mut self, path: &Path) {
+        path.clone_into(&mut self.path);
     }
 
     pub fn rename(&mut self, title: &str) -> io::Result<()> {
@@ -290,6 +305,41 @@ mod tests {
             ["start", "theirs", "mine", "not saved", "theirs again"]
         );
         assert_eq!(versions(&other), ["another note", "over it"]);
+    }
+
+    #[test]
+    fn what_is_not_ordinary_text_becomes_a_version_too() {
+        use crate::keeper::{Keep, Keeper};
+        let (dir, file) = note("start");
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let mut file = file.kept_by(&keeper);
+        let path = file.path().to_owned();
+        for (version, theirs) in [
+            &b"caf\xe9"[..],
+            b"\xff\xfec\0a\0f\0\xe9\0",
+            b"\xfe\xff\0c\0a\0f\0\xe9",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let version = version as u64 + 1;
+            fs::write(&path, theirs).unwrap();
+            let mine = Rope::from(format!("mine {version}"));
+            file.overwrite(&mine, version).unwrap();
+            assert_eq!(file.text(), &mine);
+        }
+        let said = keeper.ask(move |history| {
+            let id = history.of(&path).unwrap();
+            let mut all = Vec::new();
+            history.read(&id).unwrap().each(|_, text| {
+                all.push(text.to_owned());
+                true
+            });
+            all
+        });
+        let said = said.recv().unwrap();
+        let theirs = said.iter().filter(|text| *text == "caf\u{e9}");
+        assert_eq!(theirs.count(), 3, "{said:?}");
     }
 
     #[test]

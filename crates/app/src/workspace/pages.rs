@@ -44,7 +44,7 @@ impl Step {
 
 /// A note on its way to the screen. The one before it stays until then.
 pub(super) struct Opening {
-    step: Step,
+    pub step: Step,
     /// The note that will be written in.
     pub path: PathBuf,
     /// The keyboard goes to the page with it.

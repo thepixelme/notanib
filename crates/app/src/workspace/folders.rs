@@ -682,7 +682,11 @@ impl Workspace {
             let mut tabs = this.state.open.clone();
             tabs.folder_moved(&lost, &found);
             this.close_all(cx);
-            this.kept.retain(|note| !note.starts_with(&lost));
+            for note in &mut this.kept {
+                if let Ok(inside) = note.strip_prefix(&lost) {
+                    *note = found.join(inside);
+                }
+            }
             // What was written while it was away goes along.
             let recovery = this.paths.recovery.clone();
             for note in recovery::list(&recovery).unwrap_or_default() {

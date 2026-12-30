@@ -462,6 +462,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Writing statistics | They fade at the first key, and are back, counted again, once nothing was typed for 0.9 seconds. They ride on the formatting bar | 180 ms |
 | Quick Note | Hangs down from above. Put away, it goes back a little. Saved, it goes up and out | 240 ms, 140 |
 | Its template | The menu comes a few points out of the name, which fades over to the new one. The card grows or closes up to fit | 130, 160 and 200 ms |
+| Why it couldn't be saved | Unfolds under the words, and closes up again | 180 ms |
 | Its Save button | Comes to its full strength with the first word | 100 ms |
 | What became of a Quick Note, near the menu bar | Fades in, and away after seven seconds | 180 ms |
 | Checkboxes, the formatting bar's buttons, the scrollbar, tooltips, ⌘/ | Fade | 100 to 130 ms |

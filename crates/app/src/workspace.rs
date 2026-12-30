@@ -1174,6 +1174,27 @@ impl Workspace {
     }
 
     fn write_as(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        // The note beside it is about to be replaced. What it says becomes a
+        // version, and so its last words have to be in the file.
+        let beside = self.other.as_ref().filter(|other| other.path == path);
+        if let Some(beside) = beside.map(|other| other.file.clone())
+            && let Some(Some(written)) = self.on_file(&beside, |this| this.write_out(cx))
+        {
+            let path = path.to_owned();
+            cx.spawn_in(window, async move |this, cx| {
+                // If they are nowhere, that page says so.
+                if written.await.unwrap_or(false) {
+                    this.update_in(cx, |this, window, cx| this.write_over(&path, window, cx))
+                        .ok();
+                }
+            })
+            .detach();
+        } else {
+            self.write_over(path, window, cx);
+        }
+    }
+
+    fn write_over(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &mut self.note else { return };
         let version = note.editor.read(cx).version();
         let text = note.editor.read(cx).text().clone();
@@ -1664,7 +1685,8 @@ impl Workspace {
                         }
                         let hits = this.search.iter_mut().flat_map(|search| &mut search.hits);
                         let hits = hits.flatten().map(|(path, _)| path);
-                        for known in this.state.bookmarks.iter_mut().chain(hits) {
+                        let known = this.state.bookmarks.iter_mut().chain(&mut this.kept);
+                        for known in known.chain(hits) {
                             if *known == path {
                                 known.clone_from(&renamed);
                             }
@@ -1708,6 +1730,8 @@ impl Workspace {
                                 this.moved_to(&renamed);
                                 this.path_changed(window, cx);
                             });
+                        } else {
+                            this.opened_meanwhile(&path, &renamed, window, cx);
                         }
                         this.remember();
                         this.links_follow(&moved.0, &moved.1, window, cx);
@@ -1715,6 +1739,48 @@ impl Workspace {
                     }
                     Err(error) => this.say(error),
                 }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A note that was opened, or began to be, while it got another path.
+    fn opened_meanwhile(
+        &mut self,
+        path: &Path,
+        now: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(opening) = &self.opening
+            && let pages::Step::Open(asked, spot) = &opening.step
+            && asked == path
+        {
+            let (spot, to_page) = (*spot, opening.to_page);
+            self.opening = None;
+            self.arrange(pages::Step::Open(now.to_owned(), spot), to_page, window, cx);
+        }
+        let mut shown = self.notes_shown();
+        let Some(file) = shown.find(|it| it.path == path).map(|it| it.file.clone()) else {
+            return;
+        };
+        drop(shown);
+        let follow = cx.background_spawn({
+            let (file, now) = (file.clone(), now.to_owned());
+            async move { lock(&file).moved_to(&now) }
+        });
+        let now = now.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            follow.await;
+            this.update_in(cx, |this, window, cx| {
+                this.on_file(&file, |this| {
+                    this.moved_to(&now);
+                    this.path_changed(window, cx);
+                    // What it said meanwhile was about the old one.
+                    this.look_at_note(cx);
+                });
                 cx.notify();
             })
             .ok();
@@ -2918,6 +2984,8 @@ mod outline_tests;
 #[cfg(test)]
 mod settings_tests;
 
+#[cfg(test)]
+mod moving_tests;
 #[cfg(test)]
 mod sidebar_tests;
 #[cfg(test)]

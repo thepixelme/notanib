@@ -166,7 +166,8 @@ mod system {
 
     impl Owned {
         fn new(it: Ref) -> Option<Self> {
-            (!it.is_null()).then_some(Self(it))
+            // Not then_some, which would make one of nothing and let go of it.
+            (!it.is_null()).then(|| Self(it))
         }
     }
 
@@ -228,6 +229,11 @@ mod system {
             Owned::new(text)?
         };
         read(text.0)
+    }
+
+    #[cfg(test)]
+    pub fn is_nothing_nothing() -> bool {
+        Owned::new(null()).is_none()
     }
 
     fn pattern(format: DateFormat) -> &'static str {
@@ -518,5 +524,12 @@ mod tests {
         assert_eq!(whole((2000, 0, 1)), "Saturday, January 1, 2000");
         let year_first = super::whole((2026, 11, 29), DateFormat::Year);
         assert_eq!(year_first, "2026 December 29, Tuesday");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nothing_is_never_let_go_of() {
+        // The system ends the app if it is.
+        assert!(system::is_nothing_nothing());
     }
 }

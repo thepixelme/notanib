@@ -199,6 +199,24 @@ pub fn load(path: &Path) -> Result<Contents, LoadError> {
     })
 }
 
+/// What a file that isn't ordinary text most likely says. Letters may be wrong,
+/// but nothing is left out.
+pub fn guess(path: &Path) -> io::Result<Rope> {
+    let bytes = fs::read(path)?;
+    let pairs = |from: fn([u8; 2]) -> u16| -> String {
+        let letters = bytes[2..].as_chunks().0.iter().map(|pair| from(*pair));
+        char::decode_utf16(letters)
+            .map(|letter| letter.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    };
+    Ok(Rope::from(match bytes[..] {
+        [0xff, 0xfe, ..] => pairs(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => pairs(u16::from_be_bytes),
+        // Each byte of Latin-1 is the letter with that number.
+        _ => bytes.iter().map(|byte| char::from(*byte)).collect(),
+    }))
+}
+
 #[derive(Debug)]
 pub enum SaveError {
     Io(io::Error),

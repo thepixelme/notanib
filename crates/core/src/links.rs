@@ -8,6 +8,7 @@ use crate::markdown::{bracketed, front_matter, options};
 use crate::store::{is_note, title};
 use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
@@ -349,6 +350,9 @@ pub struct Names {
     roots: Vec<PathBuf>,
     /// Capitals don't count, as they don't on most disks.
     paths: HashMap<String, PathBuf>,
+    /// Those that differ from one in `paths` only in capitals. Hardly any disk
+    /// has them.
+    twins: Vec<PathBuf>,
     titles: HashMap<String, Vec<PathBuf>>,
 }
 
@@ -363,7 +367,7 @@ impl Names {
             ..Self::default()
         };
         for note in notes {
-            names.paths.insert(key(note), note.to_owned());
+            names.enter(note);
             let title = title(note).to_lowercase();
             names.titles.entry(title).or_default().push(note.to_owned());
         }
@@ -372,6 +376,29 @@ impl Names {
             same.sort_by_key(|path| (path.components().count(), path.clone()));
         }
         names
+    }
+
+    /// False if it was known.
+    fn enter(&mut self, note: &Path) -> bool {
+        match self.paths.entry(key(note)) {
+            Entry::Vacant(place) => {
+                place.insert(note.to_owned());
+                true
+            }
+            Entry::Occupied(there) => {
+                let new = there.get() != note && !self.twins.iter().any(|it| it == note);
+                if new {
+                    self.twins.push(note.to_owned());
+                }
+                new
+            }
+        }
+    }
+
+    /// By its own name first, and then by one with other capitals.
+    fn known(&self, path: &Path) -> Option<&PathBuf> {
+        let twin = self.twins.iter().find(|it| *it == path);
+        twin.or_else(|| self.paths.get(&key(path)))
     }
 
     /// The folder of notes that a note is in.
@@ -400,8 +427,7 @@ impl Names {
     #[must_use]
     pub fn with(&self, note: &Path) -> Self {
         let mut names = self.clone();
-        let known = names.paths.insert(key(note), note.to_owned());
-        if known.is_none() {
+        if names.enter(note) {
             let same = names.titles.entry(title(note).to_lowercase());
             let same = same.or_default();
             same.push(note.to_owned());
@@ -414,7 +440,16 @@ impl Names {
     #[must_use]
     pub fn moved(&self, from: &Path, to: &Path) -> Self {
         let mut names = self.clone();
-        names.paths.remove(&key(from));
+        if let Some(twin) = names.twins.iter().position(|it| it == from) {
+            names.twins.remove(twin);
+        } else {
+            let key = key(from);
+            names.paths.remove(&key);
+            let twin = names.twins.iter().position(|it| self::key(it) == key);
+            if let Some(twin) = twin {
+                names.paths.insert(key, names.twins.remove(twin));
+            }
+        }
         if let Some(same) = names.titles.get_mut(&title(from).to_lowercase()) {
             same.retain(|path| path != from);
         }
@@ -424,7 +459,7 @@ impl Names {
 
     fn at(&self, path: &Path) -> Option<&PathBuf> {
         let path = tidy(path);
-        let found = self.paths.get(&key(&path));
+        let found = self.known(&path);
         found.or_else(|| {
             if is_note(&path) {
                 return None;
@@ -432,7 +467,7 @@ impl Names {
             // Some programs leave the ending out.
             ["md", "markdown", "txt"].iter().find_map(|ending| {
                 let whole = format!("{}.{ending}", path.to_string_lossy());
-                self.paths.get(&whole.to_lowercase())
+                self.known(Path::new(&whole))
             })
         })
     }

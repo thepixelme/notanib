@@ -157,7 +157,7 @@ mod tests {
         for note in &names {
             write(dir.path(), note, &Rope::from("words\nmore")).unwrap();
             assert_eq!(read(dir.path(), note), Some(Rope::from("words\nmore")));
-            assert_eq!(list(dir.path()).unwrap(), [note.clone()]);
+            assert_eq!(list(dir.path()).unwrap(), std::slice::from_ref(note));
             clear(dir.path(), note);
         }
         // One from before, when the path was written as it is.

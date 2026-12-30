@@ -336,3 +336,30 @@ fn links_follow_a_note_to_another_folder_of_notes() {
     let goes = after.goes(Path::new("/a/x.md"), "Oslo", Form::Brackets);
     assert_eq!(goes, Goes::Note("/b/Oslo.md".into()));
 }
+
+#[test]
+fn notes_that_differ_only_in_capitals_are_two() {
+    let root = PathBuf::from("/n");
+    let all = ["/n/a.md", "/n/Note.md", "/n/note.md"].map(PathBuf::from);
+    let names = Names::new(&[&root], all.iter().map(PathBuf::as_path));
+    let goes = |names: &Names, to: &str| names.goes(&all[0], to, Form::Markdown);
+    assert_eq!(goes(&names, "Note.md"), Goes::Note(all[1].clone()));
+    assert_eq!(goes(&names, "note.md"), Goes::Note(all[2].clone()));
+    // Any one will do for a name that neither has.
+    assert!(matches!(goes(&names, "NOTE.md"), Goes::Note(_)));
+    for (from, stays) in [(&all[2], &all[1]), (&all[1], &all[2])] {
+        let other = Path::new("/n/other.md");
+        let after = names.moved(from, other);
+        let stays_as = stays.file_name().unwrap().to_str().unwrap();
+        assert_eq!(goes(&after, stays_as), Goes::Note(stays.clone()));
+        let moved = Move {
+            from,
+            to: other,
+            before: &names,
+            after: &after,
+        };
+        // Only the link to the one that moved is written again.
+        let pieces = moved.pieces(&all[0], "[x](Note.md) and [y](note.md)");
+        assert_eq!(format!("{pieces:?}").matches("other").count(), 1);
+    }
+}

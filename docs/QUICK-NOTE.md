@@ -6,7 +6,7 @@
 - Esc puts it away, and so does going on with something else.
 - What was written on one that was put away is still there the next time, even after quitting.
 - It becomes a note at the top of the Timeline, named after its first words.
-- If it can't be saved, it stays with the words on it and says why.
+- If it can't be saved, it stays with the words on it and says why. It also stays, instead of closing, while its words can't be kept for the next time. Quitting stops for it too.
 - The two arrows at its top right save it and open it in notanib, to go on there.
 
 ## Its template

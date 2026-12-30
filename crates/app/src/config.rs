@@ -828,6 +828,7 @@ impl State {
         self.places.truncate(PLACES);
     }
 
+    #[cfg(test)]
     pub fn save(&self, paths: &Paths) -> io::Result<()> {
         write(&paths.state, &self.text()?)
     }

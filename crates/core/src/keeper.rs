@@ -8,6 +8,7 @@ use crate::store::NoteEntry;
 use crop::Rope;
 use std::collections::HashMap;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
@@ -84,10 +85,21 @@ impl std::fmt::Debug for Told {
 impl Keeper {
     pub fn start(folder: &Path, keep: Keep) -> Self {
         let (sender, receiver) = mpsc::channel();
-        let drafts = Drafts::new(History::new(folder), keep);
+        let folder = folder.to_owned();
         let thread = std::thread::Builder::new().name("versions".into());
         // Without the thread there are no versions, and everything else works.
-        let _ = thread.spawn(move || work(drafts, &receiver));
+        let _ = thread.spawn(move || {
+            let mut keep = keep;
+            // A mistake in one note must not end the versions of all of them.
+            loop {
+                let mut drafts = Drafts::new(History::new(&folder), keep);
+                let end = AssertUnwindSafe(|| work(&mut drafts, &receiver));
+                if catch_unwind(end).is_ok() {
+                    return;
+                }
+                keep = drafts.keep;
+            }
+        });
         Self(sender)
     }
 
@@ -110,6 +122,12 @@ impl Keeper {
         self.tell(move |drafts| {
             drafts.changed(&note, &before, aside.as_ref(), &after, at);
         });
+    }
+
+    /// Makes a version of the note as it was last saved, if it isn't one yet.
+    pub fn settle(&self, note: &Path) {
+        let note = note.to_owned();
+        self.tell(move |drafts| drafts.settle(&note));
     }
 
     /// Makes a version of this, whatever the note says.
@@ -223,11 +241,11 @@ impl Keeper {
     }
 }
 
-fn work(mut drafts: Drafts, receiver: &Receiver<Told>) {
+fn work(drafts: &mut Drafts, receiver: &Receiver<Told>) {
     loop {
         let wait = drafts.due(Instant::now());
         match receiver.recv_timeout(wait) {
-            Ok(Told::Do(work)) => work(&mut drafts),
+            Ok(Told::Do(work)) => work(drafts),
             Ok(Told::Finish(done)) => {
                 drafts.settle_all();
                 let _ = done.send(());
@@ -519,6 +537,19 @@ impl Drafts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mistake_in_one_does_not_end_all_of_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let note = dir.path().join("a.md");
+        // Without the words of the panic among those of the tests.
+        let failed = keeper.ask(|_| std::panic::resume_unwind(Box::new(())));
+        assert!(failed.recv().is_err());
+        keeper.saved(&note, &Rope::from("before"), &Rope::from("after"));
+        let there = keeper.ask(move |history| history.of(&note).is_some());
+        assert_eq!(there.recv(), Ok(true));
+    }
     use crate::store;
     use std::fs;
 
