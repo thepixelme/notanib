@@ -524,9 +524,11 @@ pub fn rename(path: &Path, title: &str) -> io::Result<PathBuf> {
         return Ok(target);
     }
     // On a disk that ignores case, "note" and "Note" are the same file, and
-    // changing only the case is still a rename.
+    // changing only the case is still a rename. A link and the file it leads to
+    // are the same file too, but have a name each: there the link would take the
+    // place of the words.
     let same_file = match (fs::canonicalize(path), fs::canonicalize(&target)) {
-        (Ok(a), Ok(b)) => a == b,
+        (Ok(a), Ok(b)) => a == b && !has_name_of_its_own(&target),
         _ => false,
     };
     if same_file {
@@ -535,6 +537,22 @@ pub fn rename(path: &Path, title: &str) -> io::Result<PathBuf> {
         rename_without_replacing(path, &target)?;
     }
     Ok(target)
+}
+
+/// Whether the folder lists a file by exactly this name. When that can't be
+/// known it says yes, and nothing is replaced.
+fn has_name_of_its_own(path: &Path) -> bool {
+    let entries = path.parent().map(fs::read_dir);
+    let Some(Ok(entries)) = entries else {
+        return true;
+    };
+    for entry in entries {
+        match entry {
+            Ok(entry) if Some(entry.file_name().as_os_str()) != path.file_name() => {}
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// Moves a note to a folder inside `root`, made if it isn't there, and given
@@ -876,6 +894,30 @@ mod tests {
         std::os::unix::fs::symlink("real.txt", &link).unwrap();
         assert!(move_to(&link, dir.path(), "work").is_err());
         assert_eq!(fs::read_to_string(&link).unwrap(), "words");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn renaming_a_link_never_replaces_the_note_it_leads_to() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real.md"), dir.path().join("link.md"));
+        fs::write(&real, "all my words").unwrap();
+        symlink("real.md", &link).unwrap();
+
+        for (from, title) in [(&link, "real"), (&real, "link")] {
+            let error = rename(from, title).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert!(!fs::symlink_metadata(&real).unwrap().is_symlink());
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&link).unwrap(), "all my words");
+
+        // Its own name in capitals is still a rename.
+        let capitals = rename(&link, "Link").unwrap();
+        assert_eq!(fs::read_to_string(capitals).unwrap(), "all my words");
+        let capitals = rename(&real, "Real").unwrap();
+        assert_eq!(fs::read_to_string(capitals).unwrap(), "all my words");
     }
 
     #[test]

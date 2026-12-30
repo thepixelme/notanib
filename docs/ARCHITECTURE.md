@@ -126,6 +126,8 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 
 **Open files.** A Mac lets an app opened from the Dock have 256 files open at once, so whatever happens at every save has to close its files. `crates/core/tests/open_files.rs` counts them.
 
+**Links.** Renaming never replaces another file. A symbolic link and the note it leads to are two names, so neither can take the other's.
+
 ## Where things are kept
 
 | | macOS | Windows | Linux |
