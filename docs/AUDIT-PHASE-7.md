@@ -236,7 +236,7 @@ Read in its sources. It works on both: drawing, typing in other languages, file 
 | P10 | Such names are refused | Tests |
 | F1 | All three typefaces load, with bold and italic | A test, and seen in the app |
 
-Not checked: a real OneDrive, a memory stick, a disk that isn't NTFS, a power cut, a Recycle Bin that is switched off, a real Vietnamese keyboard, Narrator. None of these changes has run on a Mac yet.
+Not checked: a real OneDrive, a memory stick, a disk that isn't NTFS, a power cut, a Recycle Bin that is switched off, a real Vietnamese keyboard, Narrator. On a Mac, the same evening: every check passed, and in the built app, with made-up notes on a small temporary disk, a note was saved, its versions were taken, it went to the trash and came back unchanged, and a second start kept to the one app. Restoring a version there is covered by tests only.
 
 A shared disk in the test was this computer's own, reached as `\\localhost`.
 
