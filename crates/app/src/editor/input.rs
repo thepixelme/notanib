@@ -90,6 +90,9 @@ impl EntityInputHandler for Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_past() {
+            return;
+        }
         self.composed(cx);
         let range = range
             .map(|range| self.bytes(&range))
@@ -112,6 +115,9 @@ impl EntityInputHandler for Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_past() {
+            return;
+        }
         let range = range
             .map(|range| self.bytes(&range))
             .or(self.marked.clone())

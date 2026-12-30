@@ -108,7 +108,9 @@ impl Workspace {
     }
 
     pub(super) fn statistics_shown(&self) -> bool {
-        !self.settings.writing_statistics.is_empty() && self.note.is_some()
+        !self.settings.writing_statistics.is_empty()
+            && self.note.is_some()
+            && self.versions.is_none()
     }
 
     /// Looks again if the page isn't what was looked at.

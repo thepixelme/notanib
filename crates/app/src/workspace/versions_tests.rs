@@ -86,3 +86,267 @@ async fn the_last_words_are_kept_when_the_app_quits(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::reopen(dir, &mut again);
     assert_eq!(versions(&desk, "a.md", cx), ["words"]);
 }
+
+const FIRST: &str =
+    "Ferry\n\nWe left early in the morning.\n\nThe pleasure of writing is slow.\n\nLast words.\n";
+const SECOND: &str = "Ferry\n\nWe left late in the morning.\n\nLast words.\n";
+
+/// A note with a version that says more, one hour old, and Version History open.
+fn with_history(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND), ("b.md", "b")], cx);
+    keep(&desk, "a.md", FIRST, 3600, cx);
+    desk.show("a.md", cx);
+    cx.dispatch_action(ShowVersions);
+    settle(&desk, cx);
+    (desk, cx)
+}
+
+fn keep(desk: &Desk, name: &str, text: &'static str, ago: u64, cx: &mut VisualTestContext) {
+    let note = desk.path(name);
+    let at = SystemTime::now() - Duration::from_secs(ago);
+    let asked = desk.workspace.read_with(cx, |this, _| {
+        this.keeper
+            .ask(move |history| history.add(&note, text, Why::Written, at))
+    });
+    asked.recv().unwrap().unwrap();
+}
+
+/// Until the thread that has the versions has answered, and it is drawn.
+fn settle(desk: &Desk, cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.run_until_parked();
+        desk.workspace
+            .read_with(cx, |this, _| this.keeper.ask(|_| ()))
+            .recv()
+            .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+fn texts(desk: &Desk, cx: &mut VisualTestContext) -> Vec<String> {
+    desk.workspace.read_with(cx, |this, cx| {
+        this.version_view()
+            .map(|it| it.texts(cx))
+            .unwrap_or_default()
+    })
+}
+
+fn is_open(desk: &Desk, cx: &mut VisualTestContext) -> bool {
+    desk.workspace
+        .read_with(cx, |this, _| this.version_view().is_some())
+}
+
+fn says(desk: &Desk, cx: &mut VisualTestContext) -> String {
+    desk.workspace.read_with(cx, |this, _| {
+        this.message
+            .as_ref()
+            .map(|(_, says)| says.to_string())
+            .unwrap_or_default()
+    })
+}
+
+#[gpui::test]
+async fn version_history_opens_with_the_version_before(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    let counts = desk
+        .workspace
+        .read_with(cx, |this, _| this.version_view().unwrap().counts());
+    assert_eq!(counts, [15]);
+    // Nothing can be written in it, and the keys go through the versions.
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("up");
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [SECOND]);
+    cx.simulate_keystrokes("down enter");
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("backspace enter");
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    cx.simulate_keystrokes("escape");
+    settle(&desk, cx);
+    assert!(!is_open(&desk, cx));
+    assert_eq!(desk.text(cx), SECOND);
+    // And the keyboard is in the note again.
+    cx.simulate_input("x");
+    assert_ne!(desk.text(cx), SECOND);
+}
+
+#[gpui::test]
+async fn one_paragraph_comes_back_and_can_go_again(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    let changed = desk
+        .workspace
+        .read_with(cx, |this, _| this.version_view().unwrap().changed());
+    assert_eq!(changed, [1, 2]);
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.restore_row(2, window, cx);
+    });
+    settle(&desk, cx);
+    let with = "Ferry\n\nWe left late in the morning.\n\nThe pleasure of writing is slow.\n\nLast words.\n";
+    assert_eq!(desk.text(cx), with);
+    assert_eq!(says(&desk, cx), "Paragraph restored.");
+    // What the note said before is a version, and it stays open.
+    assert!(is_open(&desk, cx));
+    assert!(versions(&desk, "a.md", cx).contains(&SECOND.to_owned()));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.undo_restoring(window, cx));
+    settle(&desk, cx);
+    assert_eq!(desk.text(cx), SECOND);
+    assert_eq!(says(&desk, cx), "");
+}
+
+#[gpui::test]
+async fn the_whole_note_comes_back(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore_version(window, cx));
+    settle(&desk, cx);
+    assert_eq!(desk.text(cx), FIRST);
+    assert!(!is_open(&desk, cx));
+    let said = says(&desk, cx);
+    assert!(said.starts_with("Restored from "), "{said}");
+    assert!(said.ends_with("What you had is in Version History."));
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), FIRST);
+    assert!(versions(&desk, "a.md", cx).contains(&SECOND.to_owned()));
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.undo_restoring(window, cx));
+    settle(&desk, cx);
+    assert_eq!(desk.text(cx), SECOND);
+    // Back to where it was pressed.
+    assert!(is_open(&desk, cx));
+}
+
+#[gpui::test]
+async fn there_is_nothing_to_undo_once_more_is_written(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore_version(window, cx));
+    settle(&desk, cx);
+    cx.simulate_input("x");
+    cx.run_until_parked();
+    assert_eq!(says(&desk, cx), "");
+    let now = desk.text(cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.undo_restoring(window, cx));
+    assert_eq!(desk.text(cx), now);
+}
+
+#[gpui::test]
+async fn two_versions_are_compared(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    desk.workspace.update(cx, |this, cx| {
+        this.compare_versions(cx);
+    });
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST, SECOND]);
+}
+
+#[gpui::test]
+async fn deleting_asks_first(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    let question = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            let asked = this.questions.asked();
+            asked.map(|(title, says)| (title.to_owned(), says.to_owned()))
+        })
+    };
+    cx.dispatch_action(DeleteVersions);
+    cx.run_until_parked();
+    let (title, _) = question(cx).unwrap();
+    assert_eq!(title, "Delete this note\u{2019}s history?");
+    // Return says no, and so does Escape.
+    cx.simulate_keystrokes("escape");
+    settle(&desk, cx);
+    assert_eq!(question(cx), None);
+    assert!(is_open(&desk, cx));
+    assert_eq!(versions(&desk, "a.md", cx), [FIRST]);
+    cx.dispatch_action(DeleteVersions);
+    cx.run_until_parked();
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+    settle(&desk, cx);
+    assert_eq!(says(&desk, cx), "History deleted.");
+    assert!(!is_open(&desk, cx));
+    assert_eq!(versions(&desk, "a.md", cx), [""; 0]);
+    assert_eq!(desk.text(cx), SECOND);
+}
+
+#[gpui::test]
+async fn a_passage_goes_from_every_version(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND)], cx);
+    keep(&desk, "a.md", FIRST, 7200, cx);
+    keep(
+        &desk,
+        "a.md",
+        "The pleasure of writing is slow.\n\nMore.\n",
+        3600,
+        cx,
+    );
+    desk.show("a.md", cx);
+    cx.dispatch_action(ShowVersions);
+    settle(&desk, cx);
+    cx.dispatch_action(DeletePassage);
+    cx.run_until_parked();
+    let asked = desk.workspace.read_with(cx, |this, _| {
+        this.questions.asked().map(|(_, says)| says.to_owned())
+    });
+    let asked = asked.unwrap();
+    assert!(
+        asked.starts_with("\u{201c}The pleasure of writing is slow.\u{201d} will be deleted for good from 2 previous versions"),
+        "{asked}"
+    );
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+    settle(&desk, cx);
+    assert!(
+        versions(&desk, "a.md", cx)
+            .iter()
+            .all(|it| !it.contains("pleasure"))
+    );
+    assert!(texts(&desk, cx).iter().all(|it| !it.contains("pleasure")));
+}
+
+#[gpui::test]
+async fn a_deleted_note_comes_back_from_its_versions(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND), ("b.md", "b")], cx);
+    keep(&desk, "a.md", FIRST, 3600, cx);
+    desk.show("b.md", cx);
+    fs::remove_file(desk.path("a.md")).unwrap();
+    let note = desk.path("a.md");
+    let asked = desk.workspace.read_with(cx, |this, _| {
+        this.keeper.ask({
+            let note = note.clone();
+            move |history| {
+                let id = history.of(&note);
+                history.trashed(&note, SystemTime::now()).unwrap();
+                id
+            }
+        })
+    });
+    let id = asked.recv().unwrap();
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.show_version(&note, id, None, None, window, cx);
+    });
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore_version(window, cx));
+    settle(&desk, cx);
+    desk.wait(cx);
+    assert_eq!(says(&desk, cx), "Note restored.");
+    assert_eq!(desk.read("a.md"), FIRST);
+    assert_eq!(desk.text(cx), FIRST);
+    assert_eq!(versions(&desk, "a.md", cx), [FIRST]);
+}
+
+#[gpui::test]
+async fn another_note_ends_it(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    desk.show("b.md", cx);
+    settle(&desk, cx);
+    assert!(!is_open(&desk, cx));
+}

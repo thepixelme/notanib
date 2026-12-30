@@ -739,6 +739,10 @@ impl Workspace {
         } else {
             self.editor_on(side).cloned()
         };
+        let version = (!closing)
+            .then(|| self.version_on(side, whole, theme, cx))
+            .flatten();
+        let marked = !closing && !picking && version.is_none();
         let aside = self.aside(place, closing, wide, whole, window, cx);
         let page: AnyElement = if picking {
             match self.finder.as_ref().map(|open| open.finder.clone()) {
@@ -748,6 +752,8 @@ impl Workspace {
                 }
                 None => div().into_any_element(),
             }
+        } else if let Some(version) = version {
+            version
         } else if let Some(editor) = editor {
             editor.into_any_element()
         } else {
@@ -760,7 +766,7 @@ impl Workspace {
             }
         };
         let strength = self.moves.strength(side, self.now.page);
-        let ribbon = (!closing && !picking).then(|| self.ribbon(side, whole, theme, window, cx));
+        let ribbon = marked.then(|| self.ribbon(side, whole, theme, window, cx));
         let page = div()
             .id("page")
             .relative()

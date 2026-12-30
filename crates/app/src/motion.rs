@@ -58,6 +58,8 @@ pub const MARK: Feel = glide(200.);
 pub const VIEW: Feel = glide(260.);
 /// Menus, and one word in the place of another.
 pub const MENU: Feel = glide(130.);
+/// The tint on words that just came back, until the page is itself again.
+pub const SETTLE: Feel = glide(1800.);
 /// A line of news above the page, and the bars that open there.
 pub const NOTICE: Feel = glide(180.);
 

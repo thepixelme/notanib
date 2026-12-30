@@ -297,6 +297,10 @@ impl Workspace {
 
     /// In Focus it comes for words that are selected, and goes with them.
     pub(super) fn bar_wanted(&self, cx: &App) -> bool {
+        // Nothing is written in an earlier version.
+        if self.versions.is_some() {
+            return false;
+        }
         let selected = || {
             let note = self.note.as_ref();
             note.is_some_and(|note| note.editor.read(cx).styles().selected)

@@ -166,6 +166,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("save-as-template", "Save as Template", "make keep reuse", Notes, Note, SaveAsTemplate, []),
         command!("edit-template", "Manage Templates\u{2026}", "edit template change journal meeting project", Anywhere, Folder, EditTemplate, []),
         command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
+    command!("version-history", "Version History", "previous versions restore compare past", Notes, Note, ShowVersions, []),
         command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
         command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),
         command!("move-to-trash", "Move to Trash", "delete remove", Notes, Note, TrashNote, []),

@@ -13,8 +13,8 @@ use notanib_core::library::Found;
 use std::collections::HashSet;
 
 /// Where its names and lines start and end.
-const LEFT: f32 = 22.67;
-const RIGHT: f32 = 23.;
+pub(super) const LEFT: f32 = 22.67;
+pub(super) const RIGHT: f32 = 23.;
 const ROW: f32 = 53.;
 const BRANCH: f32 = 39.;
 /// How much further in what is in a folder starts.
@@ -168,6 +168,7 @@ impl Workspace {
     }
 
     pub(super) fn show_view(&mut self, view: View, cx: &mut Context<Self>) {
+        self.forget_versions(cx);
         self.drop_search(cx);
         self.on_folder = None;
         self.state.shown = Shown::All;
@@ -423,11 +424,12 @@ impl Workspace {
         (field, follows)
     }
 
-    fn layout(&self) -> (bool, bool, bool) {
+    pub(super) fn layout(&self) -> (bool, bool, bool) {
         (self.state.sidebar_hidden, self.list_over, self.quiet)
     }
 
     fn start_search(&mut self, cx: &mut Context<Self>) {
+        self.forget_versions(cx);
         if self.search.is_some() {
             return;
         }
@@ -584,6 +586,34 @@ impl Workspace {
         let place = self.tab_place(window, cx);
         let along = self.tabs_along(f32::from(width), place.side, theme, window, cx);
         let down = self.tabs_down(place.side, theme, window, cx);
+        // One takes the place of the other from the side.
+        let turned = self.turned_to_versions(window, cx);
+        let inside = match self.versions_in_list(theme, window, cx) {
+            Some(versions) => versions,
+            None => [
+                div()
+                    .relative()
+                    .flex_none()
+                    .h(px(place.head))
+                    .overflow_hidden()
+                    .bg(blend(theme.head, theme.list, place.side))
+                    .child(self.search_row(clear, place, theme, window, cx))
+                    .children(along)
+                    .into_any_element(),
+                self.list_of_notes(says, more, place, theme, cx)
+                    .into_any_element(),
+            ],
+        };
+        let down = down.filter(|_| self.versions.is_none());
+        let inside = div()
+            .relative()
+            .left(px(14. * (1. - turned)))
+            .flex()
+            .flex_col()
+            .size_full()
+            .when(turned < 1., |el| el.opacity(turned))
+            .children(inside)
+            .children(down);
         div()
             .id("sidebar")
             .track_focus(&self.sidebar_focus)
@@ -599,18 +629,8 @@ impl Workspace {
             .border_color(theme.line)
             .font(Typography::get(cx).text)
             .text_color(theme.ink)
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .h(px(place.head))
-                    .overflow_hidden()
-                    .bg(blend(theme.head, theme.list, place.side))
-                    .child(self.search_row(clear, place, theme, window, cx))
-                    .children(along),
-            )
-            .child(self.list_of_notes(says, more, place, theme, cx))
-            .children(down)
+            .overflow_hidden()
+            .child(inside)
             .into_any_element()
     }
 

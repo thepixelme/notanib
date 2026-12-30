@@ -11,6 +11,7 @@ mod formatted_tests;
 mod input;
 mod layout;
 mod part;
+mod past;
 mod picture;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ use gpui::{
 use layout::Line;
 use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
+pub use past::{Offers, Pair};
 pub use picture::PictureSource;
 use std::cell::RefCell;
 use std::ops::Range;
@@ -351,6 +353,8 @@ pub struct Editor {
     /// The note's version after a kill. Another right after adds to it.
     killed: Option<u64>,
     finding: Option<find::Find>,
+    /// It is an earlier version, which nobody writes in.
+    past: Option<past::Past>,
     frame: Rc<RefCell<Option<Rc<Frame>>>>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -423,7 +427,7 @@ impl Editor {
         let shaper = element::Shaper::new(self, size(width, most), window, cx);
         let mut height = px(0.);
         for line in 0..self.buffer.line_count() {
-            height += self.line_height(line, &shaper, window);
+            height += self.line_height(line, &shaper, window, cx);
             if height >= most {
                 return most;
             }
@@ -516,6 +520,7 @@ impl Editor {
             setting: None,
             killed: None,
             finding: None,
+            past: None,
             frame: Rc::default(),
             focus,
             _subscriptions: subscriptions,
@@ -616,6 +621,24 @@ impl Editor {
         self.restyled(cx);
     }
 
+    /// Puts text over a range as one edit that undo can take back.
+    pub fn put(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        let text = self.buffer.with_note_endings(text);
+        self.buffer.seal();
+        self.replace(range, &text, Merge::Never, None, cx);
+        self.selection = self.selection_settled(self.selection);
+        self.restyled(cx);
+    }
+
+    /// Undoes the last edit, unless there was another after `version`.
+    pub fn take_back(&mut self, version: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let same = self.version() == version;
+        if same {
+            self.undo(&Undo, window, cx);
+        }
+        same
+    }
+
     /// Takes text from disk as one edit that undo can reverse.
     pub fn reload(&mut self, text: &Rope, cx: &mut Context<Self>) {
         self.marked = None;
@@ -641,7 +664,7 @@ impl Editor {
         after: Option<Selection>,
         cx: &mut Context<Self>,
     ) {
-        if range.is_empty() && text.is_empty() {
+        if range.is_empty() && text.is_empty() || self.is_past() {
             return;
         }
         let after = after.unwrap_or(Selection::caret(range.start + text.len()));
@@ -781,6 +804,9 @@ impl Editor {
 
     /// Takes the rest of the paragraph, or its break if there is no more.
     fn kill(&mut self, _: &Kill, _: &mut Window, cx: &mut Context<Self>) {
+        if self.is_past() {
+            return;
+        }
         let mut range = self.selection.range();
         if range.is_empty() {
             let at = range.start;
@@ -892,7 +918,9 @@ impl Editor {
     }
 
     fn paste_as(&mut self, how: Pasting, cx: &mut Context<Self>) {
-        if let Some(item) = cx.read_from_clipboard() {
+        if !self.is_past()
+            && let Some(item) = cx.read_from_clipboard()
+        {
             self.paste_item(&item, how, cx);
         }
     }
@@ -1019,6 +1047,17 @@ impl Editor {
     }
 
     fn go(&mut self, motion: Motion, select: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_past() && !select {
+            // There is no caret to go anywhere.
+            let row = Typography::get(cx).line_height;
+            return match motion {
+                Motion::Rows(by) => self.scroll_by(row * by as f32, cx),
+                Motion::Page(by) => self.turn_page(by as f32, cx),
+                Motion::Start => self.scroll_to(0, px(-1e6), cx),
+                Motion::End => self.scroll_to(self.buffer.line_count() - 1, px(1e6), cx),
+                _ => {}
+            };
+        }
         let Selection { anchor, head } = self.selection;
         let range = self.selection.range();
         // Without Shift, a motion leaves a selection by the edge it goes towards.
@@ -1396,8 +1435,12 @@ impl Editor {
         }
         let row = Typography::get(cx).line_height;
         let distance = -event.delta.pixel_delta(row).y;
-        if distance != px(0.) {
-            self.scroll_by(distance, cx);
+        if distance == px(0.) {
+            return;
+        }
+        match self.first_beside() {
+            Some(first) => first.update(cx, |first, cx| first.scroll_by(distance, cx)),
+            None => self.scroll_by(distance, cx),
         }
     }
 
@@ -1479,22 +1522,25 @@ impl Editor {
 
     /// Settles where the view starts before a frame: scrolls while a drag is
     /// past the edge, brings the caret into view, and stops at the ends.
-    fn place_scroll(&mut self, shaper: &Shaper, view: Pixels, window: &mut Window) {
+    fn place_scroll(&mut self, shaper: &Shaper, view: Pixels, window: &mut Window, cx: &App) {
         if self.mode == Mode::Field {
             self.scroll = Scroll::default();
             return;
         }
         self.scroll_while_dragging(window);
+        let led = self.led(shaper, window, cx);
+        let top_margin = shaper.top_margin + self.room_before(shaper, window, cx);
         let height = |this: &Self, line: usize| {
-            this.line_height(line, shaper, window) // shaped once a frame, then cached
+            this.line_height(line, shaper, window, cx) // shaped once a frame, then cached
         };
         // A note at its top stays there when the window, and so the margin, grows.
         if self.scroll.line == 0 && self.scroll.offset <= -self.top_margin {
             self.scroll.offset = px(-1e6);
         }
-        self.top_margin = shaper.top_margin;
+        self.top_margin = top_margin;
         self.hold_still(shaper, window);
-        self.scroll = self.settle(self.scroll, shaper.top_margin, &height);
+        let is_led = led.is_some();
+        self.scroll = self.settle(led.unwrap_or(self.scroll), top_margin, &height);
 
         if let Some(reveal) = self.reveal.take() {
             let number = self.buffer.line_of(self.selection.head);
@@ -1520,8 +1566,8 @@ impl Editor {
                 line: number,
                 offset: bottom + below - view,
             };
-            let latest = self.settle(latest, shaper.top_margin, &height);
-            let earliest = self.settle(earliest, shaper.top_margin, &height);
+            let latest = self.settle(latest, top_margin, &height);
+            let earliest = self.settle(earliest, top_margin, &height);
             let position = |scroll: Scroll| (scroll.line, scroll.offset);
             let out = position(self.scroll) > position(latest)
                 || position(self.scroll) < position(earliest);
@@ -1530,7 +1576,7 @@ impl Editor {
                     line: number,
                     offset: top - (view - line.row_height) / 2.,
                 };
-                self.scroll = self.settle(middle, shaper.top_margin, &height);
+                self.scroll = self.settle(middle, top_margin, &height);
             } else if position(self.scroll) > position(latest) {
                 self.scroll = latest;
             } else if position(self.scroll) < position(earliest) {
@@ -1550,20 +1596,21 @@ impl Editor {
             let total: Pixels = (0..=last)
                 .map(|line| height(self, line))
                 .fold(px(0.), |a, b| a + b);
-            total + shaper.top_margin * 2. <= view
+            total + top_margin + shaper.top_margin <= view
         };
         let end = if fits {
             Scroll {
                 line: 0,
-                offset: -shaper.top_margin,
+                offset: -top_margin,
             }
         } else {
-            self.settle(end, shaper.top_margin, &height)
+            self.settle(end, top_margin, &height)
         };
-        if (self.scroll.line, self.scroll.offset) > (end.line, end.offset) {
+        if !is_led && (self.scroll.line, self.scroll.offset) > (end.line, end.offset) {
             self.scroll = end;
         }
         self.end = end;
+        self.lead(shaper, window, cx);
     }
 
     /// When the window or the text changes size, rows break in new places. The
@@ -1611,8 +1658,10 @@ impl Editor {
         }
     }
 
-    fn line_height(&self, line: usize, shaper: &Shaper, window: &Window) -> Pixels {
-        shaper.line(self, line, window).height()
+    /// How high a line is, with the room after it.
+    fn line_height(&self, line: usize, shaper: &Shaper, window: &Window, cx: &App) -> Pixels {
+        let height = shaper.line(self, line, window).height();
+        height + self.room_after(line, shaper, window, cx)
     }
 
     /// Rewrites a position so its offset falls inside its line.

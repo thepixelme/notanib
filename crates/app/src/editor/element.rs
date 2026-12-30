@@ -3,16 +3,17 @@
 use super::layout::{Cell, Formatted, Grid, Line, Setting, Sign};
 use super::part::{Parts, Shift, Sizes};
 use super::picture::{self, Look};
-use super::{Editor, Mode};
+use super::{Editor, Mode, past};
 use crate::config::Typography;
 use crate::motion;
 use crate::theme::{Theme, blend};
 use gpui::{
-    A11ySubtreeBuilder, App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
-    ElementInputHandler, Entity, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
-    Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, PathBuilder, Pixels, Role, ScrollEvent, SharedString, Size, StrikethroughStyle,
-    Style, TextRun, UnderlineStyle, Window, accesskit, fill, point, px, relative, size,
+    A11ySubtreeBuilder, AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle,
+    DispatchPhase, Element, ElementId, ElementInputHandler, Entity, FontStyle, FontWeight,
+    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, PathBuilder, Pixels, Role,
+    ScrollEvent, SharedString, Size, StrikethroughStyle, Style, TextRun, UnderlineStyle, Window,
+    accesskit, fill, point, px, relative, size,
 };
 use notanib_core::formatted::{Gone, Hidden, LineKind, LineView, Mark};
 use notanib_core::markdown;
@@ -297,6 +298,11 @@ pub struct Prepaint {
     found: Vec<(Vec<Bounds<Pixels>>, bool)>,
     caret: Option<Bounds<Pixels>>,
     placeholder: Option<Line>,
+    /// Words that are only in this version, and those that just came back.
+    tinted: Vec<Bounds<Pixels>>,
+    landed: (Vec<Bounds<Pixels>>, f32),
+    /// What there is to do about its paragraphs.
+    offers: Vec<AnyElement>,
 }
 
 impl Element for EditorElement {
@@ -336,7 +342,8 @@ impl Element for EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
-        self.editor.update(cx, |editor, cx| {
+        let mut prepaint = self.editor.update(cx, |editor, cx| {
+            editor.follow_landed(window, cx);
             editor.air_now = editor.air.now(window, cx);
             editor.follow_tick(window, cx);
             editor.follow_pictures(window, cx);
@@ -345,9 +352,9 @@ impl Element for EditorElement {
             editor.bar_now = editor.bar.now(window, cx);
             let shaper = Shaper::new(editor, bounds.size, window, cx);
             let view = bounds.size.height;
-            editor.place_scroll(&shaper, view, window);
+            editor.place_scroll(&shaper, view, window, cx);
 
-            let left = bounds.left() + ((bounds.size.width - shaper.width) / 2.).max(px(0.));
+            let left = bounds.left() + shaper.left;
             let mut lines = Vec::new();
             // On a whole pixel of the screen. Between two, words, headings and the
             // caret would each round their own way, and shake as they scroll.
@@ -358,7 +365,7 @@ impl Element for EditorElement {
                     break;
                 }
                 let line = shaper.line(editor, number, window);
-                let height = line.height();
+                let height = line.height() + editor.room_after(number, &shaper, window, cx);
                 lines.push((top, line));
                 top += height;
             }
@@ -391,9 +398,10 @@ impl Element for EditorElement {
                 bounds_of(&editor.selection.range(), &frame)
             };
             let focused = editor.has_keyboard(window);
-            let caret = (focused && editor.caret_shown && editor.selection.is_empty())
-                .then(|| frame.caret(editor.selection.head, editor.upstream))
-                .flatten();
+            let caret =
+                (focused && !editor.is_past() && editor.caret_shown && editor.selection.is_empty())
+                    .then(|| frame.caret(editor.selection.head, editor.upstream))
+                    .flatten();
             editor.caret_bottom = frame
                 .caret_bounds(editor.selection.head, editor.upstream)
                 .map(|caret| caret.bottom() - bounds.top());
@@ -403,11 +411,13 @@ impl Element for EditorElement {
             editor.parts.end_frame();
             editor.read_pictures(window, cx);
             let lit = lit_bounds(editor, &frame);
+            let (tinted, landed) = tinted_bounds(editor, &frame);
             let fields = field_bounds(editor, &frame);
             let tip = (!editor.tip.is_empty()).then(|| shaper.tip(&editor.tip, window));
             let chosen = editor
                 .is_formatted()
-                .then(|| editor.buffer.line_of(editor.selection.head));
+                .then(|| editor.buffer.line_of(editor.selection.head))
+                .filter(|_| !editor.is_past());
             *editor.frame.borrow_mut() = Some(frame.clone());
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
             let boxes = frame
@@ -428,8 +438,14 @@ impl Element for EditorElement {
                 found,
                 caret,
                 placeholder,
+                tinted,
+                landed,
+                offers: Vec::new(),
             }
-        })
+        });
+        // Over the page, so that they have the pointer first.
+        prepaint.offers = self.offers(&prepaint.frame, window, cx);
+        prepaint
     }
 
     fn paint(
@@ -462,6 +478,12 @@ impl Element for EditorElement {
                 theme.selection
             } else {
                 theme.selection_idle
+            };
+            // Over the words with a tint it has to show as well.
+            let color = if self.editor.read(cx).is_past() {
+                blend(color, theme.soft, 0.22)
+            } else {
+                color
             };
             let frame = &prepaint.frame;
             let code = |line: &Line| line.setting.block;
@@ -504,6 +526,19 @@ impl Element for EditorElement {
             }
             for bounds in &prepaint.lit {
                 window.paint_quad(fill(*bounds, theme.accent.opacity(0.18)).corner_radii(px(3.)));
+            }
+            for bounds in &prepaint.tinted {
+                let bounds = bounds.extend(gpui::Edges {
+                    left: px(2.),
+                    right: px(2.),
+                    ..Default::default()
+                });
+                window.paint_quad(outlined(bounds, theme.selection, px(3.), theme.edge));
+            }
+            let (landed, part) = &prepaint.landed;
+            for bounds in landed {
+                let color = theme.selection.opacity(*part);
+                window.paint_quad(fill(*bounds, color).corner_radii(px(3.)));
             }
             for bounds in prepaint.found.iter().flat_map(|(bounds, _)| bounds) {
                 window.paint_quad(fill(*bounds, theme.selection).corner_radii(px(2.)));
@@ -558,9 +593,46 @@ impl Element for EditorElement {
                 let color = theme.scrollbar.opacity(frame.bar);
                 window.paint_quad(fill(bar, color).corner_radii(SCROLLBAR_WIDTH / 2.));
             }
+            for offer in &mut prepaint.offers {
+                offer.paint(window, cx);
+            }
         });
 
         self.listen(prepaint.hitbox.clone(), window);
+    }
+}
+
+impl EditorElement {
+    /// What stands beside or under paragraphs, each in its place.
+    fn offers(&self, frame: &Frame, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+        let editor = self.editor.read(cx);
+        let Some(draw) = editor.offers() else {
+            return Vec::new();
+        };
+        let mut places = Vec::new();
+        for (top, line) in &frame.lines {
+            for (id, under) in editor.offers_on(line.number) {
+                places.push(if under {
+                    let y = *top + line.height() + past::UNDER_GAP;
+                    (id, point(frame.left, y))
+                } else {
+                    let y = *top + line.lead + (line.row_height - past::OFFER) / 2.;
+                    (id, point(frame.left + frame.width + past::OFFER_GAP, y))
+                });
+            }
+        }
+        let mask = ContentMask {
+            bounds: frame.bounds,
+        };
+        window.with_content_mask(Some(mask), |window| {
+            let offer = |(id, at)| {
+                let mut el = draw(id, window, cx);
+                let room = gpui::size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+                el.prepaint_as_root(at, room, window, cx);
+                el
+            };
+            places.into_iter().map(offer).collect()
+        })
     }
 }
 
@@ -927,6 +999,17 @@ impl Page {
     }
 }
 
+/// Above two texts beside each other, and at the sides of each.
+const LEVEL_TOP: Pixels = px(24.);
+
+fn level_margins(width: Pixels) -> (Pixels, Pixels) {
+    if width < px(330.) {
+        (px(26.), px(22.))
+    } else {
+        (px(36.), px(34.))
+    }
+}
+
 /// Everything needed to shape a line the way this frame draws it.
 pub struct Shaper {
     typography: Typography,
@@ -939,6 +1022,9 @@ pub struct Shaper {
     /// Of the window, for a picture.
     tallest: Pixels,
     pub top_margin: Pixels,
+    /// Where the words start on the page.
+    pub left: Pixels,
+    pub view: Size<Pixels>,
     /// See Frame.
     rise: Pixels,
     /// Inline code next to the words around it.
@@ -955,16 +1041,28 @@ impl Shaper {
             typography.size = SLIP_SIZE;
             typography.line_height = SLIP_LINE;
         }
+        let level = editor.is_level();
+        if level {
+            typography.size *= past::SMALLER;
+            typography.line_height *= past::SMALLER;
+        }
+        let beside = editor.kept_beside(available);
         let (width, character, line_height, top_margin) = match editor.mode {
             Mode::Note if editor.slip => {
                 let page = Page::new(&typography, view, false, window);
                 let width = available - SLIP_EDGE * 2.;
                 (width, page.character, SLIP_LINE, px(0.))
             }
+            Mode::Note if level => {
+                let page = Page::new(&typography, view, false, window);
+                let (left, right) = level_margins(available);
+                let width = (available - left - right).max(page.character * 8.);
+                (width, page.character, typography.line_height, LEVEL_TOP)
+            }
             Mode::Note => {
                 let page = Page::new(&typography, view, editor.quiet, window);
                 (
-                    page.width,
+                    (page.width - beside).max(page.character * 8.),
                     page.character,
                     typography.line_height,
                     top_margin(editor.air_now) + tip_room(editor),
@@ -976,6 +1074,11 @@ impl Shaper {
                 typography.size = style.font_size.to_pixels(window.rem_size());
                 (available, px(1.), window.line_height(), px(0.))
             }
+        };
+        let left = if level {
+            level_margins(available).0
+        } else {
+            ((available - width - beside) / 2.).max(px(0.))
         };
         let text = window.text_system();
         let font = text.resolve_font(&typography.text);
@@ -993,6 +1096,8 @@ impl Shaper {
             line_height,
             tallest: (view.height * PICTURE_HEIGHT).max(line_height * 3.),
             top_margin,
+            left,
+            view,
             rise,
             code_scale,
             parts: editor.parts.clone(),
@@ -1888,18 +1993,39 @@ fn lit_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
             _ => ranges.push(span.range.clone()),
         }
     }
-    let mut out = Vec::new();
-    for range in ranges {
-        for mut bounds in bounds_of(&range, frame) {
-            // Not the whole row, or two rows would run together.
-            let inset = (bounds.size.height - frame.caret_height * 1.12) / 2.;
-            let inset = inset.max(px(0.));
-            bounds.origin.y += inset;
-            bounds.size.height -= inset * 2.;
-            out.push(bounds);
-        }
+    let each = ranges.iter().flat_map(|range| words_bounds(range, frame));
+    each.collect()
+}
+
+/// The ground behind some words. Not the whole row, or two rows would run
+/// together.
+fn words_bounds(range: &Range<usize>, frame: &Frame) -> Vec<Bounds<Pixels>> {
+    let mut all = bounds_of(range, frame);
+    for bounds in &mut all {
+        let inset = (bounds.size.height - frame.caret_height * 1.12) / 2.;
+        let inset = inset.max(px(0.));
+        bounds.origin.y += inset;
+        bounds.size.height -= inset * 2.;
     }
-    out
+    all
+}
+
+type Landed = (Vec<Bounds<Pixels>>, f32);
+
+/// Behind the words only this version has, and behind those that came back.
+fn tinted_bounds(editor: &Editor, frame: &Frame) -> (Vec<Bounds<Pixels>>, Landed) {
+    let (Some(past), Some((_, first)), Some((_, last))) =
+        (&editor.past, frame.lines.first(), frame.lines.last())
+    else {
+        return Default::default();
+    };
+    let from = past.tinted.partition_point(|it| it.end <= first.start);
+    let shown = past.tinted[from..].iter();
+    let shown = shown.take_while(|it| it.start < last.end());
+    let tinted = shown.flat_map(|it| words_bounds(it, frame)).collect();
+    let landed = past.landed.as_ref();
+    let landed = landed.map(|(range, _, part)| (words_bounds(range, frame), *part));
+    (tinted, landed.unwrap_or_default())
 }
 
 fn found_bounds(editor: &Editor, frame: &Frame) -> Vec<(Vec<Bounds<Pixels>>, bool)> {
@@ -1976,7 +2102,7 @@ fn scrollbar(
         return None;
     }
     let count = editor.buffer.line_count();
-    if editor.scroll.line == 0 && lines.len() == count && editor.scroll.offset <= -shaper.top_margin
+    if editor.scroll.line == 0 && lines.len() == count && editor.scroll.offset <= -editor.top_margin
     {
         return None;
     }

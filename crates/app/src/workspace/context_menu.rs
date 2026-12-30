@@ -377,6 +377,9 @@ impl Workspace {
             return;
         };
         self.tools = None;
+        if let Some((back, delete)) = self.point_at_passage(&editor, cx) {
+            return self.show_passage_menu(editor, back, delete, asked.position, window, cx);
+        }
         let two = self.state.open.is_two();
         let template = self
             .notes_shown()
@@ -407,6 +410,58 @@ impl Workspace {
         );
     }
 
+    /// The menu of an earlier version, where nothing can be written.
+    fn show_passage_menu(
+        &mut self,
+        editor: Entity<Editor>,
+        back: bool,
+        delete: bool,
+        spot: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let words = editor.update(cx, |editor, cx| {
+            editor.hold(true, cx);
+            !editor.selected().is_empty()
+        });
+        let mut commands = Vec::new();
+        commands.extend(command("Copy", Copy).only_if(words));
+        commands.extend(command("Select All", SelectAll).only_if(!words));
+        commands.extend(command("Restore This Paragraph", RestorePassage).only_if(back));
+        if delete {
+            commands.push(Command::Line);
+            commands.push(command(
+                "Delete Passage from History\u{2026}",
+                DeletePassage,
+            ));
+        }
+        let focus = editor.focus_handle(cx).downgrade();
+        self.open_context_menu(commands, Some(editor), Some(focus), spot, window, cx);
+    }
+
+    /// What else can be done with the versions: `one` is on the page, and there
+    /// are `any`.
+    pub(super) fn show_versions_menu(
+        &mut self,
+        one: bool,
+        any: bool,
+        spot: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let by_key = window.last_input_was_keyboard();
+        let commands = vec![
+            command("Delete This Version\u{2026}", DeleteVersion).dimmed_if(!one),
+            command("Delete This Note\u{2019}s History\u{2026}", DeleteVersions).dimmed_if(!any),
+        ];
+        let first = commands.iter().position(Command::can_be_chosen);
+        let back = window.focused(cx).map(|focus| focus.downgrade());
+        self.open_context_menu(commands, None, back, spot, window, cx);
+        if let Some(menu) = &mut self.context.now {
+            menu.at = first.filter(|_| by_key);
+        }
+    }
+
     /// The menu of a note in the list.
     pub(super) fn show_note_menu(
         &mut self,
@@ -428,6 +483,7 @@ impl Workspace {
             Command::Line,
             of("Bookmark", What::Bookmark).ticked(marked),
             of("Rename\u{2026}", What::Rename),
+            of("Version History", What::Versions),
         ];
         if !self.is_template(note) {
             commands.push(of("Save as Template", What::Template));
@@ -517,6 +573,7 @@ impl Workspace {
             What::Bookmark => self.mark(note.clone(), cx),
             What::Template => self.save_note_as_template(note.clone(), cx),
             What::Rename => self.start_renaming(note.clone(), window, cx),
+            What::Versions => self.show_versions(note, window, cx),
             What::Trash => self.throw(note, window, cx),
         }
     }
@@ -728,7 +785,7 @@ impl Workspace {
         window.prevent_default();
         cx.stop_propagation();
         if event.button == MouseButton::Right && self.finder.is_none() {
-            let editors: Vec<_> = self.editors_shown().cloned().collect();
+            let editors: Vec<_> = self.editors_to_press();
             for editor in editors {
                 editor.update(cx, |editor, cx| {
                     if editor.is_over(event.position) {

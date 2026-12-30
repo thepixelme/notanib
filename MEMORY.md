@@ -84,6 +84,10 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Every new feature has to earn its place** (the owner, 2026-12-30), when asking for the six in [PLAN](docs/PLAN.md). The advantage stays simple: a beautiful place to write, an effortless way to find things, and the confidence that words are safe and always yours.
 - **Versions are kept away from the notes, one file for each, for a year by default** (2026-12-30, ours). The year counts from when words were replaced, not from when they were written, and there is no thinning out: [HISTORY](docs/HISTORY.md). Emptying the trash doesn't delete them, and the app has to say so.
 - **Links are written as Markdown's own, with an address from the note they are in** (the owner, 2026-12-30). `[[ ]]` is a way to type them, and is understood in notes from other programs without being turned into the other form: [LINKS](docs/LINKS.md).
+- **How the six features look** (the owner, 2026-12-30). Version History in the sidebar, after Writer. Search in one list, with previous versions below the current notes, after Evernote. A page in Settings to turn it on or off, choose how long, and delete. Links underlined, outline and backlinks in one panel on the right, find and replace in a second row. PDF with one page style, *As written*, and the choices beside the pages.
+- **Few new shortcuts** (the owner, 2026-12-30). They collide with other programs and frustrate people. Only what is used most gets a default, after looking at Zed and VS Code. Replace is the only new one of the six. Everything else is a command without keys, in the menus and the palette, that Settings can give some.
+- **Settings are under the list of notes, not in the top row** (the owner, 2026-12-30), as the right corner had too many signs. The left corner arranges the window, the right one is about the note.
+- **krilla writes the PDFs, for now** (the owner, 2026-12-30), and it must be easy to switch. Only one module may name its types. Typst isn't approved.
 
 ## Learned the hard way
 

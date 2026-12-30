@@ -148,35 +148,7 @@ pub(super) fn switch(
         let word = if *on { "On" } else { "Off" };
         div().text_right().child(word).into_any_element()
     });
-    // White on both grounds, and dark on the light accent of a dark theme.
-    let knob = blend(
-        theme.paper,
-        gpui::white(),
-        if theme.paper.l > 0.5 { 1. } else { 0. },
-    );
-    let track = div()
-        .relative()
-        .flex_none()
-        .w(px(36.))
-        .h(px(22.))
-        .rounded(px(11.));
-    let track = turned("track", on, motion::SWITCH, track, move |el, part| {
-        el.bg(blend(
-            blend(theme.paper, theme.soft, 0.42),
-            theme.accent,
-            part,
-        ))
-        .child(
-            div()
-                .absolute()
-                .top(px(2.))
-                .left(px(2. + 14. * part))
-                .size(px(18.))
-                .rounded(px(9.))
-                .bg(knob)
-                .shadow(vec![shade(hsla(0., 0., 0., 0.24), 1., 2., 0.)]),
-        )
-    });
+    let track = track(on, theme);
     let el = div()
         .id(id)
         .role(Role::Switch)
@@ -198,6 +170,40 @@ pub(super) fn switch(
         .child(div().w(px(24.)).child(word))
         .child(track);
     focus_ring(control(el), theme)
+}
+
+/// What slides in a switch.
+pub(super) fn track(on: bool, theme: Theme) -> AnyElement {
+    // White on both grounds, and dark on the light accent of a dark theme.
+    let knob = blend(
+        theme.paper,
+        gpui::white(),
+        if theme.paper.l > 0.5 { 1. } else { 0. },
+    );
+    let track = div()
+        .relative()
+        .flex_none()
+        .w(px(36.))
+        .h(px(22.))
+        .rounded(px(11.));
+    turned("track", on, motion::SWITCH, track, move |el, part| {
+        el.bg(blend(
+            blend(theme.paper, theme.soft, 0.42),
+            theme.accent,
+            part,
+        ))
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(2. + 14. * part))
+                .size(px(18.))
+                .rounded(px(9.))
+                .bg(knob)
+                .shadow(vec![shade(hsla(0., 0., 0., 0.24), 1., 2., 0.)]),
+        )
+    })
+    .into_any_element()
 }
 
 /// The face of everything that sets something.

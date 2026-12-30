@@ -139,6 +139,9 @@ impl Editor {
     }
 
     pub(super) fn make(&mut self, change: Change, merge: Merge, cx: &mut Context<Self>) {
+        if self.is_past() {
+            return;
+        }
         if change.is_empty() {
             self.selection = change.selection;
             self.buffer.seal();
@@ -160,6 +163,9 @@ impl Editor {
         merge: Merge,
         cx: &mut Context<Self>,
     ) -> Range<usize> {
+        if self.is_past() {
+            return range.start..range.start;
+        }
         if !self.is_formatted() {
             let landed = range.start..range.start + text.len();
             self.replace(range, text, merge, None, cx);
@@ -298,7 +304,7 @@ impl Editor {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        if self.mode != Mode::Note {
+        if self.mode != Mode::Note || self.is_past() {
             return;
         }
         let place = self

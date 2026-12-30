@@ -66,6 +66,14 @@ Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the bac
 
 Two editors, one text. `Buffer::share` gives a second buffer with the same rope, which costs nothing to copy, and the same undo history. After each edit an editor calls `follow` on its twin, which takes the new text and moves its own caret, place and marked words along. The twin says nothing about it, so a change is heard of once and saved once: the workspace has one `OpenNote` with one version and one file, and a `Twin` for the other page's editor.
 
+## An earlier version
+
+`past.rs` makes an editor that only shows a text. `set_past` gives it the words to tint and what stands beside or under its paragraphs, and from then on `replace`, the one way every edit goes, does nothing. Moving, selecting, copying and finding work as ever.
+
+`level` ties two of them together for comparing. Each is told which lines belong in one row, and leaves room so that both rows start at one height. Scrolling one scrolls the other.
+
+The note itself is another editor all along. `put` writes a paragraph into it as one undo step, and `take_back` undoes that if nothing else was written since.
+
 ## Formatted and Markdown
 
 One flag on the editor, `formatted`, so each tab has its own. The text, the selection, the undo steps and the file are the same in both views, so switching changes nothing but the drawing. The caret keeps its place, moving only off a mark that is no longer there to stand in.

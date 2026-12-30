@@ -181,6 +181,7 @@ impl Workspace {
     }
 
     pub(super) fn show_only(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        self.forget_versions(cx);
         self.drop_search(cx);
         self.state.view = View::Timeline;
         self.state.shown = shown;
@@ -548,14 +549,15 @@ impl Workspace {
     /// Shows the bar with the words last looked for. With `go`, selects the
     /// first of them from the caret on.
     fn show_find_bar(&mut self, go: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(note) = &self.note else { return };
+        let Some(editor) = self.read_on_page() else {
+            return;
+        };
         if self.find_bar.is_some() {
             return;
         }
-        let from = note.editor.read(cx).place().0.range().start;
+        let from = editor.read(cx).place().0.range().start;
         let query = Query::new(&self.words);
-        note.editor
-            .update(cx, |editor, cx| editor.find(query, go.then_some(from), cx));
+        editor.update(cx, |editor, cx| editor.find(query, go.then_some(from), cx));
         let words = self.words.clone();
         let field = cx.new(|cx| {
             let mut field = Editor::field(&words, window, cx);
@@ -567,8 +569,8 @@ impl Workspace {
             if matches!(event, EditorEvent::Edited) {
                 this.words = field.read(cx).text().to_string();
                 let query = Query::new(&this.words);
-                if let Some(note) = &this.note {
-                    note.editor.update(cx, |editor, cx| {
+                if let Some(editor) = this.read_on_page() {
+                    editor.update(cx, |editor, cx| {
                         let from = editor.place().0.range().start;
                         editor.find(query, Some(from), cx);
                     });
@@ -592,8 +594,8 @@ impl Workspace {
             return self.find_in_note(&Find, window, cx);
         }
         self.show_find_bar(false, window, cx);
-        if let Some(note) = &self.note {
-            note.editor.update(cx, |editor, cx| {
+        if let Some(editor) = self.read_on_page() {
+            editor.update(cx, |editor, cx| {
                 editor.go_to_found(forward, window, cx);
             });
         }
@@ -606,9 +608,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let words = self
-            .note
-            .as_ref()
-            .and_then(|note| note.editor.read(cx).selected_words());
+            .read_on_page()
+            .and_then(|editor| editor.read(cx).selected_words());
         if let Some(words) = words {
             self.words = words;
             self.find_bar = None;
@@ -620,8 +621,8 @@ impl Workspace {
         let Some(bar) = self.find_bar.take() else {
             return;
         };
-        if let Some(note) = &self.note {
-            note.editor.update(cx, |editor, cx| editor.stop_finding(cx));
+        if let Some(editor) = self.read_on_page() {
+            editor.update(cx, |editor, cx| editor.stop_finding(cx));
         }
         if bar.field.focus_handle(cx).is_focused(window) {
             self.focus_note(window, cx);
@@ -631,7 +632,7 @@ impl Workspace {
 
     pub(super) fn find_line(&self, cx: &App) -> Option<FindLine> {
         let bar = self.find_bar.as_ref()?;
-        let found = self.note.as_ref()?.editor.read(cx).found();
+        let found = self.read_on_page()?.read(cx).found();
         let says: SharedString = match found {
             _ if self.words.trim().is_empty() => "".into(),
             Some((_, 0)) => "Not found".into(),

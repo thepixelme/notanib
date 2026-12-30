@@ -1,6 +1,6 @@
 # Version history
 
-Asked for by the owner on 2026-12-30: get back anything that was deleted or overwritten, by paragraph or whole, and search what notes used to say. No Git, no server, nothing to set up. This is how it is kept. What it looks like is chosen separately.
+Asked for by the owner on 2026-12-30: get back anything that was deleted or overwritten, by paragraph or whole, and search what notes used to say. No Git, no server, nothing to set up. This is how it works, how it is kept, and what it looks like.
 
 ## What it promises
 
@@ -52,9 +52,24 @@ There is no thinning out. It would drop just the version someone looks for, and 
 
 ## Deleting for good
 
-One version, all of a note's, or everything. A version holds what changed since the one before, so the file is written again without it. **Deleting one version doesn't delete a sentence** that is in its neighbours too. To be rid of words, delete all of the note's versions.
+One version, all of a note's, one passage, all of the notes that are gone, or everything. A version holds what changed since the one before, so the file is written again without it. **Deleting one version doesn't delete a sentence** that is in its neighbours too, and the question before it says so.
+
+**A passage** is one paragraph. It goes from every version of its note that has exactly those words. A version where it was worded differently keeps its own wording, and so does the note as it is now. A version with nothing left in it goes as well.
 
 What notanib can't reach: Time Machine, other backups, and what a disk keeps of deleted files. The app must not promise more than *deleted from notanib*. **Moving a note to the trash, and emptying it, doesn't delete its versions.** The app has to say so where someone would expect otherwise.
+
+## What it looks like
+
+*Version History* is in the menu of a note in the list, in the File menu and among the commands. It has no button and no shortcut of its own; Settings can give it one. The owner chose this look on 2026-12-30, after Writer's.
+
+- **The versions take the place of the list of notes**, by day, with how many words each has. *Notes* above them goes back, and so does Escape. It opens at the newest version that differs from the note. The arrow keys go through them, and Return goes to the page.
+- **The page shows the chosen version**, in the same type as the note. Nothing can be written there. Words that aren't in the note any more are tinted, and each paragraph that has some has its own *Restore* beside it.
+- **Compare** puts it beside the note as it is, paragraph by paragraph on one height, each with a tint on the words only it has. There is no red or green, as neither is right or wrong.
+- **Restoring a paragraph** puts it over the one that took its place, or after the nearest one before it that is still there. **Restoring the version** replaces the note's words. Both are one edit in the note, and *Undo* in the message takes it back for as long as nothing else was written. What the note said before becomes a version first.
+- **A note that is gone** is written again where it was, in a new file, and its versions go with it. If another note has its name by now, it gets the next free one.
+- **Deleting** is under the three dots, and for one passage in its right-click menu. Every one asks first, with *Cancel* already chosen, and says that a backup may still have it.
+
+In a narrow window the versions lie over the page, as the list does. Comparing puts them away.
 
 ## Search through time
 

@@ -558,7 +558,13 @@ impl Workspace {
         }
     }
 
-    fn set_up(&self, editor: &mut Editor, path: &Path, side: usize, cx: &mut Context<Editor>) {
+    pub(super) fn set_up(
+        &self,
+        editor: &mut Editor,
+        path: &Path,
+        side: usize,
+        cx: &mut Context<Editor>,
+    ) {
         editor.set_placeholder("Start writing");
         editor.set_formatted(!self.state.open.is_markdown(side), cx);
         editor.set_quiet(self.quiet, cx);

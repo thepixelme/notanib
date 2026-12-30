@@ -778,6 +778,15 @@ impl History {
         self.put(&id, note, State::Here)
     }
 
+    /// A note that was gone is here again, maybe in another place.
+    pub fn restored(&mut self, id: &Id, to: &Path) -> io::Result<()> {
+        if self.of(to).is_some() {
+            return Ok(());
+        }
+        let _turn = self.take_turn()?;
+        self.put(id, to, State::Here)
+    }
+
     /// The note's file is there again after it was missing for a while. One that
     /// was away for longer than a day is only the same if it says the same.
     fn is_back(&self, old: &Kept, at: SystemTime) -> bool {

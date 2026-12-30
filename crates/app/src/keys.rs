@@ -126,7 +126,21 @@ pub fn fixed() -> Vec<KeyBinding> {
     const S: Option<&str> = Some("Settings");
     const KEYS: Option<&str> = Some("Shortcuts > Field");
     const OPTIONS: Option<&str> = Some("Options");
+    const VERSIONS: Option<&str> = Some("Versions");
+    const QUESTION: Option<&str> = Some("Question");
     let mut all = vec![
+        KeyBinding::new("up", PreviousNote, VERSIONS),
+        KeyBinding::new("down", NextNote, VERSIONS),
+        KeyBinding::new("pageup", PreviousNotes, VERSIONS),
+        KeyBinding::new("pagedown", NextNotes, VERSIONS),
+        KeyBinding::new("home", FirstNote, VERSIONS),
+        KeyBinding::new("end", LastNote, VERSIONS),
+        KeyBinding::new("enter", ReadVersion, VERSIONS),
+        KeyBinding::new("escape", AnswerNo, QUESTION),
+        KeyBinding::new("tab", NextAnswer, QUESTION),
+        KeyBinding::new("shift-tab", NextAnswer, QUESTION),
+        KeyBinding::new("left", NextAnswer, QUESTION),
+        KeyBinding::new("right", NextAnswer, QUESTION),
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
         KeyBinding::new("up", MoveUp, E),
@@ -357,6 +371,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Save as Template", SaveAsTemplate),
             MenuItem::action("Manage Templates\u{2026}", EditTemplate),
             MenuItem::action("Rename\u{2026}", RenameNote),
+            MenuItem::action("Version History", ShowVersions),
             MenuItem::action("Move to Folder\u{2026}", MoveNote),
             MenuItem::action("Move to Trash", TrashNote),
             MenuItem::action("Put Back from Trash", PutBack),

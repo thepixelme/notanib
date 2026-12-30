@@ -49,6 +49,7 @@ mod order;
 mod organise;
 mod pages;
 mod pictures;
+mod question;
 mod rows;
 mod settings;
 mod sidebar;
@@ -58,6 +59,7 @@ mod strip;
 mod tabs;
 mod templates;
 mod title_bar;
+mod versions;
 
 pub use pictures::is_picture;
 use templates::is_listed;
@@ -70,6 +72,14 @@ actions!(
         Save,
         SaveAs,
         RenameNote,
+        ShowVersions,
+        ReadVersion,
+        RestorePassage,
+        DeletePassage,
+        DeleteVersion,
+        DeleteVersions,
+        AnswerNo,
+        NextAnswer,
         RevealNote,
         PreviousNote,
         NextNote,
@@ -180,6 +190,7 @@ pub enum What {
     Tab,
     Bookmark,
     Rename,
+    Versions,
     Template,
     Trash,
 }
@@ -289,6 +300,8 @@ enum About {
     Trash,
     /// A template that was just made, which can be opened.
     Template,
+    /// Something came back from Version History, or was deleted there.
+    Restored,
     Other,
 }
 
@@ -392,6 +405,10 @@ pub struct Workspace {
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
     context: context_menu::ContextMenus,
+    /// Version History, while it is open, and what stays of it.
+    versions: Option<versions::Versions>,
+    shelf: versions::Shelf,
+    questions: question::Questions,
     tools_scroll: ScrollHandle,
     tool_widths: OnceCell<Rc<format_bar::Widths>>,
     menu_focus: FocusHandle,
@@ -579,6 +596,9 @@ impl Workspace {
             menu_shut: None,
             tools: None,
             context: context_menu::ContextMenus::default(),
+            versions: None,
+            shelf: versions::Shelf::new(cx),
+            questions: question::Questions::new(cx),
             tools_scroll: ScrollHandle::new(),
             tool_widths: OnceCell::new(),
             width: SIDEBAR_WIDTH,
@@ -1474,6 +1494,7 @@ impl Workspace {
     }
 
     fn start_renaming(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_versions(cx);
         let editor = cx.new(|cx| Editor::field(&store::title(&path), window, cx));
         let focus = editor.focus_handle(cx);
         window.focus(&focus, cx);
@@ -1597,6 +1618,7 @@ impl Workspace {
                                 place.note.clone_from(&renamed);
                             }
                         }
+                        this.versions_moved(&path, &renamed);
                         this.state.open.renamed(&path, &renamed);
                         for strip in &mut this.columns.strips {
                             strip.renamed(&path, &renamed);
@@ -1637,6 +1659,10 @@ impl Workspace {
 
     fn focus_note(&self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = match &self.note {
+            _ if self.versions.is_some() && self.screen.is_none() => {
+                let version = self.version_editors().next();
+                version.map_or(self.focus.clone(), |editor| editor.focus_handle(cx))
+            }
             Some(note) if self.screen.is_none() => note.editor.focus_handle(cx),
             _ => self.focus.clone(),
         };
@@ -1666,7 +1692,11 @@ impl Workspace {
         }
         self.bring_list(cx);
         self.on_folder = None;
-        window.focus(&self.list_focus.clone(), cx);
+        let list = match self.versions {
+            Some(_) => &self.shelf.focus,
+            None => &self.list_focus,
+        };
+        window.focus(&list.clone(), cx);
         cx.notify();
     }
 
@@ -1676,6 +1706,8 @@ impl Workspace {
             // One thing at a time, the last one first.
             if self.find_bar.is_some() {
                 self.close_find_bar(window, cx);
+            } else if self.versions.is_some() {
+                return self.leave_versions(window, cx);
             } else if self.search.is_some() && self.list_shown() {
                 self.close_search(window, cx);
             } else if self.quiet {
@@ -2076,6 +2108,7 @@ impl Render for Workspace {
         self.narrow = self.is_narrow(window);
         self.list_over &= self.narrow;
         let notice = self.notice();
+        self.follow_versions(window, cx);
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
         self.keep_context_menu(window, cx);
         self.now = self.set_moving(window, cx);
@@ -2115,6 +2148,7 @@ impl Render for Workspace {
         let finder = over.map(|open| open.finder.clone());
         let finder = self.finders.follow(finder, motion::PANEL, window, cx);
         let context = self.context_menu(theme, window, cx);
+        let question = self.question(theme, window, cx);
         el.child(self.title_bar(theme, cx))
             .child(
                 div()
@@ -2136,6 +2170,7 @@ impl Render for Workspace {
                 unless(live, el)
             }))
             .children(context)
+            .children(question)
     }
 }
 
@@ -2199,6 +2234,7 @@ impl Workspace {
         };
         news.extend(find.into_iter().chain(link).map(|el| (at, el)));
         news.splice(0..0, self.template_strips(theme, window, cx));
+        news.splice(0..0, self.versions_bar(whole, theme, window, cx));
         let pages = self.draw_columns(whole, news, theme, window, cx);
         // Gone before the settings come, as they share a place.
         let strength = (1. - now.screen * 2.2).clamp(0., 1.);
@@ -2242,6 +2278,11 @@ impl Workspace {
             .on_action(cx.listener(Self::save_now))
             .on_action(cx.listener(Self::save_as))
             .on_action(cx.listener(Self::rename_open_note))
+            .on_action(cx.listener(Self::show_open_versions))
+            .on_action(cx.listener(Self::restore_passage))
+            .on_action(cx.listener(Self::delete_passage))
+            .on_action(cx.listener(Self::delete_version))
+            .on_action(cx.listener(Self::delete_versions))
             .on_action(cx.listener(Self::confirm_name))
             .on_action(cx.listener(Self::cancel_name))
             .on_action(cx.listener(Self::open_settings))
@@ -2463,6 +2504,11 @@ impl Workspace {
             }
             None if self.made.is_some() && matches!(self.message, Some((About::Template, _))) => {
                 &[("open-made", "Open", Self::open_made)]
+            }
+            None if self.can_undo_restoring()
+                && matches!(self.message, Some((About::Restored, _))) =>
+            {
+                &[("undo", "Undo", Self::undo_restoring)]
             }
             None if self.can_put_back() && matches!(self.message, Some((About::Trash, _))) => {
                 &[("put-back", "Put it back", |this, window, cx| {

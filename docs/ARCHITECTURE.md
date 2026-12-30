@@ -37,6 +37,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `relink` | Writing links anew in other notes' files, and taking that back |
 | `replace` | Replacing what was found, once or everywhere, in either view |
 | `outline` | The headings of a note |
+| `compare` | Two texts side by side, paragraph by paragraph, and where one paragraph goes back |
 | `diff` | What differs between two texts, by paragraph and by word |
 | `watch` | Telling us the folder changed |
 
@@ -50,6 +51,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `open` | Which notes are open, on which page and in which tab. It draws nothing and knows no files |
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
+| `workspace/versions` | [Version History](HISTORY.md#what-it-looks-like): its list, the version on the page, restoring and deleting |
+| `workspace/question` | The question before something that can't be undone |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
 | `workspace/templates` | [Notes from templates](TEMPLATES.md), and what is done with templates. The files are core's `templates` |
 | `workspace/strip` | The strip over a template on the page |

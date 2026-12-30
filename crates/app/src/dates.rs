@@ -9,9 +9,55 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+const LONG_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 /// "Dec 26", and the year with it when that isn't this one.
 pub fn day(then: SystemTime, this_year: i64, format: DateFormat) -> String {
-    written(local(then), this_year, format)
+    written(local(then), &MONTHS, this_year, format)
+}
+
+/// "Today", "Yesterday", "December 26".
+pub fn day_in_words(then: SystemTime, format: DateFormat) -> String {
+    let (day, today) = (local(then), local(SystemTime::now()));
+    match count(today) - count(day) {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        _ => written(day, &LONG_MONTHS, today.0, format),
+    }
+}
+
+/// "8:40 AM", or "08:40" where a day has 24 hours.
+pub fn time(then: SystemTime) -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(time) = system::time(seconds(then)) {
+        return time;
+    }
+    clock(then)
+}
+
+/// Days, counted from some day long ago.
+fn count((year, month, day): Day) -> i64 {
+    // With March as the first month, so that a leap day comes last.
+    let (year, month) = if month < 2 {
+        (year - 1, month as i64 + 10)
+    } else {
+        (year, month as i64 - 2)
+    };
+    let leaps = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
+    365 * year + leaps + (153 * month + 2) / 5 + i64::from(day)
 }
 
 pub fn this_year() -> i64 {
@@ -46,20 +92,6 @@ fn plain(format: DateFormat) -> Now {
 
 /// "Tuesday, December 29, 2026".
 fn whole((year, month, day): Day, format: DateFormat) -> String {
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     const DAYS: [&str; 7] = [
         "Sunday",
         "Monday",
@@ -75,7 +107,7 @@ fn whole((year, month, day): Day, format: DateFormat) -> String {
     let from = if month < 2 { year - 1 } else { year };
     let days = from + from.div_euclid(4) - from.div_euclid(100) + from.div_euclid(400);
     let weekday = DAYS[(days + BEFORE[month] + i64::from(day)).rem_euclid(7) as usize];
-    let month = MONTHS[month];
+    let month = LONG_MONTHS[month];
     match format {
         DateFormat::Month => format!("{weekday}, {month} {day}, {year}"),
         DateFormat::Day => format!("{weekday}, {day} {month} {year}"),
@@ -183,6 +215,21 @@ mod system {
         Some((written(FULL, NONE)?, written(NONE, SHORT)?))
     }
 
+    /// The time as the rest of the window is written, which is in English, with
+    /// the writer's own clock.
+    pub fn time(unix: i64) -> Option<String> {
+        let at = (unix - TO_2001) as c_double;
+        // SAFETY: the locale is alive, the styles are ones it knows, and each
+        // result is owned.
+        let text = unsafe {
+            let locale = Owned::new(CFLocaleCopyCurrent())?;
+            let made = Owned::new(CFDateFormatterCreate(null(), locale.0, NONE, SHORT))?;
+            let text = CFDateFormatterCreateStringWithAbsoluteTime(null(), made.0, at);
+            Owned::new(text)?
+        };
+        read(text.0)
+    }
+
     fn pattern(format: DateFormat) -> &'static str {
         match format {
             DateFormat::Month => "EEEE, MMMM d, y",
@@ -263,8 +310,13 @@ mod system {
     }
 }
 
-fn written((year, month, day): Day, this_year: i64, format: DateFormat) -> String {
-    let month = MONTHS[month.min(11)];
+fn written(
+    (year, month, day): Day,
+    months: &[&str; 12],
+    this_year: i64,
+    format: DateFormat,
+) -> String {
+    let month = months[month.min(11)];
     let short = match format {
         DateFormat::Day => format!("{day} {month}"),
         DateFormat::Month | DateFormat::Year => format!("{month} {day}"),
@@ -280,7 +332,10 @@ fn written((year, month, day): Day, this_year: i64, format: DateFormat) -> Strin
 /// Today in full, and short with its year.
 pub fn examples(format: DateFormat) -> (String, String) {
     let today = local(SystemTime::now());
-    (now(format).date, written(today, today.0 - 1, format))
+    (
+        now(format).date,
+        written(today, &MONTHS, today.0 - 1, format),
+    )
 }
 
 fn seconds(then: SystemTime) -> i64 {
@@ -379,6 +434,24 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn days_are_counted_over_months_and_years() {
+        for (day, next) in [
+            ((2026, 11, 31), (2027, 0, 1)),
+            ((2024, 1, 28), (2024, 1, 29)),
+            ((2024, 1, 29), (2024, 2, 1)),
+            ((2026, 1, 28), (2026, 2, 1)),
+            ((2026, 6, 31), (2026, 7, 1)),
+        ] {
+            assert_eq!(count(next) - count(day), 1, "{day:?}");
+        }
+        let now = SystemTime::now();
+        let hour = std::time::Duration::from_secs(3600);
+        assert_eq!(day_in_words(now, DateFormat::Month), "Today");
+        assert!(["Today", "Yesterday"].contains(&&*day_in_words(now - 23 * hour, DateFormat::Day)));
+        assert!(!time(now).is_empty());
+    }
+
+    #[test]
     fn dates_are_counted_right() {
         assert_eq!(utc(0), (1970, 0, 1));
         assert_eq!(utc_clock(-60), (23, 59));
@@ -432,8 +505,8 @@ mod tests {
             (Day, "26 Dec", "6 Jan 2025"),
             (Year, "Dec 26", "2025 Jan 6"),
         ] {
-            assert_eq!(written((2026, 11, 26), 2026, format), this);
-            assert_eq!(written((2025, 0, 6), 2026, format), other);
+            assert_eq!(written((2026, 11, 26), &MONTHS, 2026, format), this);
+            assert_eq!(written((2025, 0, 6), &MONTHS, 2026, format), other);
         }
     }
 
