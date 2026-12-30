@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod alone;
 mod at_login;
 #[cfg(feature = "profiler")]
 mod bench;
@@ -48,6 +50,15 @@ fn main() {
         .nth(1)
         .map(PathBuf::from)
         .map(|path| std::path::absolute(&path).unwrap_or(path));
+    #[cfg(windows)]
+    let alone = {
+        let paths = Paths::find();
+        let folder = paths.state.parent().unwrap_or(&paths.state);
+        match alone::begin(folder, open.as_deref()) {
+            Some(alone) => alone,
+            None => return,
+        }
+    };
 
     let app = gpui_platform::application()
         .with_assets(fonts::Assets)
@@ -67,6 +78,8 @@ fn main() {
         cx.on_action(|_: &keys::Minimize, cx| in_front(cx, Window::minimize_window));
         cx.on_action(|_: &keys::EnterFullScreen, cx| in_front(cx, Window::toggle_fullscreen));
         ready::listen(cx);
+        #[cfg(windows)]
+        alone.listen(cx);
         open_desk(open, None, cx);
         // Once the window has been drawn, which nobody should wait for.
         cx.spawn(async |cx| {

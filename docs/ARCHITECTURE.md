@@ -147,6 +147,10 @@ Each of these files is written whole beside the old one and flushed to disk befo
 
 The settings screen writes `settings.toml` one line at a time, so comments and lines kept by hand stay as they are. The file can hold more than the screen offers: any number for the sizes, and `code-font-family`. Changes by hand apply when the window comes to the front. A file that can't be understood is left alone until something is changed on the screen. Then it is set aside as `settings before 1.toml` and a new one is written. The app itself never opens or names these files. What is wrong with one is in the log, which `notanib` prints when it is started from a terminal.
 
+## One at a time
+
+Two copies of notanib would write over each other's bookmarks, folders and Quick Note. A Mac never starts a second one. On Windows the first holds a lock on `running.lock`, beside `state.toml`. A second start leaves what it was asked to open in the folder `asked`, waits for the first to take it, and ends (`alone.rs`). With another `NOTANIB_HOME` both run. On Linux nothing stops a second one yet.
+
 ## Files from strangers
 
 People share themes, so a theme file is treated like anything from the internet. Only a regular file of up to 64 KB is read, 100 at most. It can hold colours and a few words, and an unknown line is refused. A theme's name is stripped of characters that could fake other text before it is shown, and of anything but letters, digits, spaces and dashes before it names a file. `Theme::new` makes every pair readable. `themes_tests.rs` tries huge files, pipes, loops, deep nesting and thousands of random edits.
@@ -167,4 +171,4 @@ There is no index. `Library` keeps a folded copy of every note in memory: no cas
 
 ## Moving and trashing
 
-Both hold the file's lock from start to end, so a save can't fall between. A move never replaces a file, makes the folder if it is new, and takes the recovery copy and the remembered place along. Before a note goes to the trash its words are saved. If that fails, or the note has a choice open, it stays. "Put it back" is offered for the last note trashed, until the app quits; after that the file is in the system's trash like any other. On Windows and Linux the trash isn't built, and the app says so.
+Both hold the file's lock from start to end, so a save can't fall between. A move never replaces a file, makes the folder if it is new, and takes the recovery copy and the remembered place along. Before a note goes to the trash its words are saved. If that fails, or the note has a choice open, it stays. "Put it back" is offered for the last note trashed, until the app quits; after that the file is in the system's trash like any other. On Windows that is the Recycle Bin. Where there is none, such as on another computer's disk, Windows would delete the note for good, so notanib stops it and says so. On Linux the trash isn't built, and the app says so.
