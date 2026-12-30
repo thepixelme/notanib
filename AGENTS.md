@@ -18,10 +18,10 @@ Before any significant product or interface decision, read [VISION](docs/VISION.
 ## Before a commit
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets --all-features
-cargo test
+scripts/check.sh
 ```
+
+It runs every check on this computer, says what it skipped, and never pushes. Look through `git status --ignored` as well: a file git ignores could make the checks pass here only.
 
 - One coherent change per commit, with a conventional message: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`.
 - A bug gets a test that failed before the fix.

@@ -1,4 +1,4 @@
-# What we may depend on. CI checks it with cargo-deny. See docs/DEPENDENCIES.md.
+# What we may depend on. scripts/check.sh checks it with cargo-deny. See docs/DEPENDENCIES.md.
 
 [graph]
 # Only what we build. Add Windows and Linux with them: see docs/PLAN.md, item 11.

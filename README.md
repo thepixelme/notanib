@@ -122,7 +122,7 @@ Install [Rust](https://rustup.rs) 1.101 or later. On a Mac you also need Xcode.
 ```sh
 cargo run --release              # reopens your folders
 cargo run --release -- ~/Notes   # adds a folder, or opens a single note
-cargo test
+scripts/check.sh                 # every check there is
 scripts/bundle-macos.sh          # makes dist/notanib.app
 ```
 
