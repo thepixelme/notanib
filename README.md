@@ -12,7 +12,7 @@ The same note as Markdown, one key away:
 
 ![The same note as Markdown](docs/images/markdown.png)
 
-notanib opens a folder of Markdown files and lets you write in them. The files are the notes: there is no database, account or format of its own, and any other program can read and change them.
+notanib opens your folders of Markdown files and lets you write in them. The files are the notes: there is no database, account or format of its own, and any other program can read and change them.
 
 ## Status
 
@@ -20,7 +20,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 
 ## What it does
 
-- Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
+- Lists the notes in [as many folders as you like](docs/FOLDERS.md), wherever they are: by date, by folder, or just the ones you gave a ribbon, in the order you choose. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
 - Replaces words, one at a time or everywhere in a note, and one Undo brings them all back.
 - Finds what you deleted, too: a search also looks through what your notes used to say.
@@ -76,7 +76,7 @@ It has no telemetry and never uses the network.
 | `⌘T` | Open a note in a new tab |
 | `⇧⌘]`, `⇧⌘[` | Next, previous tab |
 | `⌘↩` in the list | Open the note beside the one that is open |
-| `⌘O` | Open a folder |
+| `⌘O` | Add a folder |
 | `⌘S`, `⇧⌘S` | Save, save as |
 | `⌘P` or `⇧⌘F` | Search the notes and their previous versions, or go to a note by its name |
 | `⌘D` | Give the note a ribbon, or take it away |
@@ -95,6 +95,7 @@ It has no telemetry and never uses the network.
 | `⌘1`, `Esc` | Go to the list, back to the page |
 | `⌘2`, `⌘3`, `⌘4` | Timeline, Folders, Bookmarks |
 | `←`, `→` in the list | Close, open a folder |
+| `⌥↑`, `⌥↓` in Bookmarks | Move the bookmark, in your own order. A mouse can drag it |
 | `⌥←`, `⌥→` on a tab | Move the tab. A mouse can drag it |
 | `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
 | `⌘\`, `⇧⌘B` | Show or hide the list, the formatting bar |
@@ -119,8 +120,8 @@ Settings are under your notes, and at the top of the window while the notes are 
 Install [Rust](https://rustup.rs) 1.101 or later. On a Mac you also need Xcode.
 
 ```sh
-cargo run --release              # reopens the last folder
-cargo run --release -- ~/Notes   # opens a folder, or a single note
+cargo run --release              # reopens your folders
+cargo run --release -- ~/Notes   # adds a folder, or opens a single note
 cargo test
 scripts/bundle-macos.sh          # makes dist/notanib.app
 ```

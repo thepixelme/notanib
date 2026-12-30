@@ -108,6 +108,8 @@ impl gpui::Global for Hanging {}
 pub struct Slip {
     editor: Entity<Editor>,
     folder: PathBuf,
+    /// All of them, for the templates in them.
+    folders: Vec<PathBuf>,
     wanted: Wanted,
     /// What is written down for the next time.
     waiting: Draft,
@@ -140,8 +142,22 @@ pub struct Slip {
     _subscriptions: Vec<Subscription>,
 }
 
-/// Hangs one, or gives the one that hangs there the keyboard.
-pub fn hang(folder: PathBuf, wanted: Wanted, cx: &mut App) {
+/// The folders that are there, and first the one that new notes go in.
+pub fn folders(state: &State) -> Vec<PathBuf> {
+    let mut folders = state.folders.clone();
+    folders.retain(|folder| folder.is_dir());
+    let chosen = folders
+        .iter()
+        .position(|it| Some(it) == state.folder.as_ref());
+    if let Some(chosen) = chosen {
+        folders[..=chosen].rotate_right(1);
+    }
+    folders
+}
+
+/// Hangs one, or gives the one that hangs there the keyboard. The first of the
+/// folders is the one it is saved in.
+pub fn hang(folders: Vec<PathBuf>, wanted: Wanted, cx: &mut App) {
     if let Some(Hanging(there)) = cx.try_global::<Hanging>() {
         let there = *there;
         let back = there.update(cx, |slip, window, cx| slip.come_back(window, cx));
@@ -167,7 +183,7 @@ pub fn hang(folder: PathBuf, wanted: Wanted, cx: &mut App) {
         ..floating(true)
     };
     let opened = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Slip::new(folder, wanted, window, cx))
+        cx.new(|cx| Slip::new(folders, wanted, window, cx))
     });
     cx.spawn(async move |cx| match opened.await {
         Ok(window) => cx.update(|cx| {
@@ -208,7 +224,12 @@ fn shadow() -> Vec<gpui::BoxShadow> {
 }
 
 impl Slip {
-    fn new(folder: PathBuf, wanted: Wanted, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        folders: Vec<PathBuf>,
+        wanted: Wanted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let waiting = Draft::load(&wanted.place);
         let editor = cx.new(|cx| {
             let mut editor = Editor::slip(&waiting.words, window, cx);
@@ -247,7 +268,8 @@ impl Slip {
         part.go(1., motion::HANG, cx);
         let mut slip = Self {
             editor,
-            folder,
+            folder: folders.first().cloned().unwrap_or_default(),
+            folders,
             wanted,
             start: waiting.start.clone(),
             waiting,

@@ -20,6 +20,8 @@ pub(super) enum Step {
     ClosePage(usize),
     /// The tabs stay, and the notes in them come.
     Restore,
+    /// These, whatever there was.
+    All(Open),
 }
 
 impl Step {
@@ -34,6 +36,7 @@ impl Step {
             }
             Self::ClosePage(side) => open.close_page(*side),
             Self::Restore => {}
+            Self::All(all) => return all.clone(),
         }
         open
     }
@@ -570,7 +573,7 @@ impl Workspace {
         editor.set_quiet(self.quiet, cx);
         // Its pictures are beside it.
         let folder = path.parent().map(Path::to_owned);
-        editor.set_folder(folder, self.folder.clone(), cx);
+        editor.set_folder(folder, self.root_of(path), cx);
         editor.set_around(self.around(path), cx);
     }
 

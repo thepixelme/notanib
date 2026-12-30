@@ -20,6 +20,7 @@ mod motion;
 mod open;
 mod print;
 mod ready;
+mod roots;
 mod sheets;
 mod shortcuts;
 mod theme;

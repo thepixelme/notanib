@@ -71,8 +71,7 @@ impl Workspace {
         let Some(beside) = path.parent().map(Path::to_owned) else {
             return;
         };
-        let root = self.folder.clone();
-        let root = root.filter(|root| beside.starts_with(root));
+        let root = self.root_of(&path);
         let root = root.unwrap_or_else(|| beside.clone());
         let keep = cx.background_spawn(async move {
             let kept = pictures.into_iter().map(|picture| {

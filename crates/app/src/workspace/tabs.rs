@@ -349,7 +349,11 @@ impl Workspace {
             shown @ (Shown::Folder(_) | Shown::Tag(_))
                 if view == View::Timeline && self.state.view == view =>
             {
-                shown.name().into()
+                match shown {
+                    Shown::Folder(folder) => notanib_core::folders::name(folder).into(),
+                    Shown::Tag(tag) => format!("#{tag}").into(),
+                    Shown::All => view.name().into(),
+                }
             }
             _ => view.name().into(),
         }

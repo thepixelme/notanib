@@ -298,6 +298,14 @@ impl Workspace {
         }
     }
 
+    /// The folder with the note isn't one of ours any more.
+    pub(super) fn leave_versions_in(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let versions = self.versions.as_ref();
+        if versions.is_some_and(|versions| versions.note.starts_with(folder)) {
+            self.forget_versions(cx);
+        }
+    }
+
     /// The note has another place, and so have its versions.
     pub(super) fn versions_moved(&mut self, from: &Path, to: &Path) {
         if let Some(versions) = self.versions.as_mut().filter(|it| it.note == from) {

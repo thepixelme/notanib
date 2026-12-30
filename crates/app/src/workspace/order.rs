@@ -117,10 +117,29 @@ impl Workspace {
         }
     }
 
+    /// What a template goes by. Another folder may have one that is called the
+    /// same, which had that first. `not` is one that has another name now.
+    fn key_of(&self, path: &Path, not: Option<&Path>) -> Option<String> {
+        let of = |sheet: &&Sheet| sheet.template.path.as_deref() == Some(path);
+        if let Some(sheet) = self.sheets.iter().find(of) {
+            return Some(sheet.template.key());
+        }
+        let key = templates::key_of(&self.root_of(path)?, path)?;
+        let others = self.sheets.iter().filter(|sheet| {
+            let path = sheet.template.path.as_deref();
+            path.is_some() && path != not
+        });
+        let taken = others.map(|sheet| sheet.template.key()).any(|it| it == key);
+        Some(if taken {
+            path.to_string_lossy().into_owned()
+        } else {
+            key
+        })
+    }
+
     /// A new one goes last, or right after the one it is a copy of.
     pub(super) fn place_template(&mut self, path: &Path, after: Option<&str>) {
-        let root = self.folder.as_deref();
-        let Some(key) = root.and_then(|root| templates::key_of(root, path)) else {
+        let Some(key) = self.key_of(path, None) else {
             return;
         };
         // Another by that name may have been chosen before it was deleted.
@@ -142,11 +161,7 @@ impl Workspace {
 
     /// With another name it is still the same template.
     pub(super) fn follow_template(&mut self, was: &Path, now: &Path) {
-        let Some(root) = self.folder.clone() else {
-            return;
-        };
-        let key = |path| templates::key_of(&root, path);
-        let (Some(was), Some(now)) = (key(was), key(now)) else {
+        let (Some(was), Some(now)) = (self.key_of(was, None), self.key_of(now, Some(was))) else {
             return;
         };
         if self.settings.quick_note_template == was {

@@ -118,7 +118,7 @@ mod tests {
         put("other.md", "b.md is not a link");
         put("b.md", "[me](b.md)");
         let library = Library::default().refreshed(&store::scan(&root).unwrap());
-        let before = library.names(&root);
+        let before = library.names(&[&root]);
         let old = root.join("b.md");
         let from = library.linking_to(&old, &before);
         let names: Vec<_> = from
@@ -130,7 +130,7 @@ mod tests {
 
         let new = store::rename(&old, "new name").unwrap();
         let after = Library::default().refreshed(&store::scan(&root).unwrap());
-        let after = after.names(&root);
+        let after = after.names(&[&root]);
         let moved = Move {
             from: &old,
             to: &new,

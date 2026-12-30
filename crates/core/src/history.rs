@@ -817,14 +817,20 @@ impl History {
 
     /// Compares with the notes there are in a folder. Finds those that another
     /// program renamed, moved, threw away or brought back. `is_new` says which
-    /// of the notes weren't there the last time.
+    /// of the notes weren't there the last time. `away` are other folders that
+    /// can't be reached now, so nothing can be said about what is in them.
     pub fn compare(
         &mut self,
         root: &Path,
         notes: &[NoteEntry],
         is_new: impl Fn(&NoteEntry) -> bool,
+        away: &[PathBuf],
         at: SystemTime,
     ) -> io::Result<()> {
+        if !root.is_dir() {
+            // It went right after it was listed.
+            return Ok(());
+        }
         let is_gone = |path: &Path| {
             let found = path.symlink_metadata();
             found.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
@@ -838,7 +844,8 @@ impl History {
         for lost in &kept {
             let ours = lost.note.starts_with(root);
             let just_now = lost.state == State::Here;
-            if matches!(lost.state, State::Trashed(_)) || !is_gone(&lost.note) {
+            let is_away = away.iter().any(|away| lost.note.starts_with(away));
+            if is_away || matches!(lost.state, State::Trashed(_)) || !is_gone(&lost.note) {
                 continue;
             }
             // From another folder of notes it has to have the name too. That is
@@ -1086,7 +1093,7 @@ mod tests {
             let root = self.dir.path().join("notes");
             let notes = store::scan(&root).unwrap();
             self.history
-                .compare(&root, &notes, |_| true, at(minute))
+                .compare(&root, &notes, |_| true, &[], at(minute))
                 .unwrap();
         }
 
@@ -1260,7 +1267,9 @@ mod tests {
         let (old, new) = (desk.dir.path().join("notes"), desk.dir.path().join("mine"));
         fs::rename(&old, &new).unwrap();
         let notes = store::scan(&new).unwrap();
-        desk.history.compare(&new, &notes, |_| true, at(5)).unwrap();
+        desk.history
+            .compare(&new, &notes, |_| true, &[], at(5))
+            .unwrap();
         assert_eq!(desk.texts(&new.join("in/new name.md")).len(), 2);
         fs::rename(&new, &old).unwrap();
         desk.compare(5);
@@ -1279,6 +1288,29 @@ mod tests {
         fs::write(&moved, "a new note").unwrap();
         desk.compare(8 + 60 * 24 * 2);
         assert_eq!(desk.history.of(&moved), None);
+    }
+
+    #[test]
+    fn nothing_is_gone_while_its_folder_is_away() {
+        let mut desk = Desk::new();
+        let note = desk.add("one.md", &["first", "last"]);
+        let (here, away) = (desk.dir.path().join("notes"), desk.dir.path().join("away"));
+        fs::rename(&here, &away).unwrap();
+        // It can't be listed at all.
+        desk.history
+            .compare(&here, &[], |_| true, &[], at(5))
+            .unwrap();
+        assert_eq!(desk.texts(&note).len(), 2);
+        // Another folder has a copy of it, and doesn't get its versions.
+        let other = desk.dir.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("one.md"), "last").unwrap();
+        let notes = store::scan(&other).unwrap();
+        desk.history
+            .compare(&other, &notes, |_| true, std::slice::from_ref(&here), at(6))
+            .unwrap();
+        assert_eq!(desk.texts(&note).len(), 2);
+        assert_eq!(desk.history.of(&other.join("one.md")), None);
     }
 
     #[test]

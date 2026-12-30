@@ -46,7 +46,7 @@ fn main() {
         at.elapsed() / count as u32,
     );
     let at = Instant::now();
-    let files = past::files(&mut history, &root);
+    let files = past::files(&mut history, std::slice::from_ref(&root));
     println!("listed in {:.1?}", at.elapsed());
     let at = Instant::now();
     let past = Past::default().refreshed(&files);

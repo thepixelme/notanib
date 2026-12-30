@@ -18,7 +18,7 @@ impl Desk {
     fn open_name(&self, cx: &mut VisualTestContext) -> Option<String> {
         self.workspace.read_with(cx, |this, _| {
             let path = &this.note.as_ref()?.path;
-            let root = this.folder.as_ref()?;
+            let root = this.state.folder.as_ref()?;
             Some(path.strip_prefix(root).ok()?.to_string_lossy().into_owned())
         })
     }

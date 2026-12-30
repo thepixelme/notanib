@@ -244,11 +244,13 @@ impl Workspace {
         for it in &notes {
             *names.entry(it.title.to_lowercase()).or_default() += 1;
         }
+        let roots = self.roots();
         let known = |it: &NoteEntry| Known {
             path: it.path.clone(),
             folded: fold(&it.title, Accents::Ignored),
-            side: if names[&it.title.to_lowercase()] > 1 && !it.folder.is_empty() {
-                it.folder.clone().into()
+            side: if roots.is_many() || names[&it.title.to_lowercase()] > 1 && !it.folder.is_empty()
+            {
+                roots.holding(&it.path).into()
             } else {
                 dates::day(it.modified, year, self.settings.date_format).into()
             },
@@ -320,7 +322,7 @@ impl Workspace {
             Some(Row::New(name)) => {
                 let beside = ask.note.parent().map(Path::to_owned);
                 let folder = if self.is_template(&ask.note) {
-                    self.folder.clone()
+                    self.usable_folder()
                 } else {
                     beside
                 };

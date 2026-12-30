@@ -37,7 +37,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let settings = self.screen.is_some();
-        let open = self.folder.is_some();
+        let open = self.has_folders();
         let bar_shown = self.state.format_bar;
         // How much there is of what Focus takes away, and of the way out of it.
         // One is gone before the other comes, as they share a place.
@@ -320,19 +320,20 @@ impl Workspace {
 
     /// Any note, or takes its bookmark away.
     pub(super) fn mark(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if !self.unmark(&path) {
-            self.state.bookmarks.push(path);
+        if self.unmark(&path).is_none() {
+            self.state.bookmarks.insert(0, path);
         }
         self.relist();
         self.remember();
         cx.notify();
     }
 
-    /// Takes a note's bookmark away. Whether it had one.
-    pub(super) fn unmark(&mut self, path: &Path) -> bool {
-        let before = self.state.bookmarks.len();
-        self.state.bookmarks.retain(|marked| marked != path);
-        self.state.bookmarks.len() < before
+    /// Takes a note's bookmark away. Where among the others it was.
+    pub(super) fn unmark(&mut self, path: &Path) -> Option<usize> {
+        let marks = &mut self.state.bookmarks;
+        let at = marks.iter().position(|marked| marked == path)?;
+        marks.remove(at);
+        Some(at)
     }
 
     pub(super) fn toggle_focus(

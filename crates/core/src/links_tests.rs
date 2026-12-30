@@ -2,7 +2,7 @@ use super::*;
 use proptest::prelude::*;
 
 fn names(notes: &[&str]) -> Names {
-    Names::new(Path::new("/n"), notes.iter().map(Path::new))
+    Names::new(&["/n"], notes.iter().map(Path::new))
 }
 
 /// Every link as where it goes, and how that is written.
@@ -285,4 +285,54 @@ fn a_link_that_is_written_says_and_goes_where_it_should() {
         assert_eq!(goes, Some(Path::new(&note)), "{text}");
         assert_eq!(marks.pairs.len(), 1, "{text}");
     }
+}
+
+#[test]
+fn a_link_goes_to_the_note_in_its_own_folder_first() {
+    let all = [
+        "/a/Letters/Bread.md",
+        "/a/Oslo.md",
+        "/b/Bread.md",
+        "/b/Trips/Rome.md",
+        "/c/b/Rome.md",
+    ];
+    let names = Names::new(&["/a", "/b", "/c/b"], all.iter().map(Path::new));
+    let goes = |from: &str, to: &str| match names.goes(Path::new(from), to, Form::Brackets) {
+        Goes::Note(note) => note.to_string_lossy().into_owned(),
+        Goes::Gone { path, .. } => format!("gone, {}", path.unwrap_or_default().display()),
+        Goes::Elsewhere => "elsewhere".to_owned(),
+    };
+    // The nearest to the top of any is in /b.
+    assert_eq!(goes("/a/x.md", "Bread"), "/a/Letters/Bread.md");
+    assert_eq!(goes("/b/x.md", "Bread"), "/b/Bread.md");
+    assert_eq!(goes("/b/x.md", "Oslo"), "/a/Oslo.md");
+    assert_eq!(goes("/b/x.md", "Letters/Bread"), "/a/Letters/Bread.md");
+    assert_eq!(goes("/b/x.md", "Paris"), "gone, /b/Paris.md");
+    assert_eq!(goes("/b/x.md", "In/Paris"), "gone, /b/In/Paris.md");
+    // Every note can be written so that the link goes there and nowhere else.
+    for from in ["/a/x.md", "/a/Letters/x.md", "/b/x.md", "/c/b/x.md"] {
+        for note in all {
+            let to = names.in_brackets(Path::new(from), Path::new(note));
+            let to = to.unwrap_or_else(|| panic!("{note} from {from}"));
+            assert_eq!(goes(from, &to), note, "[[{to}]] from {from}");
+        }
+    }
+}
+
+#[test]
+fn links_follow_a_note_to_another_folder_of_notes() {
+    let names = |notes: &[&str]| Names::new(&["/a", "/b"], notes.iter().map(Path::new));
+    let before = names(&["/a/Oslo.md", "/a/x.md", "/b/T/Oslo.md"]);
+    let after = names(&["/b/Oslo.md", "/a/x.md", "/b/T/Oslo.md"]);
+    let moved = Move {
+        from: Path::new("/a/Oslo.md"),
+        to: Path::new("/b/Oslo.md"),
+        before: &before,
+        after: &after,
+    };
+    let text = "[[Oslo]] [o](Oslo.md)";
+    let anew = with_pieces(text, &moved.pieces(Path::new("/a/x.md"), text));
+    assert_eq!(anew, "[[Oslo]] [o](../b/Oslo.md)");
+    let goes = after.goes(Path::new("/a/x.md"), "Oslo", Form::Brackets);
+    assert_eq!(goes, Goes::Note("/b/Oslo.md".into()));
 }

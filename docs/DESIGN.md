@@ -281,15 +281,16 @@ One list with three views. Their names are always in sight, and one press change
 - In a narrow list the words get smaller, so that all three fit. A long folder or tag name is cut short.
 - **Their order is the writer's.** A tab is dragged past its neighbours, which slide aside, and settles where it is let go. A press that moves less than a few points is still a press. Without a mouse: ⌥ and an arrow, on the tab that has the keyboard. Both styles share one order, kept in `state.toml`.
 
-- **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. One folder or tag can be shown on its own, and its name then stands in the place of *Timeline*. A press on it brings back every note.
-- **Folders.** The folders as they are on disk, opened and closed by a press or by ← and →. The folder with the newest change is first, and the notes in one go by name.
-- **Bookmarks.** The notes with a ribbon.
+- **The line under the tabs** (the owner, 2026-12-30) is 46 high with a hairline under it, and stays while the list scrolls. It has one word and a menu: *Manage* for the folders, *Sort* for the other two. A search closes it up.
+- **Timeline.** Every note, with its day. Newest change first, but the note being written holds its place until it is left. *Sort* has Newest first, Oldest first and Name, A to Z, and whether the day is when a note was last edited or created. One folder or tag can be shown on its own, and its name then stands in the place of *Timeline*. A press on it brings back every note.
+- **Folders.** [Your folders](FOLDERS.md) in the order they were added, and what is in them as it is on disk, opened and closed by a press or by ← and →. Inside one, the folder with the newest change is first, and the notes go by name.
+- **Bookmarks.** The notes with a ribbon, in *My order* unless *Sort* says otherwise. There a bookmark is dragged up and down, or moved with ⌥↑ and ⌥↓, and a new one comes first. Dragged over the page it opens there, as any note does, and keeps its place.
 
 Search is a line to write on, always there above the views. While it has the keyboard an accent line lies under it, and a cross empties it once something is typed. Its results take the place of the notes, from every view, and choosing a view ends it. ↓ and ↑ go through them, Return opens one, Esc brings back the view there was. Started from Focus, it goes back to Focus.
 
 The open note has a stroke of the accent beside it, not a band. ⌘1 goes to the list, ↑ and ↓ open the note beside, Return or Esc goes back to the page. Home, End, Page Up and Page Down work too.
 
-A new note goes into the highlighted folder, or the open note's, when Folders is shown. Otherwise it goes into the folder being shown on its own, or the top one.
+A new note goes into the highlighted folder, or the open note's, when Folders is shown. Otherwise it goes into the folder being shown on its own, or [the one for new notes](FOLDERS.md#where-new-notes-go).
 
 ### Settings
 
@@ -297,6 +298,7 @@ Added 2026-12-28, after the owner tried Phase 6. *Settings*, with a gear, is a r
 
 It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are six parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
 
+- **Folders** has the folder for new notes and all the others, with *Add Folder…* always in sight at the top right. [How it works](FOLDERS.md).
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **Light and dark.** Light, System or Dark. System is in the middle, as it can be either (the owner, 2026-12-30). It is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
 - **Sidebar tabs.** Index tabs or Side tabs, in `state.toml` too.
@@ -314,7 +316,7 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Version History** has whether versions are kept, for how long, how many there are, and deleting them. [How it works](HISTORY.md#how-long).
 - **Quiet cards** (the owner, 2026-12-30, from mock-ups after Linear's settings). Rows lie on a card a little lighter than the page, with a hairline round it and between them. What is yes or no is a switch with the word *On* or *Off* beside it, so it never has to be guessed from the colour. A choice between a few things is a small button that says what is chosen and opens a menu, with a tick at the chosen one. It opens upwards where there is no room below. The filled slips and boxes from before are gone.
 - **From the keyboard:** Tab goes from one to the next, Space or Return turns a switch or opens a menu, ↑ and ↓ go through it, and Esc shuts only the menu.
-- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs, and in two rows in the smallest windows, and controls without room go under their names.
+- In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs, and in two rows when they don't fit in one, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
 ### Where the app differs from the pictures
@@ -346,7 +348,7 @@ Settled in Phase 4. All of it is **now**.
 
 ## Empty screens
 
-Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so where a note would start, in the same type and on the same edges: a heading, a sentence, one action and its shortcut. There are three: no folder chosen, a folder with no notes, and no note open.
+Settled in Phase 3.3. All of it is **now**. With nothing open, the page says so where a note would start, in the same type and on the same edges: a heading, a sentence, one action and its shortcut. There are three: no folder yet, which asks [where the notes should live](FOLDERS.md#what-it-looks-like), a folder with no notes, and no note open.
 
 ![Empty screens](images/markdown/empty.png)
 
@@ -406,6 +408,10 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Focus | The same, while the ribbon goes into the binding and the top row's signs give way to one | 250 ms |
 | Another note | Comes up from a quarter of its strength, never from a blank page | 120 ms |
 | Folders | Rows are uncovered as the ones below make room | 180 ms |
+| A folder that was added, or was there already | It is lit in the accent, and the light fades | 1.8 s |
+| Manage, Sort | The line closes up for a search and opens again after it. Its menu comes as the right-click menu does, and the word changes with the tab | 160 and 130 ms |
+| A new order in Sort | The rows glide to their new places | 200 ms |
+| A bookmark being dragged | It is lifted over the others, which slide aside, and settles into its place | 200 ms |
 | A note that moved | The others part and close | 200 ms |
 | A deleted note | Fades as the list closes over it | 180 ms |
 | Search | The line under it is drawn from its sign to the end, and goes back. Its cross fades in with the first letter | 160 and 100 ms |
@@ -426,7 +432,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Where a dragged note will land | The mark comes and goes, and slides from place to place | 100 ms |
 | The other page, folded or given room | Closes to its strip, or opens from it | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| General, Appearance, Editing, Templates, Version History, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| General, Folders, Appearance, Editing, Templates, Version History, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
 | A switch | Its knob slides and the ground goes over to the accent, while *On* and *Off* fade into each other | 120 ms |
 | A menu in Settings | Comes a few points out of its button. What the button says fades over to the new choice, and so does the example beside it | 130 and 160 ms |
 | The list of notes after `[[`, and the card at a link | Come a few points out of where they belong. The list grows and closes up as it is narrowed | 130 ms |

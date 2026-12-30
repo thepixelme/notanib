@@ -140,10 +140,38 @@ impl Keeper {
         });
     }
 
-    /// The notes there are in a folder now.
-    pub fn listed(&self, root: &Path, notes: &[NoteEntry]) {
+    /// The notes there are in a folder now. `away` are the folders of notes that
+    /// can't be reached. Nothing in those is gone.
+    pub fn listed(&self, root: &Path, notes: &[NoteEntry], away: &[PathBuf]) {
         let (root, notes, at) = (root.to_owned(), notes.to_vec(), SystemTime::now());
-        self.tell(move |drafts| drafts.listed(&root, &notes, at));
+        let away = away.to_vec();
+        self.tell(move |drafts| drafts.listed(&root, &notes, &away, at));
+    }
+
+    /// A whole folder of notes is at another place now.
+    pub fn folder_moved(&self, from: &Path, to: &Path) {
+        let (from, to, at) = (from.to_owned(), to.to_owned(), SystemTime::now());
+        self.tell(move |drafts| {
+            let notes = drafts.history.all().iter();
+            let notes: Vec<_> = notes
+                .filter(|kept| !matches!(kept.state, crate::history::State::Trashed(_)))
+                .map(|kept| kept.note.clone())
+                .collect();
+            for was in notes {
+                let Ok(inside) = was.strip_prefix(&from) else {
+                    continue;
+                };
+                let now = to.join(inside);
+                if now.is_file() && drafts.history.of(&now).is_none() {
+                    if drafts.history.of(&was).is_none() {
+                        // It was missing for a while.
+                        let done = drafts.history.put_back(&was);
+                        drafts.note(done);
+                    }
+                    drafts.renamed(&was, &now, at);
+                }
+            }
+        });
     }
 
     pub fn set_keep(&self, keep: Keep) {
@@ -367,10 +395,10 @@ impl Drafts {
     }
 
     /// Looks for what other programs did to notes that aren't open.
-    fn listed(&mut self, root: &Path, notes: &[NoteEntry], at: SystemTime) {
+    fn listed(&mut self, root: &Path, notes: &[NoteEntry], away: &[PathBuf], at: SystemTime) {
         let seen = &self.seen;
         let is_new = |note: &NoteEntry| !seen.contains_key(&note.path);
-        let done = self.history.compare(root, notes, is_new, at);
+        let done = self.history.compare(root, notes, is_new, away, at);
         self.note(done);
         let mut kept = HashMap::new();
         for it in self.history.all() {
@@ -616,7 +644,7 @@ mod tests {
         let list = |desk: &mut Desk| {
             let root = desk.dir.path().to_owned();
             let notes = store::scan(&root).unwrap();
-            desk.drafts.listed(&root, &notes, desk.today);
+            desk.drafts.listed(&root, &notes, &[], desk.today);
         };
         fs::write(&note, "theirs again").unwrap();
         list(&mut desk);
@@ -639,6 +667,24 @@ mod tests {
         assert_eq!(desk.drafts.history.of(&from), None);
         let id = desk.drafts.history.of(&to).unwrap();
         assert_eq!(desk.drafts.history.read(&id).unwrap().versions().len(), 2);
+    }
+
+    #[test]
+    fn versions_follow_a_whole_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (was, now) = (dir.path().join("was"), dir.path().join("now"));
+        fs::create_dir(&was).unwrap();
+        fs::write(was.join("a.md"), "two").unwrap();
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        keeper.saved(&was.join("a.md"), &Rope::from("one"), &Rope::from("two"));
+        assert!(keeper.finish(Duration::from_secs(20)));
+        fs::rename(&was, &now).unwrap();
+        // Changed on the way, so what it says doesn't tell.
+        fs::write(now.join("a.md"), "three").unwrap();
+        keeper.folder_moved(&was, &now);
+        let note = now.join("a.md");
+        let there = keeper.ask(move |history| history.of(&note).is_some());
+        assert!(there.recv().unwrap());
     }
 
     #[test]

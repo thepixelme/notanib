@@ -9,6 +9,7 @@ pub mod compare;
 pub mod count;
 pub mod diff;
 pub mod fold;
+pub mod folders;
 pub mod format;
 pub mod formatted;
 pub mod glimpse;

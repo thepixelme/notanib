@@ -64,6 +64,11 @@ impl Open {
         self.tabs[LEFT].is_empty()
     }
 
+    /// Whether the same notes are open in the same places.
+    pub fn has_the_tabs_of(&self, other: &Self) -> bool {
+        self.tabs == other.tabs
+    }
+
     pub fn is_two(&self) -> bool {
         !self.tabs[RIGHT].is_empty()
     }
@@ -335,6 +340,21 @@ impl Open {
         let count = self.tabs[self.at].len().max(1) as isize;
         let on = &mut self.on[self.at];
         *on = (*on as isize + by).rem_euclid(count) as usize;
+    }
+
+    /// Closes every note in a folder.
+    pub fn leave(&mut self, folder: &Path) {
+        self.keep(|note| !note.starts_with(folder));
+    }
+
+    /// A whole folder has another place now.
+    pub fn folder_moved(&mut self, from: &Path, to: &Path) {
+        let notes: Vec<PathBuf> = self.tabs.iter().flatten().cloned().collect();
+        for note in notes {
+            if let Ok(inside) = note.strip_prefix(from) {
+                self.renamed(&note, &to.join(inside));
+            }
+        }
     }
 
     /// Leaves out what isn't there any more.

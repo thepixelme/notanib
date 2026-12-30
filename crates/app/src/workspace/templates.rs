@@ -1,6 +1,5 @@
 //! Notes that start from a template, and the templates themselves.
 
-use super::organise::is_inside;
 use super::*;
 use crate::dates;
 use crate::finder::Kind;
@@ -18,7 +17,7 @@ type Started = (PathBuf, Range<usize>);
 
 impl Workspace {
     pub(super) fn is_template(&self, path: &Path) -> bool {
-        let root = self.folder.as_deref();
+        let root = self.root_of(path);
         let inside = root.and_then(|root| path.strip_prefix(root).ok()?.parent());
         inside.is_some_and(|folder| is_for_templates(&folder.to_string_lossy()))
     }
@@ -63,19 +62,17 @@ impl Workspace {
         if self.drop_search(cx).is_some() {
             self.relist();
         }
-        let root = self.folder.as_deref();
-        let folder = root.and_then(|root| path.strip_prefix(root).ok()?.parent());
-        let Some(folder) = folder.map(|folder| folder.to_string_lossy().into_owned()) else {
+        let Some(folder) = path.parent().filter(|_| self.root_of(path).is_some()) else {
             return;
         };
         match (self.state.view, &self.state.shown) {
             (View::Folders, _) => {
-                self.open_folders_to(&folder);
+                self.open_folders_to(folder);
                 self.relist();
             }
             // It has no bookmark or tag yet.
             (View::Bookmarks, _) | (_, Shown::Tag(_)) => self.show_only(Shown::All, cx),
-            (View::Timeline, Shown::Folder(shown)) if !is_inside(&folder, shown) => {
+            (View::Timeline, Shown::Folder(shown)) if !folder.starts_with(shown) => {
                 self.show_only(Shown::All, cx);
             }
             _ => {}
@@ -137,8 +134,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.folder.is_none() {
-            return self.open_folder(&OpenFolder, window, cx);
+        if !self.has_folders() {
+            return;
         }
         self.read_sheets(cx);
         let kind = Kind::Templates(self.sheets.clone());
@@ -172,13 +169,14 @@ impl Workspace {
         if here && self.is_empty_note(self.state.open.at(), cx) {
             return self.fill_from(template, window, cx);
         }
-        let (Some(root), Some(mut folder)) = (self.folder.clone(), self.place_for_new(cx)) else {
+        let (Some(root), Some(mut folder)) = (self.usable_folder(), self.place_for_new(cx)) else {
             return;
         };
         if self.is_template(&folder.join("note")) {
             // A template was open. What starts from it isn't one.
             folder = root;
         }
+        self.say_where_it_went(&folder, cx);
         // Its file may be behind what is on screen.
         let on_screen = self.text_on_screen(template.path.as_deref(), cx);
         let (template, now) = (template.clone(), self.moment());
@@ -290,7 +288,7 @@ impl Workspace {
         &self,
         template: &Template,
     ) -> Option<impl FnOnce() -> Result<PathBuf, LoadError> + Send + 'static> {
-        let root = self.folder.clone()?;
+        let root = self.usable_folder()?;
         let Template { name, path, .. } = template.clone();
         Some(move || match path {
             Some(path) => Ok(path),
@@ -327,10 +325,12 @@ impl Workspace {
     }
 
     pub(super) fn new_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.folder.clone() else {
-            return self.open_folder(&OpenFolder, window, cx);
+        let Some(root) = self.folder_for_new(cx) else {
+            return;
         };
-        let make = move || templates::keep(&root, "New template", "").map_err(LoadError::Io);
+        let is_first = !self.has_templates;
+        let make =
+            move || templates::keep(&root, "New template", "", is_first).map_err(LoadError::Io);
         let then = |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>| {
             this.name_next = true;
             this.place_template(&path, None);
@@ -348,7 +348,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.folder.clone() else {
+        let Some(root) = self.folder_for_new(cx) else {
             return;
         };
         let text = self.text_on_screen(template.path.as_deref(), cx);
@@ -420,16 +420,17 @@ impl Workspace {
     }
 
     pub(super) fn save_note_as_template(&mut self, note: PathBuf, cx: &mut Context<Self>) {
-        let Some(root) = self.folder.clone() else {
+        let Some(root) = self.folder_for_new(cx) else {
             return;
         };
         let on_screen = self.text_on_screen(Some(&note), cx);
+        let is_first = !self.has_templates;
         let keep = cx.background_spawn(async move {
             let text = match on_screen {
                 Some(text) => text,
                 None => store::load(&note)?.text.to_string(),
             };
-            templates::keep(&root, &store::title(&note), &text).map_err(LoadError::Io)
+            templates::keep(&root, &store::title(&note), &text, is_first).map_err(LoadError::Io)
         });
         cx.spawn(async move |this, cx| {
             let kept = keep.await;

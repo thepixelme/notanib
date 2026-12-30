@@ -41,15 +41,26 @@ impl Desk {
             }
             let row = |branch: &Branch| match branch {
                 Branch::Folder { path, level, open } => {
-                    format!(
-                        "{}{path}{}",
-                        " ".repeat(*level),
-                        if *open { "/" } else { "" }
-                    )
+                    let root = this.root_of(path).unwrap();
+                    let path = path.strip_prefix(root.parent().unwrap()).unwrap();
+                    let open = if *open { "/" } else { "" };
+                    format!("{}{}{open}", " ".repeat(*level), path.display())
                 }
                 Branch::Note { ix, level } => format!("{}{}", " ".repeat(*level), title(ix)),
+                Branch::Away { second, .. } => format!("away {second}"),
             };
-            this.tree.iter().map(row).collect()
+            let rows = this.tree.iter().map(row);
+            if this.state.folders.len() > 1 {
+                return rows.collect();
+            }
+            // The only folder is over everything, and goes without saying.
+            let inside = rows.skip(1).map(|row| {
+                let words = row.trim_start();
+                let level = row.len() - words.len() - 1;
+                let words = words.strip_prefix("notes/").unwrap_or(words);
+                format!("{}{words}", " ".repeat(level))
+            });
+            inside.collect()
         })
     }
 

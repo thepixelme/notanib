@@ -328,6 +328,31 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// A button that looks like the menus beside it.
+    pub(super) fn say_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        sign: Option<&'static icons::Icon>,
+        theme: Theme,
+    ) -> gpui::Stateful<gpui::Div> {
+        let button = title_bar::press(id, label, theme)
+            .h(px(HIGH))
+            .px(px(11.))
+            .gap(px(8.))
+            .rounded(px(8.))
+            .bg(ground(theme, self.now.dark))
+            .text_color(theme.ink)
+            .whitespace_nowrap()
+            .shadow(vec![
+                rim(theme, 0.),
+                shade(hsla(0., 0., 0., 0.06), 1., 2., 0.),
+            ])
+            .children(sign.map(|sign| icon(sign, theme.soft)))
+            .child(label);
+        control(button)
+    }
+
     pub(super) fn show_options(
         &mut self,
         mut options: Options,

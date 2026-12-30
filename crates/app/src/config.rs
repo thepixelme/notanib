@@ -573,19 +573,28 @@ pub enum TabStyle {
 pub enum Shown {
     #[default]
     All,
-    /// A folder and those inside it, as in `NoteEntry::folder`.
-    Folder(String),
+    /// A folder and those inside it.
+    Folder(PathBuf),
     Tag(String),
 }
 
-impl Shown {
-    pub fn name(&self) -> String {
-        match self {
-            Self::All => "All notes".to_owned(),
-            Self::Folder(folder) => folder.clone(),
-            Self::Tag(tag) => format!("#{tag}"),
-        }
-    }
+/// The order of the notes in a list.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sort {
+    #[default]
+    Newest,
+    Oldest,
+    Name,
+}
+
+/// Which day of a note the timeline goes by.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Dated {
+    #[default]
+    Edited,
+    Created,
 }
 
 /// Where the writer was in a note.
@@ -627,7 +636,10 @@ impl Default for ExportChoices {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct State {
+    /// The one of the folders that new notes go in.
     pub folder: Option<PathBuf>,
+    /// All the folders with notes, in the order they are shown.
+    pub folders: Vec<PathBuf>,
     pub note: Option<PathBuf>,
     /// The notes in the tabs. `note` is the one that is written in.
     pub open: Open,
@@ -655,8 +667,13 @@ pub struct State {
     /// The keys of the templates, in the writer's own order. One that is gone
     /// keeps its place, for it may come back.
     pub template_order: Vec<String>,
-    /// The notes with a ribbon. Only here, never in their files.
+    /// The notes with a ribbon, in the writer's own order. Only here, never in
+    /// their files.
     pub bookmarks: Vec<PathBuf>,
+    /// None is that order.
+    pub bookmark_sort: Option<Sort>,
+    pub timeline_sort: Sort,
+    pub timeline_date: Dated,
     /// The folders that are open in the list.
     pub open_folders: Vec<PathBuf>,
     pub shown: Shown,
@@ -670,10 +687,67 @@ pub struct State {
 impl State {
     /// Losing this costs a click, so a damaged file is the same as none.
     pub fn load(paths: &Paths) -> Self {
-        fs::read_to_string(&paths.state)
+        let mut state: Self = fs::read_to_string(&paths.state)
             .ok()
             .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        state.settle_folders();
+        state
+    }
+
+    /// Makes sense of the folders, whatever the file says. One from before there
+    /// could be many has only the one, and says where things are in it.
+    pub fn settle_folders(&mut self) {
+        if self.folders.is_empty()
+            && let Some(folder) = &self.folder
+        {
+            self.folders.push(folder.clone());
+            self.open_folders.push(folder.clone());
+            if let Shown::Folder(shown) = &mut self.shown {
+                // A whole path stays what it is.
+                *shown = folder.join(&shown);
+            }
+        }
+        let folders = std::mem::take(&mut self.folders);
+        for folder in folders {
+            if !self.folders.contains(&folder) {
+                self.folders.push(folder);
+            }
+        }
+        if !self
+            .folder
+            .as_ref()
+            .is_some_and(|it| self.folders.contains(it))
+        {
+            self.folder = self.folders.first().cloned();
+        }
+        if let Shown::Folder(shown) = &self.shown
+            && !self.folders.iter().any(|folder| shown.starts_with(folder))
+        {
+            self.shown = Shown::All;
+        }
+    }
+
+    /// Every path that starts with one folder starts with the other from now on.
+    pub fn folder_moved(&mut self, from: &Path, to: &Path) {
+        let places = self.places.iter_mut();
+        let places = places.chain(self.page_places.iter_mut().flatten());
+        let shown = match &mut self.shown {
+            Shown::Folder(shown) => Some(shown),
+            _ => None,
+        };
+        let paths = self.folders.iter_mut().chain(&mut self.folder);
+        let paths = paths.chain(&mut self.open_folders).chain(&mut self.note);
+        let paths = paths.chain(&mut self.bookmarks).chain(shown);
+        for path in paths.chain(places.map(|place| &mut place.note)) {
+            if let Ok(inside) = path.strip_prefix(from) {
+                *path = if inside.as_os_str().is_empty() {
+                    to.to_owned()
+                } else {
+                    to.join(inside)
+                };
+            }
+        }
     }
 
     /// Every view, in the order of the tabs.
@@ -747,6 +821,8 @@ pub struct Paths {
     pub quick_note: PathBuf,
     /// What notes used to say.
     pub history: PathBuf,
+    /// The folder for notes that is offered to who has none.
+    pub suggested: PathBuf,
 }
 
 impl Global for Paths {}
@@ -760,7 +836,13 @@ impl Paths {
                 .or_else(|| platform.map(|dir| dir.join("notanib")))
                 .unwrap_or_else(|| std::env::temp_dir().join("notanib"))
         };
-        Self::new(&pick(dirs::config_dir()), &pick(dirs::data_local_dir()))
+        let mut paths = Self::new(&pick(dirs::config_dir()), &pick(dirs::data_local_dir()));
+        if home.is_none()
+            && let Some(documents) = dirs::document_dir().or_else(dirs::home_dir)
+        {
+            paths.suggested = documents.join("notanib");
+        }
+        paths
     }
 
     pub fn new(config: &Path, data: &Path) -> Self {
@@ -772,6 +854,7 @@ impl Paths {
             recovery: data.join("recovery"),
             quick_note: data.join("quick-note.toml"),
             history: data.join("history"),
+            suggested: data.join("Documents").join("notanib"),
         }
     }
 }
@@ -933,6 +1016,61 @@ mod tests {
             ..State::default()
         };
         state.save(&paths).unwrap();
-        assert_eq!(State::load(&paths), state);
+        let mut again = State::load(&paths);
+        assert_eq!(again.folders, [PathBuf::from("/ghi chú")]);
+        again.save(&paths).unwrap();
+        assert_eq!(State::load(&paths), again);
+        again.folders.clear();
+        again.open_folders.clear();
+        assert_eq!(again, state);
+    }
+
+    #[test]
+    fn one_folder_becomes_the_first_of_many() {
+        let old = "folder = \"/n\"\nopen-folders = [\"/n/Stories\"]\n\
+                   shown = { folder = \"Stories/Old\" }\n";
+        let mut state: State = toml::from_str(old).unwrap();
+        state.settle_folders();
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(state.folders, paths(&["/n"]));
+        assert_eq!(state.open_folders, paths(&["/n/Stories", "/n"]));
+        assert_eq!(state.shown, Shown::Folder("/n/Stories/Old".into()));
+        let once = state.clone();
+        state.settle_folders();
+        assert_eq!(state, once);
+        // What isn't there is no place for new notes, nor for the timeline.
+        state.folders = paths(&["/a", "/b", "/a"]);
+        state.settle_folders();
+        assert_eq!(state.folders, paths(&["/a", "/b"]));
+        assert_eq!(state.folder.as_deref(), Some(Path::new("/a")));
+        assert_eq!(state.shown, Shown::All);
+        assert_eq!(state.bookmark_sort, None);
+    }
+
+    #[test]
+    fn everything_remembered_follows_a_folder() {
+        let place = |note: &str| Place {
+            note: note.into(),
+            ..Place::default()
+        };
+        let mut state = State {
+            folder: Some("/a".into()),
+            folders: vec!["/b".into(), "/a".into()],
+            open_folders: vec!["/a/x".into(), "/ab".into()],
+            bookmarks: vec!["/a/x/1.md".into(), "/b/2.md".into()],
+            shown: Shown::Folder("/a/x".into()),
+            places: vec![place("/a/1.md")],
+            page_places: [vec![], vec![place("/a/x/1.md")]],
+            ..State::default()
+        };
+        state.folder_moved(Path::new("/a"), Path::new("/c/d"));
+        assert_eq!(state.folder, Some("/c/d".into()));
+        assert_eq!(state.folders[1], Path::new("/c/d"));
+        assert_eq!(state.open_folders[0], Path::new("/c/d/x"));
+        assert_eq!(state.open_folders[1], Path::new("/ab"));
+        assert_eq!(state.bookmarks[0], Path::new("/c/d/x/1.md"));
+        assert_eq!(state.shown, Shown::Folder("/c/d/x".into()));
+        assert_eq!(state.places[0].note, Path::new("/c/d/1.md"));
+        assert_eq!(state.page_places[1][0].note, Path::new("/c/d/x/1.md"));
     }
 }

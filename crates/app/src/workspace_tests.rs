@@ -48,7 +48,7 @@ impl Desk {
                 cx,
             );
             // Tests look at the disk when they mean to, not when it says so.
-            this.watching = None;
+            this.folders.watching = None;
             this
         });
         cx.run_until_parked();
@@ -391,11 +391,9 @@ async fn kept_text_from_a_folder_that_is_gone_asks_where_to_go(cx: &mut TestAppC
     fs::rename(dir.path().join("notes"), dir.path().join("moved")).unwrap();
     let mut again = cx.cx.clone();
     let (desk, cx) = Desk::reopen(dir, &mut again);
-    assert_eq!(kept(&desk, cx), [desk.path("a.md")]);
-    desk.workspace
-        .update_in(cx, |this, window, cx| this.show_kept(window, cx));
-    cx.run_until_parked();
+    // It is on the page again, though its folder can't be reached.
     assert_eq!(desk.text(cx), "mine!");
+    assert_eq!(desk.trouble(cx).as_deref(), Some("Orphaned"));
     desk.workspace
         .update_in(cx, |this, window, cx| this.restore(window, cx));
     cx.run_until_parked();
@@ -521,11 +519,17 @@ async fn messages_go_when_they_are_over(cx: &mut TestAppContext) {
 
     let away = desk.dir.path().join("away");
     fs::rename(desk.dir.path().join("notes"), &away).unwrap();
+    let is_away = |desk: &Desk, cx: &mut VisualTestContext| {
+        let folder = desk.dir.path().join("notes");
+        desk.workspace
+            .read_with(cx, |this, _| this.is_away(&folder))
+    };
+    // The list says so of a folder, and it comes back by itself.
     desk.look(cx);
-    assert!(said(&desk, cx));
+    assert!(is_away(&desk, cx));
     fs::rename(&away, desk.dir.path().join("notes")).unwrap();
     desk.look(cx);
-    assert!(!said(&desk, cx));
+    assert!(!is_away(&desk, cx));
 }
 
 /// Types into `a.md` while `path` refuses, then lets go of it. The words must

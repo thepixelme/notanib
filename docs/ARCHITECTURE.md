@@ -39,7 +39,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `outline` | The headings of a note |
 | `compare` | Two texts side by side, paragraph by paragraph, and where one paragraph goes back |
 | `diff` | What differs between two texts, by paragraph and by word |
-| `watch` | Telling us the folder changed |
+| `watch` | Telling us a folder changed |
+| `folders` | Whether a folder can be added beside the others, which one a note is in, and what to call it |
 
 ## App
 
@@ -47,7 +48,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | --- | --- |
 | `main` | Start, window, quit |
 | `ready` | What works while the window is closed: the shortcut in every program, the menu bar, the way back |
-| `workspace` | The open folder and note, saving, conflicts, the list |
+| `workspace` | The open notes, saving, conflicts, the list |
 | `open` | Which notes are open, on which page and in which tab. It draws nothing and knows no files |
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
@@ -59,6 +60,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/keeping` | Version History in Settings |
 | `workspace/question` | The question before something that can't be undone |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
+| `workspace/folders` | [The folders of notes](FOLDERS.md): adding, removing, putting back, those that are away, their menus. `workspace/folders_page` draws them in Settings, and the first question |
+| `workspace/under_tabs` | The line under the tabs, the orders in *Sort*, and dragging bookmarks |
 | `workspace/templates` | [Notes from templates](TEMPLATES.md), and what is done with templates. The files are core's `templates` |
 | `workspace/strip` | The strip over a template on the page |
 | `workspace/options` | The rows, switches and small menus that Settings is made of |
@@ -73,6 +76,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/context_menu` | The right-click menu. `commands` is the whole list: a new command is one line there |
 | `workspace/statistics` | Writing statistics at the foot of the page: words and characters |
 | `workspace/pictures` | Copying pictures to where they stay, and putting them in the note |
+| `roots` | The folders with the names they are shown by |
 | `finder` | The panel for getting to a note, a folder or a tag by typing |
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, writing statistics, back to the original |
@@ -127,7 +131,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | `settings.toml`, `shortcuts.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
 | `state.toml`, `quick-note.toml`, `recovery/`, `history/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
-The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, the order of the templates, its open folders, the bookmarks, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
+The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, the order of the templates, [the folders of notes](FOLDERS.md#how-it-is-kept) and which are open, the bookmarks and how they and the timeline are sorted, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
 
 `quick-note.toml` holds the words of a Quick Note that aren't in a note yet.
 

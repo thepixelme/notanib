@@ -40,7 +40,7 @@ One text file for each note, named by a number. It starts with where the note is
 - **Renamed or moved in notanib:** the versions go along.
 - **Renamed or moved by another program:** when a note is gone and a note without versions says exactly the same as its last version did, it is that note. If several do, the one with the same name is. A whole folder of notes that was moved is found the same way, if the names are the same too. If that doesn't settle it, nothing is guessed: the old versions stay under the old name and can still be found.
 - **In the trash, or gone:** the versions stay for as long as versions are kept, counted from that day, so a note can be brought back after the trash was emptied. A new note with the old name starts a history of its own. A file that was only missing for up to a day is the same note, since some programs save by removing a file and putting another in its place.
-- **Several folders of notes** share one place for versions. Each folder's search only looks at its own.
+- **Several folders of notes** share one place for versions, and a search looks in all [the folders that are in notanib](FOLDERS.md). Taking a folder out keeps its versions.
 
 ## How long
 

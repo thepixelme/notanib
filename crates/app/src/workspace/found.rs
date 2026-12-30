@@ -55,12 +55,10 @@ impl Workspace {
     /// Reads what the versions say, as far as it is new. The thread that has
     /// them says which files there are.
     pub(super) fn read_past(&mut self, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
-            return;
-        };
+        let folders = self.state.folders.clone();
         let asked = self
             .keeper
-            .ask(move |history| past::files(history, &folder));
+            .ask(move |history| past::files(history, &folders));
         let past = self.past.clone();
         let work = cx.background_spawn(async move {
             // Without versions there is nothing to find.

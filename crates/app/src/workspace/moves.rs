@@ -139,7 +139,7 @@ impl Moves {
 impl Workspace {
     /// Sends everything to where it belongs by now.
     pub(super) fn set_moving(&mut self, window: &Window, cx: &App) -> Now {
-        let list = part(self.folder.is_some() && self.list_shown());
+        let list = part(self.has_folders() && self.list_shown());
         let outline = part(self.outline_shown());
         let outline_room = part(self.outline_shown() && !self.outline_over(window));
         let whole = window.viewport_size().width;

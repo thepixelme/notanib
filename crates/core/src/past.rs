@@ -57,9 +57,11 @@ pub struct PastFound {
 
 /// Which files there are to look through. The history says, and reading them can
 /// be done elsewhere.
-pub fn files(history: &mut History, root: &Path) -> Vec<(Kept, PathBuf)> {
+pub fn files(history: &mut History, roots: &[PathBuf]) -> Vec<(Kept, PathBuf)> {
     let kept: Vec<Kept> = history.all().to_vec();
-    let ours = kept.into_iter().filter(|kept| kept.note.starts_with(root));
+    let ours = kept
+        .into_iter()
+        .filter(|kept| roots.iter().any(|root| kept.note.starts_with(root)));
     ours.map(|kept| {
         let file = history.file(&kept.id);
         (kept, file)
@@ -255,7 +257,7 @@ mod tests {
         }
 
         fn found(&mut self, query: &str) -> Vec<PastHit> {
-            let files = files(&mut self.history, &self.root);
+            let files = files(&mut self.history, std::slice::from_ref(&self.root));
             self.past = self.past.refreshed(&files);
             let found = self.past.search(&Query::new(query), 20);
             assert_eq!(found.total, found.hits.len());

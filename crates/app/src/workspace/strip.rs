@@ -270,6 +270,7 @@ impl Workspace {
             name: store::title(path),
             folder: String::new(),
             path: Some(path.to_owned()),
+            is_twin: false,
         }))
     }
 }

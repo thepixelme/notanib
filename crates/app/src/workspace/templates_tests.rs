@@ -115,7 +115,7 @@ async fn templates_are_changed_as_notes_are(cx: &mut TestAppContext) {
     assert_eq!(open_path(&desk, cx), desk.path("Project.md"));
     press("cmd-3", cx);
     let folders = |this: &Workspace, _: &App| this.tree.len();
-    assert_eq!(desk.workspace.read_with(cx, folders), 3);
+    assert_eq!(desk.workspace.read_with(cx, folders), 4);
 }
 
 #[gpui::test]

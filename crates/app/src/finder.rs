@@ -10,6 +10,7 @@ use crate::formats::Formats;
 use crate::glow::glow;
 use crate::icons::{self, icon};
 use crate::motion;
+use crate::roots::Roots;
 use crate::sheets::Sheet;
 use crate::theme::Theme;
 use gpui::{
@@ -22,7 +23,7 @@ use notanib_core::fold::{Accents, Query, fold};
 use notanib_core::library::{Ahead, Found, Hit, Library};
 use notanib_core::templates::Template;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 actions!(
@@ -56,9 +57,14 @@ pub enum Kind {
     /// Any note. Before a word is typed, these.
     Notes(Vec<Hit>),
     /// Everything, a folder or a tag, and how many notes are in it.
-    Shown(Vec<(Shown, usize)>),
-    /// Where to move the note with this title, of these folders.
-    Move { title: String, folders: Vec<String> },
+    Shown(Vec<(Shown, String, usize)>),
+    /// Where to move the note with this title, of these folders, each with what
+    /// it is called. A new one is made in `root` unless it says another.
+    Move {
+        title: String,
+        folders: Vec<(PathBuf, String)>,
+        root: PathBuf,
+    },
     /// What can be done now.
     Commands(Vec<Offer>),
     /// The themes, and which of them is in use.
@@ -92,7 +98,7 @@ pub enum FinderEvent {
     /// The words that found it, and where they are in it.
     Note(PathBuf, Option<(String, Range<usize>)>),
     Shown(Shown),
-    Move(String),
+    Move(PathBuf),
     Do(&'static Command),
     Theme(String),
     /// To start a note from it.
@@ -106,9 +112,9 @@ pub enum FinderEvent {
 
 enum Row {
     Note(Hit),
-    Shown(Shown, usize),
-    Folder(String),
-    NewFolder(String),
+    Shown(Shown, String, usize),
+    Folder(PathBuf, String),
+    NewFolder(PathBuf, String),
     Command(Offer),
     Theme(Box<Look>, bool),
     Template(Sheet),
@@ -116,6 +122,8 @@ enum Row {
 
 pub struct Finder {
     kind: Kind,
+    /// The folders with notes, to say where one is.
+    roots: Roots,
     /// None until the notes have been read.
     library: Option<Library>,
     /// The notes on screen whose text is ahead of their files.
@@ -148,6 +156,7 @@ impl Focusable for Finder {
 impl Finder {
     pub fn new(
         kind: Kind,
+        roots: Roots,
         library: Option<Library>,
         ahead: Vec<Ahead>,
         beside: bool,
@@ -181,6 +190,7 @@ impl Finder {
         };
         let mut this = Self {
             kind,
+            roots,
             library,
             ahead,
             within: None,
@@ -216,6 +226,17 @@ impl Finder {
         self.field.read(cx).text().to_string()
     }
 
+    /// Where a folder with this name goes. It may say which of ours it is in.
+    fn new_folder(&self, name: &str, root: &Path) -> PathBuf {
+        if self.roots.is_many()
+            && let Some((first, rest)) = name.split_once('/')
+            && let Some((root, _)) = self.roots.iter().find(|(_, name)| same(name, first))
+        {
+            return root.join(rest);
+        }
+        root.join(name)
+    }
+
     fn look(&mut self, cx: &mut Context<Self>) {
         let typed = self.typed(cx);
         let query = Query::new(&typed);
@@ -240,23 +261,23 @@ impl Finder {
                 }));
             }
             Kind::Shown(all) => {
-                let rows = matching(all, &query, |(shown, _)| shown.name())
+                let rows = matching(all, &query, |(_, name, _)| name.clone())
                     .into_iter()
-                    .map(|(shown, count)| Row::Shown(shown.clone(), *count))
+                    .map(|(shown, name, count)| Row::Shown(shown.clone(), name.clone(), *count))
                     .collect::<Vec<_>>();
                 let total = rows.len();
                 self.show(rows, total, cx);
             }
-            Kind::Move { folders, .. } => {
-                let mut rows = matching(folders, &query, |folder| folder_name(folder))
+            Kind::Move { folders, root, .. } => {
+                let mut rows = matching(folders, &query, |(_, name)| name.clone())
                     .into_iter()
-                    .map(|folder| Row::Folder(folder.clone()))
+                    .map(|(folder, name)| Row::Folder(folder.clone(), name.clone()))
                     .collect::<Vec<_>>();
                 let new = typed.split('/').map(str::trim);
                 let new = new.filter(|name| !name.is_empty()).collect::<Vec<_>>();
                 let new = new.join("/");
-                if !new.is_empty() && !folders.iter().any(|folder| same(folder, &new)) {
-                    rows.push(Row::NewFolder(new));
+                if !new.is_empty() && !folders.iter().any(|(_, name)| same(name, &new)) {
+                    rows.push(Row::NewFolder(self.new_folder(&new, root), new));
                 }
                 let total = rows.len();
                 self.show(rows, total, cx);
@@ -368,8 +389,10 @@ impl Finder {
                 let found = hit.snippet.as_ref().map(|snippet| snippet.at.clone());
                 FinderEvent::Note(hit.path.clone(), found.map(|at| (self.typed(cx), at)))
             }
-            Some(Row::Shown(shown, _)) => FinderEvent::Shown(shown.clone()),
-            Some(Row::Folder(folder) | Row::NewFolder(folder)) => FinderEvent::Move(folder.clone()),
+            Some(Row::Shown(shown, ..)) => FinderEvent::Shown(shown.clone()),
+            Some(Row::Folder(folder, _) | Row::NewFolder(folder, _)) => {
+                FinderEvent::Move(folder.clone())
+            }
             Some(Row::Command(offer)) => FinderEvent::Do(offer.command),
             Some(Row::Theme(look, _)) => FinderEvent::Theme(look.id.clone()),
             Some(Row::Template(sheet)) => FinderEvent::Template(sheet.template.clone()),
@@ -396,11 +419,11 @@ impl Finder {
             Row::Note(hit) => (
                 SharedString::from(hit.title.clone()),
                 bold(&hit.in_title, None),
-                hit.folder.clone(),
+                self.roots.holding(&hit.path),
                 age(hit.modified),
                 hit.snippet.as_ref(),
             ),
-            Row::Shown(shown, count) => (
+            Row::Shown(shown, _, count) => (
                 row.name().into(),
                 Vec::new(),
                 match shown {
@@ -411,7 +434,7 @@ impl Finder {
                 Formats::get(cx).numbers.write(*count),
                 None,
             ),
-            Row::Folder(_) | Row::NewFolder(_) => (
+            Row::Folder(..) | Row::NewFolder(..) => (
                 row.name().into(),
                 Vec::new(),
                 String::new(),
@@ -562,9 +585,9 @@ impl Row {
     fn name(&self) -> String {
         match self {
             Self::Note(hit) => hit.title.clone(),
-            Self::Shown(shown, _) => shown.name(),
-            Self::Folder(folder) => folder_name(folder),
-            Self::NewFolder(folder) => format!("New folder \u{201c}{folder}\u{201d}"),
+            Self::Shown(_, name, _) => name.clone(),
+            Self::Folder(_, name) => name.clone(),
+            Self::NewFolder(_, folder) => format!("New folder \u{201c}{folder}\u{201d}"),
             Self::Command(offer) if offer.keys.is_empty() => offer.name.to_owned(),
             Self::Command(offer) => format!("{}, {}", offer.name, offer.keys),
             Self::Theme(look, _) => look.name.clone(),
@@ -583,14 +606,6 @@ fn up_or_down(at: usize, by: isize, across: usize, count: usize) -> usize {
         at
     } else {
         (line * across + at % across).min(last)
-    }
-}
-
-/// The top folder has a name of its own, but not one that says what it is.
-fn folder_name(folder: &str) -> String {
-    match folder {
-        "" => "Top folder".to_owned(),
-        folder => folder.to_owned(),
     }
 }
 

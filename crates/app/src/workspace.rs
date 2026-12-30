@@ -44,6 +44,8 @@ use std::time::{Duration, Instant, SystemTime};
 mod columns;
 mod context_menu;
 mod export;
+mod folders;
+mod folders_page;
 mod format_bar;
 mod found;
 mod keeping;
@@ -66,15 +68,21 @@ mod strip;
 mod tabs;
 mod templates;
 mod title_bar;
+mod under_tabs;
 mod versions;
 
+use folders::{Asked, ForFolder};
 pub use pictures::is_picture;
 use templates::is_listed;
+use under_tabs::SortBy;
 
 actions!(
     notanib,
     [
         OpenFolder,
+        RemoveFolder,
+        CollapseFolders,
+        ExpandFolders,
         NewNote,
         Save,
         SaveAs,
@@ -313,6 +321,8 @@ struct Loaded {
 #[derive(Clone, Copy, PartialEq)]
 enum About {
     Folder,
+    /// One was added, removed or found, or a note had to go in another.
+    Folders,
     Settings,
     Theme,
     Shortcuts,
@@ -413,7 +423,10 @@ pub struct Workspace {
     settings: Settings,
     themes: Themes,
     state: State,
-    folder: Option<PathBuf>,
+    folders: folders::Folders,
+    /// The way to add one, in the settings.
+    add_focus: FocusHandle,
+    under_tabs: under_tabs::UnderTabs,
     notes: Vec<NoteEntry>,
     /// Which of them the list shows, in its order.
     listed: Vec<usize>,
@@ -423,7 +436,7 @@ pub struct Workspace {
     /// The rows of the list, when it shows the folders. Empty otherwise.
     tree: Vec<sidebar::Branch>,
     /// The folder the keyboard is on in the list.
-    on_folder: Option<String>,
+    on_folder: Option<PathBuf>,
     /// The menu of what the formatting bar has no room for, and where the
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
@@ -552,7 +565,6 @@ pub struct Workspace {
     notice_focus: FocusHandle,
     /// The message whose buttons have the keyboard.
     in_notice: Option<SharedString>,
-    watching: Option<Task<()>>,
     scanning: Option<Task<()>>,
     reading: Option<Task<()>>,
     #[cfg(test)]
@@ -581,7 +593,8 @@ impl Workspace {
         let mut subscriptions = vec![
             cx.observe_window_appearance(window, |this, window, cx| this.look_again(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
+                this.folders.active = window.is_window_active();
+                if this.folders.active {
                     this.look_again(window, cx);
                     this.reload_settings(window, cx);
                     this.reload_themes(window, cx);
@@ -591,6 +604,7 @@ impl Workspace {
                     }
                     this.look_at_disk(cx);
                 } else {
+                    this.check_folders(cx);
                     this.close_context_menu(window, cx);
                     this.stop_asking(window, cx);
                     this.on_each(|this| this.save(cx));
@@ -624,7 +638,9 @@ impl Workspace {
             paths,
             settings: settings.unwrap_or_default(),
             themes,
-            folder: None,
+            folders: folders::Folders::default(),
+            under_tabs: under_tabs::UnderTabs::default(),
+            add_focus: cx.focus_handle().tab_stop(true),
             notes: Vec::new(),
             listed: Vec::new(),
             held: Vec::new(),
@@ -714,7 +730,6 @@ impl Workspace {
             list_focus: cx.focus_handle().tab_stop(true),
             notice_focus: cx.focus_handle(),
             in_notice: None,
-            watching: None,
             scanning: None,
             reading: None,
             #[cfg(test)]
@@ -723,40 +738,53 @@ impl Workspace {
             _subscriptions: subscriptions,
         };
         window.focus(&this.focus, cx);
+        this.state.settle_folders();
+        if this.has_folders() {
+            this.under_tabs = under_tabs::UnderTabs::from_the_start();
+        }
+        let mut added = None;
         let remembered = std::mem::take(&mut this.state.open);
-        let (folder, open) = match open {
-            Some(path) if path.is_dir() => (Some(path), Open::default()),
-            Some(path) => (path.parent().map(Path::to_owned), Open::only(path)),
-            // A file from before there were tabs has one note.
-            None if remembered.is_empty() => {
-                let note = this.state.note.clone();
-                let open = note.map(Open::only).unwrap_or_default();
-                (this.state.folder.clone(), open)
+        let open = match open {
+            Some(path) if !path.is_dir() => Open::only(path),
+            folder => {
+                added = folder;
+                if remembered.is_empty() {
+                    // A file from before there were tabs has one note.
+                    let note = this.state.note.clone();
+                    note.map(Open::only).unwrap_or_default()
+                } else {
+                    remembered
+                }
             }
-            None => (this.state.folder.clone(), remembered),
         };
-        if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
-            // Show the notes first. The list can follow a moment later.
-            let recovery = &this.paths.recovery;
-            this.state.open = open;
-            // One from before each tab had its own.
-            this.state.open.or_markdown(this.state.source);
-            this.state
-                .open
-                .keep(|note| note.is_file() || recovery::read(recovery, note).is_some());
-            if !this.state.open.is_empty() {
-                this.open_first(window, cx);
-            }
-            this.show_folder(folder, window, cx);
+        let away = this.state.folders.iter().filter(|folder| !folder.is_dir());
+        this.folders.away = away.cloned().collect();
+        // Show the notes first. The list can follow a moment later.
+        let recovery = &this.paths.recovery;
+        this.state.open = open;
+        // One from before each tab had its own.
+        this.state.open.or_markdown(this.state.source);
+        this.state
+            .open
+            .keep(|note| note.is_file() || recovery::read(recovery, note).is_some());
+        if !this.state.open.is_empty() {
+            this.open_first(window, cx);
+        }
+        match added {
+            Some(folder) => this.add_folders(vec![folder], window, cx),
+            None => this.folders_changed(cx),
         }
         this.find_kept(cx);
         this
     }
 
-    /// What a Quick Note has to know.
-    pub fn for_slip(&self) -> (Option<PathBuf>, slip::Wanted) {
+    /// What a Quick Note has to know. The first folder is the one it goes in.
+    pub fn for_slip(&self) -> (Vec<PathBuf>, slip::Wanted) {
         let wanted = slip::Wanted::new(&self.paths, &self.state, &self.settings);
-        (self.folder.clone(), wanted)
+        let first = self.usable_folder();
+        let mut folders = self.folders_here();
+        folders.retain(|folder| Some(folder) != first.as_ref());
+        (first.into_iter().chain(folders).collect(), wanted)
     }
 
     /// Says something went wrong. While the note is in trouble its own notice is
@@ -775,52 +803,11 @@ impl Workspace {
         self.message.take_if(|(it, _)| *it == about).is_some()
     }
 
-    // The folder.
-
-    fn show_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let (sender, mut receiver) = mpsc::unbounded();
-        let watch = cx.background_spawn({
-            let folder = folder.clone();
-            async move {
-                watch::watch(&folder, move |paths| {
-                    let _ = sender.unbounded_send(paths);
-                })
-            }
-        });
-        self.watching = Some(cx.spawn_in(window, async move |this, cx| {
-            let _watch = match watch.await {
-                Ok(watch) => watch,
-                Err(error) => {
-                    // Coming back to the window still checks for changes.
-                    log::warn!("can't watch the folder: {error}");
-                    return;
-                }
-            };
-            while let Some(mut changed) = receiver.next().await {
-                cx.background_executor().timer(SETTLE).await;
-                while let Ok(more) = receiver.try_recv() {
-                    changed = changed.zip(more).map(|(mut changed, more)| {
-                        changed.extend(more);
-                        changed
-                    });
-                }
-                let alive = this.update(cx, |this, cx| this.noticed(changed, cx));
-                if alive.is_err() {
-                    return;
-                }
-            }
-        }));
-        self.folder = Some(folder.clone());
-        self.state.folder = Some(folder);
-        self.remember();
-        self.scan(cx);
-    }
+    // The folders.
 
     fn scan(&mut self, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
-            return;
-        };
-        log::debug!("listing the folder");
+        let folders = self.state.folders.clone();
+        log::debug!("listing the folders");
         #[cfg(test)]
         {
             self.scans += 1;
@@ -828,90 +815,83 @@ impl Workspace {
         let keeper = self.keeper.clone();
         let known = self.links.names().cloned();
         let scan = cx.background_spawn(async move {
-            let has_templates = notanib_core::templates::has_folder(&folder);
-            let notes = store::scan(&folder);
-            let mut names = known;
-            if let Ok(notes) = &notes {
-                keeper.listed(&folder, notes);
-                let now = Names::new(&folder, notes.iter().map(|it| it.path.as_path()));
-                if names.as_deref() != Some(&now) {
-                    names = Some(Arc::new(now));
+            let mut found = Vec::new();
+            let mut away = Vec::new();
+            let mut trouble = None;
+            let mut has_templates = false;
+            for folder in &folders {
+                match store::scan(folder) {
+                    Ok(notes) => {
+                        has_templates |= notanib_core::templates::has_folder(folder);
+                        found.push((folder, notes));
+                    }
+                    Err(error) => {
+                        away.push(folder.clone());
+                        // The list says when one isn't there.
+                        if error.kind() != std::io::ErrorKind::NotFound {
+                            trouble = Some((folder.clone(), store::why(&error)));
+                        }
+                    }
                 }
             }
-            (notes, has_templates, names)
+            for (folder, notes) in &found {
+                keeper.listed(folder, notes, &away);
+            }
+            let mut notes: Vec<NoteEntry> = found.into_iter().flat_map(|(_, it)| it).collect();
+            if folders.len() > 1 {
+                store::sort(&mut notes);
+            }
+            let mut names = known;
+            let now = Names::new(&folders, notes.iter().map(|it| it.path.as_path()));
+            if names.as_deref() != Some(&now) {
+                names = Some(Arc::new(now));
+            }
+            (folders, notes, away, trouble, has_templates, names)
         });
         self.scanning = Some(cx.spawn(async move |this, cx| {
-            let (notes, has_templates, names) = scan.await;
+            let (folders, notes, away, trouble, has_templates, names) = scan.await;
             this.update(cx, |this, cx| {
+                if folders != this.state.folders {
+                    // One came or went, and it is looking again.
+                    return;
+                }
                 if let Some(names) = names {
                     this.set_names(names, cx);
                 }
-                match notes {
-                    Ok(notes) => {
-                        let over = this.over(About::Folder);
-                        let same = has_templates == this.has_templates;
-                        let same = same && this.reading_sheets.is_some();
-                        if notes == this.notes && !over && same {
-                            return;
-                        }
-                        let first = this.notes.is_empty();
-                        this.notes = notes;
-                        this.has_templates = has_templates;
-                        this.read_sheets(cx);
-                        this.sort();
-                        this.relist();
-                        let open = this.current().and_then(|path| this.row_of(path));
-                        if let Some(open) = open.filter(|_| first) {
-                            this.list.scroll_to_item(open, ScrollStrategy::Center);
-                        }
-                        this.read_notes(cx);
-                    }
-                    Err(error) => {
-                        let text = format!("Can't read the folder: {}.", store::why(&error));
-                        this.message = Some((About::Folder, text.into()));
-                    }
+                let over = this.over(About::Folder);
+                let told = trouble.is_some();
+                if let Some((folder, why)) = trouble {
+                    let name = this.name_of(&folder);
+                    let text = format!("Can't read the folder {name}: {why}.");
+                    this.message = Some((About::Folder, text.into()));
                 }
+                let moved = away != this.folders.away;
+                if moved {
+                    let before = std::mem::replace(&mut this.folders.away, away);
+                    this.say_who_is_back(&before, cx);
+                    this.watch_folders(cx);
+                }
+                this.check_folders(cx);
+                let same = has_templates == this.has_templates && !moved && over == told;
+                let same = same && this.reading_sheets.is_some();
+                if notes == this.notes && same {
+                    return;
+                }
+                let first = this.notes.is_empty();
+                this.notes = notes;
+                this.has_templates = has_templates;
+                this.read_sheets(cx);
+                this.sort();
+                this.relist();
+                let open = this.current().and_then(|path| this.row_of(path));
+                if let Some(open) = open.filter(|_| first) {
+                    this.list.scroll_to_item(open, ScrollStrategy::Center);
+                }
+                this.read_notes(cx);
                 cx.notify();
             })
             .ok();
         }));
-    }
-
-    fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Open".into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let folder = match answer.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Err(error)) => {
-                    log::error!("the folder prompt failed: {error}");
-                    None
-                }
-                _ => None,
-            };
-            let Some(folder) = folder else { return };
-            Self::when_put_away(&this, cx, |this, window, cx| {
-                this.close_all(cx);
-                this.notes.clear();
-                this.links = links::Links::default();
-                this.library = Library::default();
-                this.library_read = false;
-                this.past = Past::default();
-                this.past_read = false;
-                this.state.shown = Shown::All;
-                this.drop_search(cx);
-                this.relist();
-                this.show_folder(folder, window, cx);
-                window.focus(&this.focus, cx);
-                cx.notify();
-            })
-            .await;
-        })
-        .detach();
     }
 
     // Unsaved writing from earlier.
@@ -995,7 +975,7 @@ impl Workspace {
         if let Some(note) = &self.note {
             // Its pictures are beside it.
             let folder = note.path.parent().map(Path::to_owned);
-            let root = self.folder.clone();
+            let root = self.root_of(&note.path);
             let around = self.around(&note.path);
             for editor in note.editors() {
                 let (folder, root) = (folder.clone(), root.clone());
@@ -1503,9 +1483,22 @@ impl Workspace {
 
     fn new_note(&mut self, _: &NewNote, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.place_for_new(cx) else {
-            self.open_folder(&OpenFolder, window, cx);
             return;
         };
+        self.say_where_it_went(&folder, cx);
+        self.start_note(folder, window, cx);
+    }
+
+    /// A new note in this folder and no other.
+    fn new_note_in(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.drop_search(cx).is_some() {
+            self.relist();
+        }
+        self.open_folders_to(&folder);
+        self.start_note(folder, window, cx);
+    }
+
+    fn start_note(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let make = cx.background_spawn(async move { store::create(&folder) });
         cx.spawn_in(window, async move |this, cx| {
             let made = make.await;
@@ -1526,21 +1519,24 @@ impl Workspace {
         .detach();
     }
 
-    /// The folder a new note goes in: where the writer is looking, or the top.
+    /// The folder a new note goes in: where the writer is looking, or else the
+    /// one that is chosen for them.
     fn place_for_new(&mut self, cx: &mut Context<Self>) -> Option<PathBuf> {
-        let folder = self.folder.clone()?;
+        let folder = self.folder_for_new(cx)?;
         if self.drop_search(cx).is_some() {
             self.relist();
         }
         Some(match (self.state.view, &self.state.shown) {
             (View::Folders, _) => {
                 let open = self.current().and_then(|path| self.folder_of(path));
-                let inside = self.on_folder.clone().or(open).unwrap_or_default();
+                let inside = self.on_folder.clone().or(open);
+                let inside = inside.filter(|inside| !self.is_away(inside));
+                let inside = inside.unwrap_or(folder);
                 self.open_folders_to(&inside);
-                folder.join(inside)
+                inside
             }
-            (View::Timeline, Shown::Folder(inside)) => folder.join(inside),
-            (View::Bookmarks, _) | (_, Shown::Tag(_)) => {
+            (View::Timeline, Shown::Folder(inside)) if !self.is_away(inside) => inside.clone(),
+            (View::Bookmarks, _) | (_, Shown::Tag(_) | Shown::Folder(_)) => {
                 // It has no bookmark or tag yet, so it wouldn't be in the list.
                 self.show_only(Shown::All, cx);
                 folder
@@ -1575,7 +1571,9 @@ impl Workspace {
             if self.state.view == View::Folders || self.is_template(&path) {
                 self.state.view = View::Folders;
                 self.drop_search(cx);
-                self.open_folders_to(&self.folder_of(&path).unwrap_or_default());
+                if let Some(folder) = self.folder_of(&path) {
+                    self.open_folders_to(&folder);
+                }
                 self.relist();
             } else {
                 self.show_only(Shown::All, cx);
@@ -1665,15 +1663,18 @@ impl Workspace {
                             this.rows.renamed(row(&path), row(&renamed));
                             entry.path = renamed.clone();
                             entry.title = store::title(&renamed);
-                            let folder = this.folder.as_deref();
-                            if let (Some(root), Some(folder)) = (folder, renamed.parent())
+                            let root =
+                                notanib_core::folders::holding(&renamed, &this.state.folders);
+                            let folder = renamed.parent();
+                            if let (Some(root), Some(folder)) = (root, folder)
                                 && let Ok(folder) = folder.strip_prefix(root)
                             {
                                 entry.folder = folder.to_string_lossy().into_owned();
                             }
-                            let folder = entry.folder.clone();
-                            if this.state.view == View::Folders {
-                                this.open_folders_to(&folder);
+                            if this.state.view == View::Folders
+                                && let Some(folder) = folder
+                            {
+                                this.open_folders_to(folder);
                             }
                             this.relist();
                         }
@@ -1756,7 +1757,7 @@ impl Workspace {
     }
 
     fn go_to_list(&mut self, _: &GoToList, window: &mut Window, cx: &mut Context<Self>) {
-        if self.folder.is_none() {
+        if !self.has_folders() {
             return;
         }
         self.bring_list(cx);
@@ -2187,7 +2188,15 @@ impl Render for Workspace {
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
         // One that is about a page is over that page, when there are two.
         let side = notice.as_ref().and_then(|(notice, ..)| notice.side);
-        let mut notice = notice.map(|seen| self.draw_notice(seen, theme, cx));
+        let thin = self.is_thin(window);
+        let margin = if thin { 24. } else { self.bar_margin() };
+        let mut notice = notice.map(|seen| self.draw_notice(seen, margin, theme, cx));
+        // Beside the list there is no room to read it. It goes over the list then,
+        // above what is under that.
+        let above_foot = notice.take_if(|_| thin).map(|notice| {
+            let el = div().absolute().left_0().right_0();
+            el.bottom(px(sidebar::FOOT)).child(notice)
+        });
         let now = self.now;
         let settings = self.settings_page(&mut notice, theme, window, cx);
         // Under the settings, once they are all there, nothing is drawn.
@@ -2234,6 +2243,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .children(page)
+                    .children(above_foot)
                     .children(settings),
             )
             .children(finder.map(|(finder, part, live)| {
@@ -2270,7 +2280,7 @@ impl Workspace {
         // On its way out it is still drawn, sliding under the window's edge. On
         // its way in it is there from the first frame, to take what is typed.
         let out = window.pixel_snap(wide * now.list);
-        let list = if self.folder.is_some() && (out > px(0.) || self.list_shown()) {
+        let list = if self.has_folders() && (out > px(0.) || self.list_shown()) {
             let list = div()
                 .absolute()
                 .top_0()
@@ -2302,7 +2312,7 @@ impl Workspace {
         let link = self.link_line(cx);
         let link = self.link_bars.follow(link, motion::NOTICE, window, cx);
         let link = link.map(|seen| self.link_bar(seen, theme, cx));
-        let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
+        let edge = (self.has_folders() && self.list_shown()).then(|| self.edge(out, cx));
         let (bar, menu) = self.format_bar(theme, window, cx).unzip();
         let whole = if self.narrow { whole } else { whole - out };
         let whole = whole - window.pixel_snap(px(outline::WIDE * now.outline_room));
@@ -2365,6 +2375,13 @@ impl Workspace {
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::toggle_outline))
             .on_action(cx.listener(Self::open_folder))
+            .on_action(cx.listener(Self::manage_folders))
+            .on_action(cx.listener(|this, _: &CollapseFolders, _, cx| this.turn_all(false, cx)))
+            .on_action(cx.listener(|this, _: &ExpandFolders, _, cx| this.turn_all(true, cx)))
+            .on_action(cx.listener(Self::do_for_folder))
+            .on_action(cx.listener(Self::sort_by))
+            .on_action(cx.listener(|this, _: &MoveRowUp, _, cx| this.move_bookmark(-1, cx)))
+            .on_action(cx.listener(|this, _: &MoveRowDown, _, cx| this.move_bookmark(1, cx)))
             .on_action(cx.listener(Self::new_note))
             .on_action(cx.listener(Self::new_from_template))
             .on_action(cx.listener(|this, asked: &StartFrom, window, cx| {
@@ -2610,6 +2627,7 @@ impl Workspace {
                     this.put_back(&PutBack, window, cx);
                 })]
             }
+            None if self.can_put_folder_back() => &[("undo", "Undo", Self::put_folder_back)],
             None if self.made.is_some() && matches!(self.message, Some((About::Template, _))) => {
                 &[("open-made", "Open", Self::open_made)]
             }
@@ -2651,6 +2669,7 @@ impl Workspace {
     fn draw_notice(
         &self,
         (notice, part, live): (Notice, f32, bool),
+        margin: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2697,7 +2716,7 @@ impl Workspace {
             .role(Role::Alert)
             .aria_label(text)
             .py(px(6.))
-            .pl(px(self.bar_margin()))
+            .pl(px(margin))
             .pr(px(14.))
             .child(says);
         let el = turned("ground", alarm, motion::NOTICE, el, move |el, part| {
@@ -2708,17 +2727,24 @@ impl Workspace {
 
     /// Clear of the list when it lies over the page.
     fn bar_margin(&self) -> f32 {
-        if self.narrow && self.list_shown() {
+        if self.narrow && self.list_shown() && self.screen.is_none() {
             self.width + 24.
         } else {
             24.
         }
     }
 
+    /// Whether the list leaves too little of the page for a sentence.
+    fn is_thin(&self, window: &Window) -> bool {
+        let whole = f32::from(window.viewport_size().width);
+        let over = self.narrow && self.list_shown() && self.screen.is_none();
+        over && whole - self.width < 280.
+    }
+
     fn empty_for(&self) -> Option<Empty> {
         if self.note.is_some() || self.opening.is_some() {
             None
-        } else if self.folder.is_none() {
+        } else if !self.has_folders() {
             Some(Empty::Homeless)
         } else if !self.notes.iter().any(is_listed) {
             Some(Empty::Clean)
@@ -2735,27 +2761,22 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let folder = why == Empty::Homeless;
         let (title, text) = match why {
-            Empty::Homeless => (
-                "Somewhere to write",
-                "Your notes are plain text files. They stay in a folder you choose, where other programs can read them too.",
-            ),
+            Empty::Homeless => {
+                let small = window.viewport_size().width < px(480.);
+                return self.first_question(small, theme, cx);
+            }
             Empty::Clean => (
                 "A clean page",
-                "There are no notes in this folder yet. The first one starts here.",
+                "There are no notes here yet. The first one starts here.",
             ),
             Empty::Closed => ("Nothing open", "Pick a note from the list, or start one."),
         };
-        let (id, label, keys) = if folder {
-            ("open", "Open a folder", shortcuts::hint(&OpenFolder, cx))
-        } else {
-            ("start", "New note", shortcuts::hint(&NewNote, cx))
-        };
+        let (id, label, keys) = ("start", "New note", shortcuts::hint(&NewNote, cx));
         let typography = Typography::get(cx);
         let mut view = window.viewport_size();
         view.height -= px(title_bar::HEIGHT);
-        if !folder && self.list_shown() {
+        if self.list_shown() {
             view.width -= px(self.width);
         }
         let page = Page::new(&typography, view, self.quiet, window);
@@ -2796,11 +2817,7 @@ impl Workspace {
                         button(id, label, theme)
                             .text_size(px(15.))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if folder {
-                                    this.open_folder(&OpenFolder, window, cx);
-                                } else {
-                                    this.new_note(&NewNote, window, cx);
-                                }
+                                this.new_note(&NewNote, window, cx);
                             })),
                     )
                     .child(div().text_color(theme.faint).child(keys)),
@@ -2874,6 +2891,8 @@ mod twice_tests;
 #[path = "workspace/organise_tests.rs"]
 mod organise_tests;
 
+#[cfg(test)]
+mod folders_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

@@ -5,13 +5,15 @@ use super::found::FoundPast;
 use super::rows::{Face, Passing, Sign, moved, stroke};
 use super::title_bar::{press, tip, tip_for};
 use super::*;
-use crate::config::View;
+use crate::config::{Dated, View};
 use crate::dates;
 use crate::ease::{Seen, There, appearing, marks};
 use crate::icons::{self, icon};
 use gpui::{
-    BoxShadow, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, hsla, point, relative,
+    BoxShadow, DragMoveEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, hsla,
+    point, relative,
 };
+use notanib_core::folders as folder;
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
@@ -19,7 +21,7 @@ use std::collections::HashSet;
 pub(super) const LEFT: f32 = 22.67;
 pub(super) const RIGHT: f32 = 23.;
 pub(super) const ROW: f32 = 53.;
-const BRANCH: f32 = 39.;
+pub(super) const BRANCH: f32 = 39.;
 /// The row under the list that leads to the settings, and in them back.
 pub(super) const FOOT: f32 = 50.;
 /// How much further in what is in a folder starts.
@@ -55,7 +57,7 @@ type Hit = (PathBuf, Option<Range<usize>>);
 /// A row of the folders.
 pub(super) enum Branch {
     Folder {
-        path: String,
+        path: PathBuf,
         level: usize,
         open: bool,
     },
@@ -63,108 +65,133 @@ pub(super) enum Branch {
         ix: usize,
         level: usize,
     },
+    /// What there is to say in a folder that can't be reached, on two rows. The
+    /// second has the buttons.
+    Away {
+        folder: PathBuf,
+        second: bool,
+    },
 }
 
 impl Workspace {
     // What the list shows.
 
-    /// The folders with the note last changed first, and the notes in each by
-    /// name. Only what is open is in it.
+    /// The writer's folders in their own order. In them the folder with the note
+    /// last changed is first, and the notes are by name. Only what is open is
+    /// in it.
     pub(super) fn grow_tree(&mut self) {
         #[derive(Default)]
         struct Inside<'a> {
-            folders: Vec<&'a str>,
+            folders: Vec<&'a Path>,
             notes: Vec<usize>,
         }
         fn grow(
-            folder: &str,
+            folder: &Path,
             level: usize,
-            inside: &HashMap<&str, Inside>,
-            open: &HashSet<String>,
+            inside: &HashMap<&Path, Inside>,
+            open: &HashSet<&Path>,
             tree: &mut Vec<Branch>,
         ) {
-            let Some(here) = inside.get(folder) else {
+            let open_here = open.contains(folder);
+            tree.push(Branch::Folder {
+                path: folder.to_owned(),
+                level,
+                open: open_here,
+            });
+            let Some(here) = inside.get(folder).filter(|_| open_here) else {
                 return;
             };
             for path in &here.folders {
-                let open_here = open.contains(*path);
-                tree.push(Branch::Folder {
-                    path: (*path).to_owned(),
-                    level,
-                    open: open_here,
-                });
-                if open_here {
-                    grow(path, level + 1, inside, open, tree);
-                }
+                grow(path, level + 1, inside, open, tree);
             }
-            tree.extend(here.notes.iter().map(|ix| Branch::Note { ix: *ix, level }));
+            let notes = here.notes.iter();
+            tree.extend(notes.map(|ix| Branch::Note {
+                ix: *ix,
+                level: level + 1,
+            }));
         }
-        let mut inside: HashMap<&str, Inside> = HashMap::new();
-        let mut known: HashSet<&str> = HashSet::new();
+        let roots: HashSet<&Path> = self.state.folders.iter().map(PathBuf::as_path).collect();
+        let open: HashSet<&Path> = self
+            .state
+            .open_folders
+            .iter()
+            .map(PathBuf::as_path)
+            .collect();
+        let mut inside: HashMap<&Path, Inside> = HashMap::new();
+        let mut known: HashSet<&Path> = HashSet::new();
         for (ix, entry) in self.notes.iter().enumerate() {
-            let mut folder = entry.folder.as_str();
+            let Some(mut folder) = entry.path.parent() else {
+                continue;
+            };
             inside.entry(folder).or_default().notes.push(ix);
-            while !folder.is_empty() && known.insert(folder) {
-                let above = folder.rsplit_once('/').map_or("", |(above, _)| above);
+            while !roots.contains(folder) && known.insert(folder) {
+                let Some(above) = folder.parent() else { break };
                 inside.entry(above).or_default().folders.push(folder);
                 folder = above;
             }
         }
-        let root = self.folder.as_deref().unwrap_or(Path::new(""));
-        let open: HashSet<String> = self
-            .state
-            .open_folders
-            .iter()
-            .filter_map(|open| Some(open.strip_prefix(root).ok()?.to_string_lossy().into_owned()))
-            .collect();
         for (folder, here) in &mut inside {
             // What is closed isn't drawn, so its order can wait.
-            if folder.is_empty() || open.contains(*folder) {
+            if open.contains(folder) {
                 here.notes
                     .sort_by_cached_key(|ix| self.notes[*ix].title.to_lowercase());
             }
         }
         let mut tree = Vec::new();
-        grow("", 0, &inside, &open, &mut tree);
+        for root in &self.state.folders {
+            if !self.is_away(root) {
+                grow(root, 0, &inside, &open, &mut tree);
+                continue;
+            }
+            let open = open.contains(root.as_path());
+            tree.push(Branch::Folder {
+                path: root.clone(),
+                level: 0,
+                open,
+            });
+            if open {
+                tree.extend([false, true].map(|second| Branch::Away {
+                    folder: root.clone(),
+                    second,
+                }));
+            }
+        }
         self.listed = tree
             .iter()
             .filter_map(|branch| match branch {
                 Branch::Note { ix, .. } => Some(*ix),
-                Branch::Folder { .. } => None,
+                _ => None,
             })
             .collect();
         self.tree = tree;
     }
 
     /// Opens a folder and those it is in, so that a note in it can be seen.
-    pub(super) fn open_folders_to(&mut self, folder: &str) {
-        let Some(root) = &self.folder else { return };
-        let mut folder = folder;
-        while !folder.is_empty() {
-            let path = root.join(folder);
-            if !self.state.open_folders.contains(&path) {
-                self.state.open_folders.push(path);
+    pub(super) fn open_folders_to(&mut self, folder: &Path) {
+        let Some(root) = self.root_of(folder) else {
+            return;
+        };
+        for folder in folder.ancestors().take_while(|it| it.starts_with(&root)) {
+            if !self.state.open_folders.iter().any(|open| open == folder) {
+                self.state.open_folders.push(folder.to_owned());
             }
-            folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
         }
     }
 
-    fn turn_folder(&mut self, folder: &str, open: bool, cx: &mut Context<Self>) {
-        let Some(root) = &self.folder else { return };
-        let path = root.join(folder);
-        self.state.open_folders.retain(|other| *other != path);
+    fn turn_folder(&mut self, folder: &Path, open: bool, cx: &mut Context<Self>) {
+        self.state.open_folders.retain(|other| other != folder);
         if open {
-            self.state.open_folders.push(path);
+            self.state.open_folders.push(folder.to_owned());
         }
         self.relist();
         self.remember();
         cx.notify();
     }
 
-    /// The folder a note is in, inside the opened one.
-    pub(super) fn folder_of(&self, path: &Path) -> Option<String> {
+    /// The folder a note is in, if it is in one of ours.
+    pub(super) fn folder_of(&self, path: &Path) -> Option<PathBuf> {
         let entry = self.notes.iter().find(|entry| entry.path == path)?;
-        Some(entry.folder.clone())
+        entry.path.parent().map(Path::to_owned)
     }
 
     /// Which row a note is on.
@@ -260,8 +287,17 @@ impl Workspace {
             None => 0,
         };
         if folders {
+            // There is nothing to be on where a folder that is away says so.
+            let is_row = |row: &usize| !matches!(self.tree[*row], Branch::Away { .. });
+            let next = if by < 0 {
+                (0..=next).rev().find(is_row)
+            } else {
+                (next..=last).find(is_row)
+            };
+            let Some(next) = next else { return };
             self.reveal_row(next, ScrollStrategy::Nearest);
             match &self.tree[next] {
+                Branch::Away { .. } => {}
                 Branch::Folder { path, .. } => {
                     self.on_folder = Some(path.clone());
                     cx.notify();
@@ -357,7 +393,11 @@ impl Workspace {
         if self.tree.is_empty() {
             return;
         }
-        let above = |folder: &str| folder.rsplit_once('/').map(|(above, _)| above.to_owned());
+        let above = |folder: &Path| {
+            let is_top = self.state.folders.iter().any(|root| root == folder);
+            let above = folder.parent().filter(|_| !is_top);
+            above.map(Path::to_owned)
+        };
         let to = match self.folder_row().map(|row| &self.tree[row]) {
             Some(Branch::Folder { path, open, .. }) if *open => {
                 let path = path.clone();
@@ -367,8 +407,7 @@ impl Workspace {
             _ => self
                 .current()
                 .filter(|path| self.row_of(path).is_some())
-                .and_then(|path| self.folder_of(path))
-                .filter(|folder| !folder.is_empty()),
+                .and_then(|path| self.folder_of(path)),
         };
         if to.is_some() {
             self.on_folder = to;
@@ -414,7 +453,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.folder.is_none() {
+        if !self.has_folders() {
             return;
         }
         self.finish_renaming(window, cx);
@@ -695,6 +734,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.hold_bookmark(window, cx);
+        self.light_folders(window, cx);
         self.follow_rows(window, cx);
         let typed = self.search_field.read(cx).text().byte_len() > 0;
         let clear = self
@@ -712,9 +753,10 @@ impl Workspace {
         let down = self.tabs_down(place.side, theme, window, cx);
         // One takes the place of the other from the side.
         let turned = self.turned_to_versions(window, cx);
+        let line = self.under_tabs(place.left, theme, window, cx);
         let inside = match self.versions_in_list(theme, window, cx) {
-            Some(versions) => versions,
-            None => [
+            Some(versions) => versions.into(),
+            None => vec![
                 div()
                     .relative()
                     .flex_none()
@@ -724,6 +766,7 @@ impl Workspace {
                     .child(self.search_row(clear, place, theme, window, cx))
                     .children(along)
                     .into_any_element(),
+                line.unwrap_or_else(|| div().into_any_element()),
                 self.list_of_notes(found, says, more, place, theme, cx)
                     .into_any_element(),
             ],
@@ -966,7 +1009,12 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .ml(px(place.left))
-            .pt(px(6. * (1. - place.side)))
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<columns::Dragged>, _, cx| {
+                    this.drag_bookmark(event, cx);
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &columns::Dragged, _, cx| this.drop_bookmark(cx)))
             // The open note wears the ring, when there is one.
             .when(!chosen, |el| {
                 focus_ring(el, theme)
@@ -1039,31 +1087,70 @@ impl Workspace {
     pub(super) fn face(&self, row: usize, this_year: i64) -> Option<Face> {
         let (ix, level) = match self.tree.get(row) {
             Some(Branch::Folder { path, level, open }) => {
-                let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+                let away = *level == 0 && self.is_away(path);
+                let more = if *level > 0 {
+                    None
+                } else if away {
+                    Some(folders::away_word(path).into())
+                } else {
+                    // Only one that isn't alone with its name says where it is.
+                    let alone = !folder::has_namesake(path, &self.state.folders);
+                    let home = dirs::home_dir();
+                    (!alone).then(|| folder::place(path, home.as_deref()).into())
+                };
                 return Some(Face {
                     sign: Some(Sign::Folder { open: *open }),
-                    title: name.into(),
-                    day: None,
+                    title: folder::name(path).into(),
+                    day: more,
                     left: LEFT + STEP * *level as f32,
                     height: BRANCH,
                     open: false,
                     beside: 0.,
+                    away,
+                    lit: self.light_on(path),
+                });
+            }
+            Some(Branch::Away { folder, second }) => {
+                let title = if *second {
+                    String::new()
+                } else {
+                    folders::how_back(folder)
+                };
+                return Some(Face {
+                    sign: Some(Sign::Words),
+                    title: title.into(),
+                    day: None,
+                    left: LEFT + 20.,
+                    height: BRANCH,
+                    open: false,
+                    beside: 0.,
+                    away: false,
+                    lit: 0.,
                 });
             }
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
             None => (*self.listed.get(row)?, None),
         };
         let entry = self.notes.get(ix)?;
+        let created =
+            self.state.view == View::Timeline && self.state.timeline_date == Dated::Created;
+        let date = if created {
+            entry.created
+        } else {
+            entry.modified
+        };
         Some(Face {
             sign: level.map(|_| Sign::Note),
             title: entry.title.clone().into(),
             day: level
                 .is_none()
-                .then(|| dates::day(entry.modified, this_year, self.settings.date_format).into()),
+                .then(|| dates::day(date, this_year, self.settings.date_format).into()),
             left: level.map_or(LEFT, |level| LEFT + 2. + STEP * level as f32),
             height: height(level.is_some()),
             open: self.current() == Some(entry.path.as_path()),
             beside: self.columns.marks.part(|path| *path == entry.path),
+            away: false,
+            lit: 0.,
         })
     }
 
@@ -1077,6 +1164,13 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let keyboard = self.list_focus.is_focused(window);
         let face = self.face(row, this_year)?;
+        if let Some(Branch::Away { folder, second }) = self.tree.get(row) {
+            let el = div().id(self.rows.id(row)).cursor_default();
+            let folder = second.then_some(folder);
+            let buttons = folder.map(|folder| self.away_buttons(folder, theme, cx));
+            let el = face.show(el, false, None, theme).children(buttons);
+            return Some(el.into_any_element());
+        }
         let el = div()
             .id(self.rows.id(row))
             .cursor_pointer()
@@ -1097,22 +1191,53 @@ impl Workspace {
             Some(Branch::Folder { path, level, open }) => {
                 let (path, open) = (path.clone(), *open);
                 let on = keyboard && self.on_folder.as_ref() == Some(&path);
+                let key = rows::key("folder", &path.as_os_str());
+                let warm = self.warm_row == Some(key) && !cx.has_active_drag();
+                let part = self.columns.warm.part(|row| *row == key);
+                let (asked, pointed) = (path.clone(), path.clone());
+                let more = (warm || part > 0.).then(|| {
+                    let more = press("folder-menu", "More", theme)
+                        .px(px(6.))
+                        .h(px(28.))
+                        .tooltip(tip("More", String::new(), theme))
+                        .child(icon(&icons::MORE, theme.soft))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(at) = pressed(event) {
+                                this.show_folder_menu(&pointed, at, window, cx);
+                            }
+                        }));
+                    (part, unless(warm, more).into_any_element())
+                });
                 let el = el
                     .role(Role::TreeItem)
                     .aria_label(face.title.clone())
                     .aria_level(level + 1)
                     .aria_expanded(open)
                     .when(on, |el| el.aria_active_descendant())
+                    .when_some(face.day.clone(), |el, more| el.aria_description(more))
                     .child(ring(on))
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        this.warm_to(key, *on, cx);
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.show_folder_menu(&asked, event.position, window, cx);
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.on_folder = None;
                         this.turn_folder(&path, !open, cx);
                     }));
                 return Some(
-                    face.show(el, self.rows.stroked(), None, theme)
+                    face.show(el, self.rows.stroked(), more, theme)
                         .into_any_element(),
                 );
             }
+            Some(Branch::Away { .. }) => return None,
             Some(Branch::Note { ix, level }) => (*ix, Some(*level)),
             None => (*self.listed.get(row)?, None),
         };
@@ -1126,10 +1251,12 @@ impl Workspace {
             let el = face.frame(el, self.rows.stroked(), theme);
             return Some(el.child(field).into_any_element());
         }
-        let says = match (&face.day, entry.folder.as_str()) {
-            (Some(day), "") => day.to_string(),
-            (Some(day), folder) => format!("{day}, in {folder}"),
-            (None, _) => String::new(),
+        let says = match &face.day {
+            Some(day) => match self.roots().holding(&entry.path) {
+                folder if folder.is_empty() => day.to_string(),
+                folder => format!("{day}, in {folder}"),
+            },
+            None => String::new(),
         };
         let path = entry.path.clone();
         let key = rows::key("row", &path.as_os_str());
@@ -1170,14 +1297,10 @@ impl Workspace {
             })
             .aria_selected(open)
             .when(on, |el| el.aria_active_descendant())
+            .when(self.is_in_hand(&path), |el| el.opacity(0.35))
             .child(ring(on))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                if *on {
-                    this.warm_row = Some(key);
-                } else if this.warm_row == Some(key) {
-                    this.warm_row = None;
-                }
-                cx.notify();
+                this.warm_to(key, *on, cx);
             }))
             .on_drag(dragged, |dragged, at, _, cx| {
                 columns::ghost(dragged, at, cx)
@@ -1204,6 +1327,40 @@ impl Workspace {
     }
 }
 
+/// The rows of the lists.
+impl Workspace {
+    fn warm_to(&mut self, key: u64, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.warm_row = Some(key);
+        } else if self.warm_row == Some(key) {
+            self.warm_row = None;
+        }
+        cx.notify();
+    }
+
+    /// What can be done about a folder that is away.
+    fn away_buttons(&self, folder: &Path, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let act = |id: &'static str, name: &'static str, what| {
+            let folder = folder.to_owned();
+            self.say_button(id, name, None, theme)
+                .h(px(28.))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let folder = folder.clone();
+                    this.do_for_folder(&ForFolder { folder, what }, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .left(px(LEFT + 20.))
+            .top(px(4.))
+            .flex()
+            .gap(px(8.))
+            .child(act("find-folder", "Find Folder\u{2026}", Asked::Find))
+            .child(act("remove-folder", "Remove", Asked::Remove))
+            .into_any_element()
+    }
+}
+
 /// How high a row is, in the folders or among the notes by date.
 pub(super) fn height(tree: bool) -> f32 {
     if tree { BRANCH } else { ROW }
@@ -1222,6 +1379,10 @@ impl Face {
             .pr(px(RIGHT))
             .text_size(px(if self.height == ROW { 16. } else { 15. }))
             .line_height(px(24.));
+        if self.lit > 0. {
+            let tint = theme.accent.opacity(0.18 * self.lit);
+            el = el.child(div().absolute().inset_0().bg(tint));
+        }
         if self.open && stroked {
             el = el.child(stroke(self.height, theme.accent));
         }
@@ -1246,6 +1407,7 @@ impl Face {
                 el.child(turn)
                     .child(div().ml(px(8.)).child(icon(&icons::FOLDER, theme.soft)))
             }
+            Some(Sign::Words) => el,
             Some(Sign::Note) => el.child(icon(&icons::NOTE, theme.soft).mr(px(10.))),
             None => el.child(
                 div()
@@ -1269,6 +1431,16 @@ impl Face {
         theme: Theme,
     ) -> E {
         let folder = matches!(self.sign, Some(Sign::Folder { .. }));
+        if self.sign == Some(Sign::Words) {
+            let words = div()
+                .text_size(px(13.5))
+                .line_height(px(18.))
+                .text_color(theme.soft)
+                .line_clamp(2)
+                .child(self.title.clone());
+            return self.frame(el, stroked, theme).child(words);
+        }
+        let away = self.away;
         let el = self.frame(el, stroked, theme).child(
             div()
                 // A name of only spaces would leave nothing to click but the row.
@@ -1276,6 +1448,7 @@ impl Face {
                 .min_w_0()
                 .ml(px(if folder { 8. } else { 0. }))
                 .truncate()
+                .when(away, |el| el.text_color(theme.soft))
                 .child(self.title),
         );
         let day = self.day.map(|day| {

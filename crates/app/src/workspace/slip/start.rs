@@ -76,10 +76,10 @@ impl Slip {
     /// Finds out what there is to start from, and starts from the writer's own
     /// choice unless words are waiting.
     pub(super) fn read_templates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let root = self.folder.clone();
+        let roots = self.folders.clone();
         let order = self.wanted.order.clone();
         let read = cx.background_spawn(async move {
-            let mut all = templates::list(&root);
+            let mut all = templates::list(&roots);
             order::arrange(&mut all, &order);
             all
         });

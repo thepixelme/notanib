@@ -20,6 +20,8 @@ pub struct NoteEntry {
     /// The folder it is in, relative to the opened one. Empty at the top.
     pub folder: String,
     pub modified: SystemTime,
+    /// When its file was made, which a save doesn't change.
+    pub created: SystemTime,
     pub len: u64,
     /// A sync service has only its name here. Reading it would download it.
     pub elsewhere: bool,
@@ -75,6 +77,7 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
                     title: title(&path),
                     folder: relative.to_string_lossy().into_owned(),
                     modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    created: created(&metadata),
                     len: metadata.len(),
                     elsewhere: is_elsewhere(&metadata),
                     path,
@@ -84,6 +87,12 @@ pub fn scan(root: &Path) -> io::Result<Vec<NoteEntry>> {
     }
     sort(&mut notes);
     Ok(notes)
+}
+
+/// When a file was made. A disk that doesn't know says when it was changed.
+fn created(metadata: &fs::Metadata) -> SystemTime {
+    let created = metadata.created().or_else(|_| metadata.modified());
+    created.unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 fn is_elsewhere(metadata: &fs::Metadata) -> bool {
@@ -531,12 +540,43 @@ pub fn move_to(path: &Path, root: &Path, folder: &str) -> io::Result<PathBuf> {
     if path.parent() == Some(&target) {
         return Ok(path.to_owned());
     }
+    if !root.is_dir() {
+        // It would be made where a disk that is away belongs.
+        return Err(io::ErrorKind::NotFound.into());
+    }
     fs::create_dir_all(&target)?;
     target.push(name);
-    rename_without_replacing(path, &target)?;
+    match rename_without_replacing(path, &target) {
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => carry(path, &target)?,
+        done => done?,
+    }
     sync_folder(&target);
     sync_folder(path);
     Ok(target)
+}
+
+/// Moves a file to another disk. It is there as a whole before it is gone here,
+/// and it is only gone here if nobody wrote in it meanwhile.
+fn carry(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let before = Stamp::read(from)?;
+    let temporary = Temporary::create(to)?;
+    io::copy(&mut File::open(from)?, &mut &temporary.file)?;
+    temporary.keep_metadata(from)?;
+    let times = fs::FileTimes::new().set_modified(before.modified);
+    let _ = temporary.file.set_times(times);
+    temporary.file.sync_all()?;
+    if Stamp::read(from)? != before {
+        return Err(io::Error::other("another program is writing in it"));
+    }
+    rename_without_replacing(&temporary.path, to)?;
+    std::mem::forget(temporary);
+    fs::remove_file(from).inspect_err(|_| {
+        // Two of it would be worse than one in the old place.
+        let _ = fs::remove_file(to);
+    })
 }
 
 /// Takes a note back out of the trash. Never replaces another file.
@@ -645,6 +685,33 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"\xfftwo");
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
         assert!(put(&folder.path().join("gone/a.pdf"), b"one").is_err());
+    }
+
+    #[test]
+    fn a_note_goes_to_another_disk_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.md"), dir.path().join("b.md"));
+        fs::write(&from, "\u{feff}one\r\n").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(5000);
+        File::options()
+            .write(true)
+            .open(&from)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        fs::write(&to, "another").unwrap();
+        let taken = carry(&from, &to).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(names(dir.path()), ["a.md", "b.md"]);
+        fs::remove_file(&to).unwrap();
+        carry(&from, &to).unwrap();
+        assert_eq!(names(dir.path()), ["b.md"]);
+        assert_eq!(fs::read(&to).unwrap(), "\u{feff}one\r\n".as_bytes());
+        assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), old);
+        // Never makes the folder that a disk belongs in.
+        let away = dir.path().join("away");
+        assert!(move_to(&to, &away, "in").is_err());
+        assert!(to.exists() && !away.exists());
     }
 
     #[test]

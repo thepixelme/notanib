@@ -200,9 +200,9 @@ impl Library {
     }
 
     /// The notes by what links call them.
-    pub fn names(&self, root: &Path) -> Names {
+    pub fn names(&self, roots: &[impl AsRef<Path>]) -> Names {
         Names::new(
-            root,
+            roots,
             self.pages.iter().map(|page| page.entry.path.as_path()),
         )
     }

@@ -11,7 +11,7 @@ use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
 use notanib_core::library::Hit;
-use notanib_core::{templates, trash};
+use notanib_core::trash;
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
@@ -85,8 +85,8 @@ pub(super) struct OpenFinder {
 pub(super) struct Trashed {
     now: PathBuf,
     pub(super) was: PathBuf,
-    /// It had a bookmark.
-    marked: bool,
+    /// It had a bookmark, in this place.
+    marked: Option<usize>,
     template: bool,
 }
 
@@ -185,18 +185,20 @@ impl Workspace {
             View::Folders => return self.grow_tree(),
             View::Bookmarks => {
                 let marked: HashSet<&PathBuf> = self.state.bookmarks.iter().collect();
-                self.listed = all
+                let mut listed: Vec<usize> = all
                     .filter(|ix| marked.contains(&self.notes[*ix].path))
                     .collect();
+                self.sort_listed(&mut listed);
+                self.listed = listed;
                 return;
             }
             View::Timeline => {}
         }
         let all = all.filter(|ix| is_listed(&self.notes[*ix]));
-        self.listed = match &self.state.shown {
+        let mut listed: Vec<usize> = match &self.state.shown {
             Shown::All => all.collect(),
             Shown::Folder(folder) => all
-                .filter(|ix| is_inside(&self.notes[*ix].folder, folder))
+                .filter(|ix| self.notes[*ix].path.starts_with(folder))
                 .collect(),
             Shown::Tag(tag) => {
                 let tagged: HashSet<_> = self.library.tagged(tag).into_iter().collect();
@@ -204,6 +206,8 @@ impl Workspace {
                     .collect()
             }
         };
+        self.sort_listed(&mut listed);
+        self.listed = listed;
     }
 
     /// Where a note is in the list.
@@ -227,16 +231,36 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Every folder with a note in it or under it.
-    fn folders(&self) -> Vec<String> {
+    /// Every folder in ours with a note in it or under it.
+    pub(super) fn folders_inside(&self) -> Vec<PathBuf> {
         let mut folders = BTreeSet::new();
         for entry in &self.notes {
-            let mut folder = entry.folder.as_str();
-            while !folder.is_empty() && folders.insert(folder.to_owned()) {
-                folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
+            let mut deep = Path::new(&entry.folder).iter().count();
+            let mut folder = entry.path.parent();
+            while let Some(one) = folder.filter(|_| deep > 0)
+                && !folders.contains(one)
+            {
+                folders.insert(one.to_owned());
+                folder = one.parent();
+                deep -= 1;
             }
         }
         folders.into_iter().collect()
+    }
+
+    /// Those, and ours, with what they are called. Ours come before what is in
+    /// them.
+    fn folders(&self) -> Vec<(PathBuf, String)> {
+        let roots = self.roots();
+        let inside = self.folders_inside();
+        let mut all = Vec::new();
+        for root in self.folders_here() {
+            let inside = inside.iter().filter(|it| it.starts_with(&root));
+            let inside = inside.map(|it| (it.clone(), roots.says(it)));
+            all.push((root.clone(), roots.says(&root)));
+            all.extend(inside);
+        }
+        all
     }
 
     // The finder.
@@ -258,7 +282,7 @@ impl Workspace {
     }
 
     fn find_for(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
-        if self.folder.is_none() {
+        if !self.has_folders() {
             return;
         }
         let mut open: Vec<&Path> = self.notes_shown().map(|note| note.path.as_path()).collect();
@@ -309,35 +333,49 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.folder.is_none() {
+        if !self.has_folders() {
             return;
         }
         let count = self.notes.iter().filter(|entry| is_listed(entry)).count();
-        let mut all = vec![(Shown::All, count)];
+        let mut all = vec![(Shown::All, "All notes".to_owned(), count)];
         let folders = self.folders().into_iter();
-        let folders = folders.filter(|folder| !templates::is_for_templates(folder));
-        all.extend(folders.map(|folder| {
-            let inside = |entry: &&NoteEntry| is_inside(&entry.folder, &folder);
+        let folders = folders
+            .filter(|(folder, name)| !name.is_empty() && !self.is_template(&folder.join("note")));
+        all.extend(folders.map(|(folder, name)| {
+            let inside = |entry: &&NoteEntry| entry.path.starts_with(&folder) && is_listed(entry);
             let count = self.notes.iter().filter(inside).count();
-            (Shown::Folder(folder), count)
+            (Shown::Folder(folder), name, count)
         }));
         let tags = self.library.tags().into_iter();
-        all.extend(tags.map(|(tag, count)| (Shown::Tag(tag), count)));
+        all.extend(tags.map(|(tag, count)| {
+            let name = format!("#{tag}");
+            (Shown::Tag(tag), name, count)
+        }));
         self.open_finder(Kind::Shown(all), window, cx);
     }
 
     pub(super) fn move_note(&mut self, _: &MoveNote, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
         let title = store::title(&note.path);
-        let here = self
-            .notes
-            .iter()
-            .find(|entry| entry.path == note.path)
-            .map(|entry| entry.folder.clone());
+        let here = note.path.parent().map(Path::to_owned);
+        let root = self.root_of(&note.path).or_else(|| self.usable_folder());
+        let Some(root) = root.filter(|root| !self.is_away(root)) else {
+            return;
+        };
         let mut folders = self.folders();
-        folders.insert(0, String::new());
-        folders.retain(|folder| Some(folder) != here.as_ref());
-        self.open_finder(Kind::Move { title, folders }, window, cx);
+        if let [(_, top), ..] = folders.as_mut_slice()
+            && top.is_empty()
+        {
+            // It has a name, but not one that says what it is.
+            "Top folder".clone_into(top);
+        }
+        folders.retain(|(folder, _)| Some(folder) != here.as_ref());
+        let kind = Kind::Move {
+            title,
+            folders,
+            root,
+        };
+        self.open_finder(kind, window, cx);
     }
 
     /// The palette: everything that can be done now, by name.
@@ -355,7 +393,7 @@ impl Workspace {
             .is_some_and(|note| note.editor.read(cx).is_at_link());
         let can = |command: &&Command| match command.needs {
             Needs::Nothing => command.id != "settings" || self.screen.is_none(),
-            Needs::Folder => self.folder.is_some(),
+            Needs::Folder => self.has_folders(),
             Needs::Note => self.note.is_some(),
             Needs::Words => styles.as_ref().is_some_and(|styles| styles.selected),
             Needs::Table => styles.as_ref().is_some_and(|styles| styles.table),
@@ -437,8 +475,18 @@ impl Workspace {
         };
         let ahead = self.ahead(cx);
         let library = self.library_read.then(|| self.library.clone());
-        let finder =
-            cx.new(|cx| Finder::new(kind, library, ahead, spot == Spot::Beside, window, cx));
+        let roots = self.roots();
+        let finder = cx.new(|cx| {
+            Finder::new(
+                kind,
+                roots,
+                library,
+                ahead,
+                spot == Spot::Beside,
+                window,
+                cx,
+            )
+        });
         window.focus(&finder.focus_handle(cx), cx);
         let events = cx.subscribe_in(&finder, window, Self::finder_said);
         self.finder = Some(OpenFinder {
@@ -547,7 +595,7 @@ impl Workspace {
                 self.show_only(shown.clone(), cx);
                 self.go_to_list(&GoToList, window, cx);
             }
-            FinderEvent::Move(folder) => self.move_to(folder.clone(), window, cx),
+            FinderEvent::Move(folder) => self.move_to(folder, window, cx),
             FinderEvent::Do(command) => self.carry_out(command, window, cx),
             FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
             FinderEvent::Theme(id) => self.use_theme(id, window, cx),
@@ -569,7 +617,9 @@ impl Workspace {
             match self.state.view {
                 View::Timeline => self.show_only(Shown::All, cx),
                 View::Folders => {
-                    self.open_folders_to(&self.folder_of(path).unwrap_or_default());
+                    if let Some(folder) = self.folder_of(path) {
+                        self.open_folders_to(&folder);
+                    }
                     self.relist();
                 }
                 View::Bookmarks => {}
@@ -986,13 +1036,14 @@ impl Workspace {
 
     // Moving and throwing away.
 
-    fn move_to(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(note), Some(root)) = (&self.note, self.folder.clone()) else {
+    fn move_to(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(note), Some(root)) = (&self.note, self.root_of(folder)) else {
             return;
         };
         let path = note.path.clone();
-        let place = Change::Folder { root, folder };
-        self.change_place(path, place, window, cx);
+        let folder = folder.strip_prefix(&root).unwrap_or(folder);
+        let folder = folder.to_string_lossy().into_owned();
+        self.change_place(path, Change::Folder { root, folder }, window, cx);
     }
 
     /// Puts the open note in the system's trash, once its words are in its file.
@@ -1167,6 +1218,9 @@ impl Workspace {
     }
 
     pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
+        if self.can_put_folder_back() {
+            return self.put_folder_back(window, cx);
+        }
         self.bring_back(true, window, cx);
     }
 
@@ -1190,8 +1244,9 @@ impl Workspace {
                 this.over(About::Trash);
                 match result {
                     Ok(()) => {
-                        if trashed.marked && !this.state.bookmarks.contains(&was) {
-                            this.state.bookmarks.push(was.clone());
+                        let marks = &mut this.state.bookmarks;
+                        if let Some(at) = trashed.marked.filter(|_| !marks.contains(&was)) {
+                            marks.insert(at.min(marks.len()), was.clone());
                         }
                         // A template is managed, not written in.
                         if open && !trashed.template {
@@ -1223,11 +1278,4 @@ impl Workspace {
         let told = matches!(self.message, Some((About::Trash, _)));
         told && self.trashed.as_ref().is_some_and(|it| it.template)
     }
-}
-
-/// Whether a folder is another one or somewhere in it.
-pub(super) fn is_inside(folder: &str, outer: &str) -> bool {
-    folder
-        .strip_prefix(outer)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }

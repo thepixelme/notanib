@@ -71,7 +71,7 @@ impl Workspace {
         }
         self.open_screen(Kind::General, window, cx);
         let text = self.text_on_screen(Some(&note), cx);
-        let root = self.folder.clone();
+        let root = self.root_of(&note);
         let theme = self.themes.at(gpui::WindowAppearance::Light);
         let title = store::title(&note);
         let read = cx.background_spawn({

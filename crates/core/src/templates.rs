@@ -4,6 +4,7 @@
 //! of its own, and they become files when someone first changes one.
 
 use crate::store::{self, LoadError, NoteEntry};
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::ops::Range;
@@ -164,6 +165,8 @@ pub struct Template {
     pub folder: String,
     /// None for one of ours that isn't a file yet.
     pub path: Option<PathBuf>,
+    /// Another folder of notes has one that is called the same.
+    pub is_twin: bool,
 }
 
 impl Template {
@@ -175,8 +178,12 @@ impl Template {
     }
 
     /// What it goes by where one is remembered: its file, inside the folder for
-    /// templates. One of ours has it before there is a file.
+    /// templates. One of ours has it before there is a file. The second of a name
+    /// goes by its whole path.
     pub fn key(&self) -> String {
+        if let Some(path) = self.path.as_deref().filter(|_| self.is_twin) {
+            return path.to_string_lossy().into_owned();
+        }
         let file = self.path.as_deref().and_then(Path::file_name);
         let file = file.map_or_else(
             || format!("{}.md", self.name),
@@ -212,6 +219,7 @@ pub fn among<'a>(notes: impl Iterator<Item = &'a NoteEntry>, has_folder: bool) -
                 .map_or("", |(_, inside)| inside)
                 .to_owned(),
             path: Some(entry.path.clone()),
+            is_twin: false,
         })
         .collect();
     if all.is_empty() && !has_folder {
@@ -220,6 +228,7 @@ pub fn among<'a>(notes: impl Iterator<Item = &'a NoteEntry>, has_folder: bool) -
                 name: name.to_owned(),
                 folder: String::new(),
                 path: None,
+                is_twin: false,
             })
             .into();
     }
@@ -231,20 +240,30 @@ pub fn among<'a>(notes: impl Iterator<Item = &'a NoteEntry>, has_folder: bool) -
             it.path.clone(),
         )
     });
+    let mut known = HashSet::new();
+    for one in &mut all {
+        one.is_twin = !known.insert(one.key());
+    }
     all
 }
 
-/// All the templates there are, read from their folder alone.
-pub fn list(root: &Path) -> Vec<Template> {
-    let folder = folder(root, TEMPLATES);
-    let is_there = folder.is_dir();
-    let mut notes = store::scan(&folder).unwrap_or_default();
-    for note in &mut notes {
-        note.folder = if note.folder.is_empty() {
-            TEMPLATES.to_owned()
-        } else {
-            format!("{TEMPLATES}/{}", note.folder)
-        };
+/// All the templates there are in some folders of notes, read from their folders
+/// for templates alone.
+pub fn list(roots: &[impl AsRef<Path>]) -> Vec<Template> {
+    let mut is_there = false;
+    let mut notes = Vec::new();
+    for root in roots {
+        let folder = folder(root.as_ref(), TEMPLATES);
+        is_there |= folder.is_dir();
+        let mut found = store::scan(&folder).unwrap_or_default();
+        for note in &mut found {
+            note.folder = if note.folder.is_empty() {
+                TEMPLATES.to_owned()
+            } else {
+                format!("{TEMPLATES}/{}", note.folder)
+            };
+        }
+        notes.extend(found);
     }
     among(notes.iter(), is_there)
 }
@@ -281,20 +300,24 @@ pub fn to_change(root: &Path, name: &str) -> io::Result<PathBuf> {
     titled(&folder, name).ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
-/// The folder for templates, with ours in it if there was none.
-fn ready(root: &Path) -> io::Result<PathBuf> {
+/// The folder for templates. `is_first` if there is none in any folder of notes:
+/// then ours go in it.
+fn ready(root: &Path, is_first: bool) -> io::Result<PathBuf> {
     let folder = folder(root, TEMPLATES);
     if folder.is_dir() {
         Ok(folder)
-    } else {
+    } else if is_first {
         write_built_in(root)
+    } else {
+        fs::create_dir(&folder)?;
+        Ok(folder)
     }
 }
 
 /// Keeps a text as a template. Beside the first one ours are written too, or
 /// they would seem to be gone.
-pub fn keep(root: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
-    store::create_with(&ready(root)?, name, |_| text.to_owned())
+pub fn keep(root: &Path, name: &str, text: &str, is_first: bool) -> io::Result<PathBuf> {
+    store::create_with(&ready(root, is_first)?, name, |_| text.to_owned())
 }
 
 /// Makes another like this one, beside it. `text` is what it says on screen, if
@@ -304,7 +327,7 @@ pub fn copy(root: &Path, one: &Template, text: Option<String>) -> Result<PathBuf
     let beside = one.path.as_deref().and_then(Path::parent);
     let folder = match beside {
         Some(folder) => folder.to_owned(),
-        None => ready(root).map_err(LoadError::Io)?,
+        None => ready(root, true).map_err(LoadError::Io)?,
     };
     let name = format!("{} copy", one.name);
     store::create_with(&folder, &name, |_| text.clone()).map_err(LoadError::Io)
@@ -398,11 +421,11 @@ mod tests {
         assert_eq!(all[1].text().unwrap(), "theirs");
         assert_eq!(all[2].text().unwrap(), BUILT_IN[2].1);
         // Two of the same name are both kept.
-        let second = keep(dir.path(), "Meeting", "mine").unwrap();
+        let second = keep(dir.path(), "Meeting", "mine", true).unwrap();
         assert_eq!(second, dir.path().join(TEMPLATES).join("Meeting 2.md"));
         // The first one someone keeps doesn't take the place of ours.
         let dir = tempfile::tempdir().unwrap();
-        keep(dir.path(), "Trip", "mine").unwrap();
+        keep(dir.path(), "Trip", "mine", true).unwrap();
         let count = fs::read_dir(dir.path().join(TEMPLATES)).unwrap().count();
         assert_eq!(count, 4);
     }
@@ -427,7 +450,7 @@ mod tests {
     fn every_template_has_a_key() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let keys = |root| list(root).iter().map(Template::key).collect::<Vec<_>>();
+        let keys = |root| list(&[root]).iter().map(Template::key).collect::<Vec<_>>();
         // Ours, before and after they are files.
         let ours = ["Journal.md", "Meeting.md", "Project.md"];
         assert_eq!(keys(root), ours);
@@ -443,6 +466,22 @@ mod tests {
         assert_eq!(keys(root)[3], "Work/Plan.md");
         fs::remove_file(path).unwrap();
         assert_eq!(keys(root), ["Journal.md", "Project.md", "Work/Plan.md"]);
+    }
+
+    #[test]
+    fn templates_of_several_folders_are_one_list() {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let roots: Vec<_> = dirs.iter().map(tempfile::TempDir::path).collect();
+        assert_eq!(list(&roots).len(), 3);
+        keep(roots[0], "Trip", "a", false).unwrap();
+        keep(roots[1], "Trip", "b", false).unwrap();
+        keep(roots[1], "Meal", "c", false).unwrap();
+        // Ours only come where there was nothing at all.
+        let all = list(&roots);
+        let names: Vec<_> = all.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!(names, ["Meal", "Trip", "Trip"]);
+        assert_eq!(all[1].key(), "Trip.md");
+        assert_ne!(all[1].key(), all[2].key());
     }
 
     #[test]

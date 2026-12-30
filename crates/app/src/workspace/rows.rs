@@ -25,12 +25,20 @@ pub(super) struct Face {
     pub open: bool,
     /// How much of a stroke it has for being on the other page.
     pub beside: f32,
+    /// A folder that can't be reached.
+    pub away: bool,
+    /// How much of a light is on a folder that was just added.
+    pub lit: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Sign {
-    Folder { open: bool },
+    Folder {
+        open: bool,
+    },
     Note,
+    /// No row of its own, but something said under one.
+    Words,
 }
 
 /// A row as the last frame had it. Tops are from the start of the list.
@@ -567,7 +575,10 @@ impl Workspace {
             let tree = !self.tree.is_empty();
             let keys = if tree {
                 let row = |branch: &sidebar::Branch| match branch {
-                    sidebar::Branch::Folder { path, .. } => key("folder", path),
+                    sidebar::Branch::Folder { path, .. } => key("folder", &path.as_os_str()),
+                    sidebar::Branch::Away { folder, second } => {
+                        key("away", &(folder.as_os_str(), second))
+                    }
                     sidebar::Branch::Note { ix, .. } => note(ix),
                 };
                 self.tree.iter().map(row).collect()
@@ -788,6 +799,8 @@ mod tests {
             height: ROW,
             open: false,
             beside: 0.,
+            away: false,
+            lit: 0.,
         };
         let drawn = |(ix, key): (usize, &u64)| Drawn {
             key: *key,

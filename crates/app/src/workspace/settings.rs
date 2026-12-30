@@ -78,6 +78,8 @@ type Choice<T> = (&'static str, &'static Icon, T);
 pub(super) enum Kind {
     /// What is about the app and not about notes.
     General,
+    /// Where the notes are.
+    Folders,
     Appearance,
     Editing,
     Templates,
@@ -85,8 +87,9 @@ pub(super) enum Kind {
     Shortcuts,
 }
 
-const KINDS: [Choice<Kind>; 6] = [
+const KINDS: [Choice<Kind>; 7] = [
     ("General", &icons::SLIDERS, Kind::General),
+    ("Folders", &icons::FOLDER, Kind::Folders),
     ("Appearance", &icons::DROP, Kind::Appearance),
     ("Editing", &icons::PENCIL, Kind::Editing),
     ("Templates", &icons::SHEETS, Kind::Templates),
@@ -421,6 +424,8 @@ impl Workspace {
     ) -> gpui::Stateful<gpui::Div> {
         Self::screen_keys(el, cx)
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(Self::open_folder))
+            .on_action(cx.listener(Self::manage_folders))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
                 this.close_settings(&CloseSettings, window, cx);
                 this.search_notes(&SearchNotes, window, cx);
@@ -521,6 +526,10 @@ impl Workspace {
             Some(_) if !self.is_original() => Some("Use the original settings"),
             _ => None,
         };
+        if live {
+            self.focus_folders(window, cx);
+        }
+        self.light_folders(window, cx);
         self.lay_rows(
             Parts::new(window.viewport_size().width.into()).width,
             window,
@@ -542,10 +551,46 @@ impl Workspace {
             shown.extend(seen.map(|(_, part, live)| (name, one, part, live)));
         }
         let mut options = options;
+        // In the smallest windows every row counts.
+        let above_head = if parts.column.is_some() { 28. } else { 12. };
+        let head = shown.iter().find(|(_, one, ..)| *one == Kind::Folders);
+        let head = head.map(|(name, _, part, live)| {
+            // It is drawn over the page, and the keyboard comes to it first.
+            let el = div()
+                .tab_group()
+                .tab_index(0)
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bg(theme.paper)
+                .occlude()
+                .pt(px(above_head))
+                .pb(px(8.))
+                .when(*part < 1., |el| el.opacity(*part))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .w(px(parts.width))
+                        .mx_auto()
+                        .child(title(name, theme))
+                        .child(self.add_folder_button(theme, cx)),
+                );
+            unless(*live, el).into_any_element()
+        });
         let shown = shown.into_iter().map(|(name, one, part, live)| {
             let options = options.take_if(|_| live);
             let el = self.settings_of(one, parts.width, options, theme, window, cx);
-            let el = div().flex().flex_col().child(title(name, theme)).child(el);
+            // The folders have theirs over the page, with the way to add one.
+            let fixed = one == Kind::Folders;
+            let el = div()
+                .flex()
+                .flex_col()
+                .when(!fixed, |el| el.child(title(name, theme)))
+                .when(fixed, |el| el.pt(px(40. + above_head - 28.)))
+                .child(el);
             // They are one above the other, as their names are.
             let other = if live { from } else { kind };
             let away = if (one as u8) < (other as u8) { -1. } else { 1. };
@@ -570,9 +615,15 @@ impl Workspace {
             let el = div().flex().mt(px(24.)).ml(px(-8.));
             el.child(self.turning_button(seen, theme, cx))
         });
+        let said = notice.take_if(|_| live);
+        let (above, below) = if kind == Kind::Folders {
+            (None, said)
+        } else {
+            (said, None)
+        };
         let el = self
             .comes_up()
-            .children(notice.take_if(|_| live))
+            .children(above)
             .children(self.keys_ear(cx))
             .child(
                 div()
@@ -593,23 +644,45 @@ impl Workspace {
                     })
                     .child(
                         div()
-                            .id("settings-page")
+                            .tab_group()
+                            .relative()
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
                             .min_w_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
-                                    .w(px(parts.width))
-                                    .mx_auto()
-                                    .pt(px(28.))
-                                    .pb(px(40.))
-                                    .child(div().relative().children(shown))
-                                    .children(last),
-                            ),
+                                    .id("settings-page")
+                                    .tab_group()
+                                    .tab_index(1)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .min_w_0()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&scroll)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .w(px(parts.width))
+                                            .mx_auto()
+                                            .pt(px(28.))
+                                            .pb(px(40.))
+                                            .child(div().relative().children(shown))
+                                            .children(last),
+                                    ),
+                            )
+                            .children(head)
+                            // Under the folders, or it would cover the new one.
+                            .children(below.map(|below| {
+                                div()
+                                    .flex_none()
+                                    .font_family(crate::fonts::INTERFACE)
+                                    .text_size(px(13.))
+                                    .line_height(gpui::phi())
+                                    .child(below)
+                            })),
                     )
                     // Without a column it is where the list had it, or up in
                     // the top row.
@@ -733,27 +806,32 @@ impl Workspace {
             .bg(theme.list)
             .border_r_1()
             .border_color(theme.line)
-            .child(title("Settings", theme).px(px(23.)).mb(px(16.)))
+            .child(title("Settings", theme).flex_none().px(px(23.)).mb(px(16.)))
+            // In a low window they scroll, and the way back stays in sight.
             .child(
                 div()
-                    .id("kinds")
-                    .role(Role::RadioGroup)
-                    .aria_label("Settings for")
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .children(kinds)
-                    .child(beside(mark, current, theme.accent, motion::MARK)),
+                    .id("kinds-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .id("kinds")
+                            .role(Role::RadioGroup)
+                            .aria_label("Settings for")
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .children(kinds)
+                            .child(beside(mark, current, theme.accent, motion::MARK)),
+                    ),
             )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .h(px(PRESS))
-                    .ml(px(23. - 8.))
-                    .mb(px(10.))
-                    .children(turns.map(|seen| self.turning_button(seen, theme, cx))),
-            )
+            // It takes room only while it is there, so that a low window shows as
+            // many of the kinds as it can.
+            .children(turns.map(|seen| {
+                let el = div().flex().flex_none().h(px(PRESS)).ml(px(23. - 8.));
+                el.mb(px(10.)).child(self.turning_button(seen, theme, cx))
+            }))
             .child(Self::way_back(theme, cx))
     }
 
@@ -767,13 +845,13 @@ impl Workspace {
     ) -> impl IntoElement + use<> {
         // There is room for the names, not for the signs, and in the smallest
         // windows only in two rows.
-        let small = whole < 560.;
-        let two = whole < 510.;
+        let small = whole < 650.;
         let kinds = KINDS.map(|(name, _, one)| {
             let chosen = one == kind;
             let ground = glow(theme.hover, 7., RING).held(chosen);
             let el = self
                 .kind_button(name, None, one, ground, chosen, theme, cx)
+                .flex_none()
                 .h(px(36.))
                 .px(px(5.))
                 .when(small, |el| el.text_size(px(14.5)))
@@ -787,9 +865,10 @@ impl Workspace {
             .aria_label("Settings for")
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
-            .when(two, |el| el.grid().grid_cols(3).py(px(6.)))
-            .when(!two, |el| el.h(px(50.)))
+            .min_h(px(50.))
+            .py(px(6.))
             .px(px(12.))
             .bg(theme.list)
             .border_b_1()
@@ -810,9 +889,16 @@ impl Workspace {
     ) -> gpui::Stateful<gpui::Div> {
         let sign = sign.map(|sign| {
             let sign = icon(sign, theme.soft);
-            turned("sign", chosen, motion::MARK, sign, move |el, part| {
+            let sign = turned("sign", chosen, motion::MARK, sign, move |el, part| {
                 el.text_color(blend(theme.soft, theme.accent, part))
-            })
+            });
+            // Not all are as wide, and the names line up.
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(19.))
+                .child(sign)
         });
         let word = div().child(name);
         let word = turned("word", chosen, motion::MARK, word, move |el, part| {
@@ -849,7 +935,13 @@ impl Workspace {
     pub(super) fn reveal(&self, place: gpui::Bounds<gpui::Pixels>) {
         const CLEAR: gpui::Pixels = px(24.);
         let Some(screen) = &self.screen else { return };
-        let view = screen.scroll.bounds();
+        let mut view = screen.scroll.bounds();
+        if screen.kind == Kind::Folders {
+            // The page's name stays where it is, over them.
+            let head = px(76.).min(view.size.height / 2.);
+            view.origin.y += head;
+            view.size.height -= head;
+        }
         // The column of kinds doesn't scroll.
         if place.center().x < view.left() || place.bottom() < title_bar::HEIGHT.into() {
             return;
@@ -902,6 +994,7 @@ impl Workspace {
                     self.save_row(&options, theme, cx),
                 ],
             )),
+            Kind::Folders => el.child(self.folders_page(width, &options, theme, cx)),
             Kind::Templates => el.child(self.templates_page(width, &options, theme, cx)),
             Kind::Versions => el.child(self.versions_page(width, &options, theme, cx)),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),

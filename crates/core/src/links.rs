@@ -345,7 +345,8 @@ pub enum Goes {
 /// The notes there are, by what links call them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Names {
-    root: PathBuf,
+    /// The folders that notes are kept in. None is inside another.
+    roots: Vec<PathBuf>,
     /// Capitals don't count, as they don't on most disks.
     paths: HashMap<String, PathBuf>,
     titles: HashMap<String, Vec<PathBuf>>,
@@ -356,9 +357,9 @@ fn key(path: &Path) -> String {
 }
 
 impl Names {
-    pub fn new<'a>(root: &Path, notes: impl IntoIterator<Item = &'a Path>) -> Self {
+    pub fn new<'a>(roots: &[impl AsRef<Path>], notes: impl IntoIterator<Item = &'a Path>) -> Self {
         let mut names = Self {
-            root: root.to_owned(),
+            roots: roots.iter().map(|it| it.as_ref().to_owned()).collect(),
             ..Self::default()
         };
         for note in notes {
@@ -371,6 +372,28 @@ impl Names {
             same.sort_by_key(|path| (path.components().count(), path.clone()));
         }
         names
+    }
+
+    /// The folder of notes that a note is in.
+    fn root(&self, note: &Path) -> &Path {
+        let mut roots = self.roots.iter();
+        let inside = roots.find(|root| note.starts_with(root));
+        let root = inside.or(self.roots.first());
+        root.map_or(Path::new(""), PathBuf::as_path)
+    }
+
+    /// Of several, the first in the same folder of notes, or else in any.
+    fn nearest<'a>(
+        &self,
+        from: &Path,
+        mut all: impl Iterator<Item = &'a PathBuf>,
+    ) -> Option<&'a PathBuf> {
+        let root = self.root(from);
+        let first = all.next()?;
+        if first.starts_with(root) {
+            return Some(first);
+        }
+        Some(all.find(|it| it.starts_with(root)).unwrap_or(first))
     }
 
     /// The same with one more.
@@ -419,24 +442,27 @@ impl Names {
         if link.form == Form::Brackets || link.to.starts_with('/') {
             return None;
         }
-        let folder = from.parent().unwrap_or(&self.root);
+        let folder = from.parent().unwrap_or(self.root(from));
         self.at(&folder.join(&link.to)).map(PathBuf::as_path)
     }
 
     /// The note that a link in another goes to.
     pub fn note(&self, from: &Path, link: &Link) -> Option<&Path> {
-        let folder = from.parent().unwrap_or(&self.root);
+        let root = self.root(from);
+        let folder = from.parent().unwrap_or(root);
         let to = link.to.trim_start_matches('/');
         let beside = || self.at(&folder.join(to));
-        let from_top = || self.at(&self.root.join(to));
+        let from_top = || self.at(&root.join(to));
         let found = match link.form {
             Form::Markdown if link.to.starts_with('/') => from_top(),
             Form::Markdown => beside().or_else(from_top),
             Form::Brackets => {
                 if to.contains('/') {
-                    from_top().or_else(beside).or_else(|| self.ending_in(to))
+                    from_top()
+                        .or_else(beside)
+                        .or_else(|| self.ending_in(from, to))
                 } else {
-                    beside().or_else(|| self.titled(to))
+                    beside().or_else(|| self.titled(from, to))
                 }
             }
         };
@@ -467,16 +493,17 @@ impl Names {
         if other_file || link.to.ends_with('/') {
             return Goes::Elsewhere;
         }
+        let root = self.root(from);
         let folder = match form {
-            Form::Brackets if link.to.contains('/') => &self.root,
-            _ if link.to.starts_with('/') => &self.root,
-            _ => from.parent().unwrap_or(&self.root),
+            Form::Brackets if link.to.contains('/') => root,
+            _ if link.to.starts_with('/') => root,
+            _ => from.parent().unwrap_or(root),
         };
         let mut path = tidy(&folder.join(link.to.trim_start_matches('/')));
         if !is_note(&path) {
             path.as_mut_os_string().push(".md");
         }
-        let inside = path.strip_prefix(&self.root).is_ok_and(|path| {
+        let inside = path.strip_prefix(root).is_ok_and(|path| {
             let mut parts = path.components().map(|part| part.as_os_str());
             parts.all(|part| !part.as_encoded_bytes().starts_with(b"."))
         });
@@ -491,15 +518,26 @@ impl Names {
         let name = note.with_extension("");
         let short = name.file_name()?.to_string_lossy().into_owned();
         let goes = |to: &str| self.goes(from, to, Form::Brackets) == Goes::Note(note.to_owned());
-        let whole = name.strip_prefix(&self.root).unwrap_or(&name);
-        let whole = whole.to_string_lossy().into_owned();
-        [short, whole]
-            .into_iter()
+        std::iter::once(short)
+            .chain(self.whole(&name))
             .find(|name| !name.contains(['[', ']', '|', '#', '^']) && goes(name))
     }
 
-    fn titled(&self, name: &str) -> Option<&PathBuf> {
-        let titles = |name: &str| self.titles.get(&name.to_lowercase())?.first();
+    /// A note's name with the folders it is in, and with the folder of notes too
+    /// for when another has the same.
+    fn whole(&self, name: &Path) -> impl Iterator<Item = String> + use<> {
+        let from = |top: &Path| Some(name.strip_prefix(top).ok()?.to_string_lossy().into_owned());
+        let root = self.root(name);
+        let inside = from(root).unwrap_or_else(|| name.to_string_lossy().into_owned());
+        // With only one there is no such name in its links, and other programs
+        // wouldn't know it.
+        let several = self.roots.len() > 1;
+        let above = root.parent().filter(|_| several).and_then(from);
+        [Some(inside), above].into_iter().flatten()
+    }
+
+    fn titled(&self, from: &Path, name: &str) -> Option<&PathBuf> {
+        let titles = |name: &str| self.nearest(from, self.titles.get(&name.to_lowercase())?.iter());
         titles(name).or_else(|| {
             let path = Path::new(name);
             is_note(path).then(|| titles(&title(path))).flatten()
@@ -507,7 +545,7 @@ impl Names {
     }
 
     /// `[[Trips/Oslo]]` can leave out the folders that Trips is in.
-    fn ending_in(&self, name: &str) -> Option<&PathBuf> {
+    fn ending_in(&self, from: &Path, name: &str) -> Option<&PathBuf> {
         let path = Path::new(name);
         let last = if is_note(path) {
             title(path)
@@ -516,10 +554,11 @@ impl Names {
         };
         let folder = path.parent()?.to_string_lossy().to_lowercase();
         let same = self.titles.get(&last.to_lowercase())?;
-        same.iter().find(|it| {
+        let ends = |it: &&PathBuf| {
             it.parent()
                 .is_some_and(|it| Path::new(&key(it)).ends_with(&folder))
-        })
+        };
+        self.nearest(from, same.iter().filter(ends))
     }
 }
 
@@ -578,21 +617,20 @@ impl Move<'_> {
             return Some(address(now.parent().unwrap_or(Path::new("")), &name));
         }
         let short = name.file_name().unwrap_or_default().to_string_lossy();
-        let short_goes = || {
+        let goes = |to: &String| {
             let link = Link {
-                to: short.clone().into_owned(),
+                to: to.clone(),
                 ..link.clone()
             };
             self.after.note(now, &link) == Some(target)
         };
-        let anew = if !link.to.contains('/') && short_goes() {
-            short
-        } else {
-            let whole = name.strip_prefix(&self.after.root).unwrap_or(&name);
-            whole.to_string_lossy()
-        };
+        let short = (!link.to.contains('/')).then(|| short.into_owned());
+        let anew = short
+            .into_iter()
+            .chain(self.after.whole(&name))
+            .find(goes)?;
         // These end the name, and there is no other way to write them.
-        (!anew.contains(['[', ']', '|', '#', '^'])).then(|| anew.into_owned())
+        (!anew.contains(['[', ']', '|', '#', '^'])).then_some(anew)
     }
 
     /// What has to change in a note so that its links still go where they went.

@@ -153,7 +153,7 @@ impl Workspace {
 
     /// It lies over the page, which has no room beside it.
     pub(super) fn outline_over(&self, window: &Window) -> bool {
-        let beside = !self.narrow && self.folder.is_some() && self.list_shown();
+        let beside = !self.narrow && self.has_folders() && self.list_shown();
         let whole = f32::from(window.viewport_size().width);
         let room = whole - WIDE - if beside { self.list_width(window) } else { 0. };
         let two = self.state.open.is_two() || self.is_picking();
@@ -164,7 +164,7 @@ impl Workspace {
     pub(super) fn room_for_pages(&self, window: &Window) -> f32 {
         let whole = f32::from(window.viewport_size().width);
         // What lies over the page takes nothing from it.
-        let list = !self.narrow && self.folder.is_some() && self.list_shown();
+        let list = !self.narrow && self.has_folders() && self.list_shown();
         let list = if list { self.width } else { 0. };
         let outline = self.outline_shown() && !self.outline_over(window);
         whole - list - if outline { WIDE } else { 0. }

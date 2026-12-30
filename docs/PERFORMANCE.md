@@ -410,3 +410,7 @@ The program is 22.2 MB instead of 20.1, and 9.8 instead of 8.8 compressed.
 | Starting, drawing once and quitting, p50 of 15, twice | 211, 209 ms | 211, 211 ms |
 
 **Not measured:** the real window, since that takes the keyboard from whoever is at the Mac.
+
+## After several folders
+
+Measured 2026-12-30 off screen, before and after, with a note of 10 KB among 500, typing 300 keys, four times each, with Folders shown and with Timeline. A key took 3.1 ms before and 3.2 ms after at the middle, and 4.1 to 5.1 ms against 4.6 to 5.1 ms at the slowest hundredth. The goal is under 16 ms.

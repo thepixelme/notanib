@@ -89,6 +89,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Settings are under the list of notes, not in the top row** (the owner, 2026-12-30), as the right corner had too many signs. The left corner arranges the window, the right one is about the note.
 - **krilla writes the PDFs, for now** (the owner, 2026-12-30), and it must be easy to switch. Only one module may name its types. Typst isn't approved.
 - **The licence is GPL-3.0-or-later, not MIT** (the owner, 2026-12-30). A licence that forbids selling isn't open source, and being open source mattered more. Only our own commits were there, so nobody else had to agree.
+- **Any number of folders, never replaced by adding one** (the owner, 2026-12-30): [FOLDERS](docs/FOLDERS.md). *Manage* and *Sort* are the owner's words. The menu doesn't list the folders.
+- **Never ask for the same press twice, and never make anyone scroll to a button** (the owner, 2026-12-30). *Add Folder* was at the end of a long page, and then had to be pressed in the menu and again in Settings. Now the one press goes to Settings and opens the system's window. What belongs together goes to the same place.
 
 ## Learned the hard way
 
@@ -131,3 +133,4 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - Every key draws the list, so anything added to a row is paid for by each letter. A spring in every row cost 0.3 ms. Use `Few` in `ease.rs` for what only one row has (2026-12-29).
 - A tool that drives a copy of the app off screen must be built with the stand-in for opening at login. One press on that switch in such a copy really added it to the login items of the Mac, and was taken back at once (2026-12-29).
 - What leaves the screen keeps its place in the Tab order until its movement is over. A test that goes by keyboard has to let the window come to rest first (2026-12-29).
+- The last folder couldn't be removed: the one for new notes was worked out again while it still pointed to the folder that was going, and that put it back (2026-12-30). Only walking through it showed this, not the tests there were.

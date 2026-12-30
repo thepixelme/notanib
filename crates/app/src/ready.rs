@@ -6,7 +6,7 @@
 use crate::config::{Paths, Settings, State};
 use crate::open_desk;
 use crate::shortcuts::Shortcuts;
-use crate::workspace::{OpenFolder, OpenSettings, QuickNote, Workspace, slip};
+use crate::workspace::{NewNote, OpenSettings, QuickNote, Workspace, slip};
 use gpui::{Action, App, Context, Window, WindowHandle};
 use std::path::PathBuf;
 
@@ -50,20 +50,22 @@ pub fn quick_note(cx: &mut App) {
     // Not in the middle of what the window is doing.
     cx.defer(|cx| {
         let desk = desk(cx).and_then(|desk| desk.update(cx, |desk, _, _| desk.for_slip()).ok());
-        let (folder, wanted) = desk.unwrap_or_else(|| {
+        let (folders, wanted) = desk.unwrap_or_else(|| {
             let paths = cx.try_global::<Paths>().cloned();
             let paths = paths.unwrap_or_else(Paths::find);
             let state = State::load(&paths);
             let settings = Settings::load(&paths).unwrap_or_default();
             cx.set_global(settings.formats());
             (
-                state.folder.clone(),
+                slip::folders(&state),
                 slip::Wanted::new(&paths, &state, &settings),
             )
         });
-        match folder.filter(|folder| folder.is_dir()) {
-            Some(folder) => slip::hang(folder, wanted, cx),
-            None => have_it(Box::new(OpenFolder), cx),
+        if folders.is_empty() {
+            // It asks where they should be, or says what is missing.
+            have_it(Box::new(NewNote), cx);
+        } else {
+            slip::hang(folders, wanted, cx);
         }
     });
 }

@@ -8,7 +8,9 @@ use super::*;
 use crate::config::Pasting;
 use crate::editor::*;
 use crate::icons::{self, icon};
-use gpui::{KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, deferred};
+use gpui::{
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, deferred,
+};
 use notanib_core::format::Block;
 use notanib_core::links::Goes;
 use notanib_core::markdown::Kind;
@@ -62,9 +64,11 @@ pub(super) enum Command {
     /// A menu of its own.
     Under(SharedString, Rc<[Command]>),
     Line,
+    /// What the ones after it are about.
+    Head(&'static str),
 }
 
-fn command(name: impl Into<SharedString>, action: impl Action) -> Command {
+pub(super) fn command(name: impl Into<SharedString>, action: impl Action) -> Command {
     Command::Do {
         name: name.into(),
         action: Box::new(action),
@@ -78,7 +82,7 @@ fn under(name: &'static str, commands: Vec<Command>) -> Command {
 }
 
 impl Command {
-    fn ticked(mut self, now: bool) -> Self {
+    pub(super) fn ticked(mut self, now: bool) -> Self {
         if let Self::Do { on, .. } = &mut self {
             *on = Some(now);
         }
@@ -90,7 +94,7 @@ impl Command {
     }
 
     /// It can be seen, and not chosen.
-    fn dimmed_if(mut self, dimmed: bool) -> Self {
+    pub(super) fn dimmed_if(mut self, dimmed: bool) -> Self {
         if let Self::Do { off, .. } = &mut self {
             *off = dimmed;
         }
@@ -100,19 +104,22 @@ impl Command {
     fn name(&self) -> Option<&SharedString> {
         match self {
             Self::Do { name, .. } | Self::Under(name, _) => Some(name),
-            Self::Line => None,
+            Self::Line | Self::Head(_) => None,
         }
     }
 
     fn can_be_chosen(&self) -> bool {
-        !matches!(self, Self::Line | Self::Do { off: true, .. })
+        !matches!(
+            self,
+            Self::Line | Self::Head(_) | Self::Do { off: true, .. }
+        )
     }
 
     fn height(&self, build: Build) -> f32 {
-        if matches!(self, Self::Line) {
-            build.line
-        } else {
-            build.row
+        match self {
+            Self::Line => build.line,
+            Self::Head(_) => build.row - 2.,
+            _ => build.row,
         }
     }
 }
@@ -253,8 +260,12 @@ pub(super) struct ContextMenu {
     back: Option<gpui::WeakFocusHandle>,
     commands: Rc<[Command]>,
     build: Build,
+    /// It is the one of the line under the tabs.
+    line: bool,
     /// Where the mouse was pressed.
     spot: Point<Pixels>,
+    /// In a low window it scrolls, and so does the one inside it.
+    scroll: [ScrollHandle; 2],
     /// The row that the pointer or the keyboard is on.
     at: Option<usize>,
     /// The row whose own menu is open, and the row in that.
@@ -339,7 +350,8 @@ fn place(
         }
     };
     let (left, _) = fit(spot.x.into(), build.wide, view.width.into());
-    let (top, down) = fit(spot.y.into(), height(commands, build), view.height.into());
+    let high = height(commands, build).min(f32::from(view.height) - 2. * APART);
+    let (top, down) = fit(spot.y.into(), high, view.height.into());
     Place {
         left,
         top,
@@ -510,9 +522,6 @@ impl Workspace {
     /// What there is to start: a blank note, or one from a template.
     pub(super) fn show_new_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(plus) = self.plus.get() else { return };
-        if self.folder.is_none() {
-            return self.open_folder(&OpenFolder, window, cx);
-        }
         self.finish_renaming(window, cx);
         let by_key = window.last_input_was_keyboard();
         let mut commands = vec![
@@ -539,13 +548,34 @@ impl Workspace {
         }
     }
 
+    pub(super) fn open_line_menu(
+        &mut self,
+        commands: Vec<Command>,
+        spot: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let first = commands.iter().position(Command::can_be_chosen);
+        let by_key = window.last_input_was_keyboard();
+        let back = window.focused(cx).map(|focus| focus.downgrade());
+        self.open_context_menu(commands, None, back, spot, window, cx);
+        if let Some(menu) = &mut self.context.now {
+            menu.line = true;
+            menu.at = first.filter(|_| by_key);
+        }
+    }
+
+    pub(super) fn line_menu_is_open(&self) -> bool {
+        self.context.now.as_ref().is_some_and(|menu| menu.line)
+    }
+
     /// The menu under the plus is open.
     pub(super) fn new_menu_is_open(&self) -> bool {
         let menu = self.context.now.as_ref();
         menu.is_some_and(|menu| menu.build == LARGE)
     }
 
-    fn open_context_menu(
+    pub(super) fn open_context_menu(
         &mut self,
         commands: Vec<Command>,
         editor: Option<Entity<Editor>>,
@@ -564,7 +594,9 @@ impl Workspace {
             back,
             commands: commands.into(),
             build: SMALL,
+            line: false,
             spot,
+            scroll: Default::default(),
             at: None,
             open: None,
             inner: None,
@@ -640,6 +672,11 @@ impl Workspace {
             .collect();
         let from = at.and_then(|at| can.iter().position(|row| *row == at));
         *at = can.get(stepped(from, by, can.len())).copied();
+        let to = *at;
+        let inside = usize::from(menu.inner.is_some());
+        if let Some(to) = to {
+            menu.scroll[inside].scroll_to_item(to);
+        }
         if menu.inner.is_none() && menu.open != menu.at {
             menu.open = None;
         }
@@ -701,8 +738,9 @@ impl Workspace {
             commands[*row].can_be_chosen() && name.starts_with(&typed)
         };
         let next = (after..after + count).map(|row| row % count).find(starts);
-        if next.is_some() {
+        if let Some(to) = next {
             *at = next;
+            menu.scroll[usize::from(menu.inner.is_some())].scroll_to_item(to);
             if menu.inner.is_none() && menu.open != menu.at {
                 menu.open = None;
             }
@@ -840,6 +878,9 @@ impl Workspace {
                 id: id.into(),
                 commands: Rc::clone(&menu.commands),
                 build: menu.build,
+                scroll: menu.scroll[0].clone(),
+                room: f32::from(view.height) - 2. * APART,
+                line: menu.line,
                 inside: false,
                 at: menu.at.or(menu.open),
                 open: menu.open,
@@ -857,6 +898,9 @@ impl Workspace {
             let panel = Panel {
                 id: menu.commands[row].name().cloned().unwrap_or_default(),
                 build: menu.build,
+                scroll: menu.scroll[1].clone(),
+                room: f32::from(view.height) - 2. * APART,
+                line: false,
                 place: place_under(main, &menu.commands, row, &inside, view),
                 commands: inside,
                 inside: true,
@@ -902,6 +946,10 @@ struct Panel {
     id: SharedString,
     commands: Rc<[Command]>,
     build: Build,
+    scroll: ScrollHandle,
+    /// The highest it can be.
+    room: f32,
+    line: bool,
     /// It belongs to a row of another.
     inside: bool,
     at: Option<usize>,
@@ -916,6 +964,9 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         id,
         commands,
         build,
+        scroll,
+        room,
+        line,
         inside,
         at,
         open,
@@ -929,8 +980,17 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
     let count = commands.iter().filter(|it| it.name().is_some()).count();
     let mut number = 0;
     let rows = commands.iter().enumerate().map(|(row, command)| {
+        if let Command::Head(says) = command {
+            let head = div().flex().flex_none().items_center();
+            let head = head.h(px(build.row - 2.)).px(px(10.)).text_size(px(12.));
+            return head.text_color(theme.soft).child(*says).into_any_element();
+        }
         let Some(name) = command.name().cloned() else {
-            let line = div().my(px((build.line - 1.) / 2.)).mx(px(8.)).h(px(1.));
+            let line = div()
+                .flex_none()
+                .my(px((build.line - 1.) / 2.))
+                .mx(px(8.))
+                .h(px(1.));
             return line.bg(theme.line).into_any_element();
         };
         number += 1;
@@ -962,6 +1022,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             .when(held, |el| el.aria_active_descendant())
             .relative()
             .flex()
+            .flex_none()
             .items_center()
             .h(px(build.row))
             .px(px(10.))
@@ -1014,6 +1075,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         .aria_label(match (inside, large) {
             (true, _) => id,
             (_, true) => "Start a note".into(),
+            _ if line => "List".into(),
             _ => "Commands".into(),
         })
         .occlude()
@@ -1024,6 +1086,9 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         .when(part < 1., |el| el.opacity(solid(part, live)))
         .flex()
         .flex_col()
+        .max_h(px(room))
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
         .p(px(build.edge - 1.))
         .when(large, |el| {
             let el = el.font(Typography::get(cx).text);

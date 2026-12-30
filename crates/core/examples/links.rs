@@ -15,7 +15,7 @@ fn main() {
     let library = Library::default().refreshed(&notes);
     println!("{} notes read in {:.1?}", notes.len(), at.elapsed());
     let at = Instant::now();
-    let before = library.names(&folder);
+    let before = library.names(&[&folder]);
     println!("names in {:.1?}", at.elapsed());
     let note = &notes[notes.len() / 2].path;
     let at = Instant::now();
@@ -24,7 +24,7 @@ fn main() {
     let to = note.with_file_name("Another name.md");
     let paths = notes.iter().map(|it| it.path.as_path());
     let paths = paths.map(|it| if it == note { to.as_path() } else { it });
-    let after = Names::new(&folder, paths.collect::<Vec<&Path>>());
+    let after = Names::new(&[&folder], paths.collect::<Vec<&Path>>());
     let at = Instant::now();
     let wrong = library.wrong_after(&Move {
         from: note,

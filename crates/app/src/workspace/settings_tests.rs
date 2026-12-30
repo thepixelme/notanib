@@ -241,9 +241,9 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     };
     assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
     let login = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |it, _| it.at_login);
-    // Past Done, the six kinds of settings and the way back to the notes. A
+    // Past Done, the seven kinds of settings and the way back to the notes. A
     // switch turns with Space, and back again.
-    for _ in 0..9 {
+    for _ in 0..10 {
         keys("tab", cx);
     }
     keys("space", cx);
