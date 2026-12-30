@@ -23,10 +23,27 @@ Built into a copy of notanib outside this repository, with the app's own fonts. 
 | New crates | About 130, nearly all by the Typst project or already common |
 | Fonts | Given by us from memory. It looks for none itself, and goes to no network |
 
-Making it smaller with the compiler's own setting for size changed nothing (47.9 MB). Most of it is data: signs, styles and tables of letters.
+**Starting and memory,** the same notanib with and without it, in turns, real window, the Mac locked and nobody at it:
+
+| | Without | With |
+| --- | ---: | ---: |
+| First frame, median of 15 | 138 ms (136 to 142) | 140 ms (134 to 156) |
+| Memory at rest, three times | 44, 44, 44 MB | 46, 46, 45 MB |
+
+Nothing of Typst runs until a PDF is made. Typing wasn't measured again.
+
+**Making it smaller.** Typst has no switches to leave parts out. About 16 of the 29 MB are code, 8 are data.
+
+| Tried | The program | Compressed |
+| --- | ---: | ---: |
+| As it is | 47.7 MB | 20.5 MB |
+| Its largest parts compiled for size | 47.9 MB | 19.5 MB |
+| Without the citation styles | 44.9 MB | 20.2 MB |
+| The same, and linked with `lto = "fat"` | 41.5 MB | 19.4 MB |
+
+Leaving the styles out takes a changed copy of one of its crates, `hayagriva`, to be looked after at every update. That isn't worth 3 MB. `lto = "fat"` needs no such copy, but changes all of notanib and makes a build take three times as long. It could be tried on its own.
 
 - **Licences:** everything is as permissive as what we have, but for one thing: it carries 3 MB of citation styles under CC BY-SA 3.0, as files of their own. The credits have to name them.
 - **Upkeep:** a company and a large community, a release every few months, and each may change how it is called. We would stay on one version until there is a reason to move.
-- **Starting:** nothing of it runs until a PDF is made, so the start should stay the same. That was not measured.
 
 **Recommended: Typst.** It is the only one that makes the page beautiful by itself. The price is a program two and a half times as large.
