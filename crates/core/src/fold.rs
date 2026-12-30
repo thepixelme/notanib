@@ -147,6 +147,8 @@ pub struct Query {
     pub(crate) text: String,
     /// With its accents, if it has any. They count, but don't have to match.
     pub(crate) exact: Option<String>,
+    /// Every letter counts.
+    literal: bool,
 }
 
 impl Query {
@@ -163,7 +165,22 @@ impl Query {
             raw: raw.to_owned(),
             text,
             exact,
+            literal: false,
         }
+    }
+
+    /// For words that will be replaced. Finding can be generous, but what is
+    /// replaced has to be just what was typed: accents, spaces and marks count.
+    /// Only capitals and the shape of quotes don't.
+    pub fn literal(raw: &str) -> Self {
+        Self {
+            literal: true,
+            ..Self::new(raw)
+        }
+    }
+
+    pub fn is_literal(&self) -> bool {
+        self.literal
     }
 
     /// As it was typed.
@@ -172,6 +189,9 @@ impl Query {
     }
 
     pub fn is_empty(&self) -> bool {
+        if self.literal {
+            return self.raw.is_empty();
+        }
         self.raw.trim().is_empty()
     }
 
@@ -180,6 +200,15 @@ impl Query {
     pub fn find(&self, text: &str) -> Vec<Range<usize>> {
         if self.is_empty() {
             return Vec::new();
+        }
+        if self.literal {
+            let mut wanted = String::new();
+            walk_literally(&self.raw, &mut |c, _| wanted.push(c));
+            let mut found = find_by(text, &wanted, walk_literally);
+            // Without its accent it would be another letter.
+            let whole = |range: &Range<usize>| !text[range.end..].starts_with(is_accent);
+            found.retain(whole);
+            return found;
         }
         if self.text.is_empty() {
             let raw = self.raw.trim();
@@ -200,10 +229,37 @@ impl Query {
 
 /// Where a folded piece of text is in an ordinary one.
 pub(crate) fn find(text: &str, folded: &str, accents: Accents) -> Vec<Range<usize>> {
+    let mut found = find_by(text, folded, |text, each| walk(text, accents, each));
+    for range in &mut found {
+        // An accent after the last letter belongs to it.
+        let rest = text[range.end..].chars().take_while(|c| is_accent(*c));
+        range.end += rest.map(char::len_utf8).sum::<usize>();
+    }
+    found
+}
+
+/// Hands over every letter as it is, but small, and quotes as they are typed.
+fn walk_literally(text: &str, each: &mut dyn FnMut(char, Range<usize>)) {
+    for (at, c) in text.char_indices() {
+        let from = at..at + c.len_utf8();
+        match c {
+            _ if is_apostrophe(c) => each('\'', from),
+            '\u{201c}' | '\u{201d}' => each('"', from),
+            _ => c.to_lowercase().for_each(|c| each(c, from.clone())),
+        }
+    }
+}
+
+fn find_by(
+    text: &str,
+    folded: &str,
+    walk: impl Fn(&str, &mut dyn FnMut(char, Range<usize>)),
+) -> Vec<Range<usize>> {
     if folded.is_empty() {
         return Vec::new();
     }
-    let whole = fold(text, accents);
+    let mut whole = String::with_capacity(text.len());
+    walk(text, &mut |c, _| whole.push(c));
     let mut wanted = whole
         .match_indices(folded)
         .map(|(at, _)| at..at + folded.len())
@@ -213,7 +269,7 @@ pub(crate) fn find(text: &str, folded: &str, accents: Accents) -> Vec<Range<usiz
     }
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut at = 0;
-    walk(text, accents, |c, from| {
+    walk(text, &mut |c, from| {
         let end = at + c.len_utf8();
         if let Some(range) = wanted.peek() {
             if at == range.start {
@@ -228,11 +284,6 @@ pub(crate) fn find(text: &str, folded: &str, accents: Accents) -> Vec<Range<usiz
         }
         at = end;
     });
-    for range in &mut found {
-        // An accent after the last letter belongs to it.
-        let rest = text[range.end..].chars().take_while(|c| is_accent(*c));
-        range.end += rest.map(char::len_utf8).sum::<usize>();
-    }
     found
 }
 

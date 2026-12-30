@@ -3,7 +3,7 @@
 use super::{Editor, EditorEvent, PARSE_NOW, Reveal};
 use gpui::{AppContext, Context, Task, Window};
 use notanib_core::fold::Query;
-use notanib_core::{Edit, Selection};
+use notanib_core::{Edit, Merge, Selection, replace};
 use std::ops::Range;
 
 /// Notes up to this size are searched on the spot, larger ones in the background.
@@ -63,6 +63,46 @@ impl Editor {
             self.stop_coasting();
             cx.emit(EditorEvent::Found);
         }
+    }
+
+    /// Replaces the place that is selected and goes to the next. If none is
+    /// selected, only goes there, so nobody replaces what they haven't seen.
+    #[cfg_attr(not(test), expect(dead_code, reason = "its row is being designed"))]
+    pub fn replace_found(&mut self, with: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(find) = &self.finding else { return };
+        let selected = self.selection.range();
+        if !find.places.contains(&selected) {
+            return self.go_to_found(true, window, cx);
+        }
+        let words = self.buffer.slice(selected.clone()).into_owned();
+        let with = replace::fitted(&find.query, &words, with);
+        let landed = self.write(selected, &with, Merge::Never, cx);
+        // Not into what was just written.
+        self.selection = Selection::caret(landed.end);
+        self.buffer.selected(self.selection);
+        if let Some(find) = &mut self.finding {
+            find.go_from = Some(landed.end);
+        }
+        self.look(cx);
+    }
+
+    /// Replaces everything that was found, as one step to undo. Says how many
+    /// there were.
+    #[cfg_attr(not(test), expect(dead_code, reason = "its row is being designed"))]
+    pub fn replace_all_found(&mut self, with: &str, cx: &mut Context<Self>) -> usize {
+        let Some(find) = &self.finding else { return 0 };
+        // The marks may still be on their way, in a large note.
+        let all = replace::all(&self.marks(), &find.query, with, self.is_formatted());
+        let Some(all) = all else { return 0 };
+        let after = Selection {
+            anchor: all.map(self.selection.anchor),
+            head: all.map(self.selection.head),
+        };
+        self.buffer.seal();
+        self.replace(all.range, &all.text, Merge::Never, Some(after), cx);
+        // The page stays where it was.
+        self.reveal = None;
+        all.count
     }
 
     /// Selects a place found by looking through the files, and shows it.

@@ -909,3 +909,44 @@ fn a_nested_item_is_deeper_than_the_one_above(cx: &mut TestAppContext) {
         assert!(indents[1] > indents[0] && indents[2] > indents[1]);
     });
 }
+
+#[gpui::test]
+fn replaces_one_at_a_time_or_all_at_once(cx: &mut TestAppContext) {
+    use notanib_core::fold::Query;
+    for marks in [false, true] {
+        let (editor, cx) = note("A cat, a **cat** and\n\na concat|", cx);
+        editor.update(cx, |editor, cx| editor.set_formatted(!marks, cx));
+        let start = editor.shown(cx);
+        let with = |cx: &mut VisualTestContext, one: bool| {
+            editor.update_in(cx, |editor, window, cx| {
+                if one {
+                    editor.replace_found("cats", window, cx);
+                } else {
+                    assert_eq!(editor.replace_all_found("dog", cx), 3);
+                }
+            });
+            cx.run_until_parked();
+        };
+        editor.update(cx, |editor, cx| {
+            editor.find(Query::literal("cat"), None, cx);
+        });
+        // The first press only shows what will be replaced.
+        with(cx, true);
+        let shown = "A <cat>, a **cat** and\n\na concat|".replace('|', "");
+        assert_eq!(editor.shown(cx), shown + "|");
+        with(cx, true);
+        assert_eq!(editor.shown(cx), "A cats, a **<cat>** and\n\na concat|");
+        cx.dispatch_action(Undo);
+        assert_eq!(editor.shown(cx), "A <cat>, a **cat** and\n\na concat|");
+        with(cx, false);
+        let all = editor.read_with(cx, |editor, _| editor.buffer.rope().to_string());
+        assert_eq!(all, "A dog, a **dog** and\n\na condog|");
+        // One undo takes all of it back.
+        cx.dispatch_action(Undo);
+        let text = editor.read_with(cx, |editor, _| editor.buffer.rope().to_string());
+        assert_eq!(text, start[1..]);
+        cx.dispatch_action(Redo);
+        let text = editor.read_with(cx, |editor, _| editor.buffer.rope().to_string());
+        assert_eq!(text, all);
+    }
+}
