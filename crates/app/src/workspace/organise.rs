@@ -5,7 +5,6 @@ use super::title_bar::tip;
 use super::*;
 use crate::commands::{self, Command, Needs, Place};
 use crate::config::{Shown, View};
-use crate::dates;
 use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
@@ -51,6 +50,8 @@ pub(super) struct OpenFinder {
     spot: Spot,
     /// It is on a page of its own, and not over the window.
     pub beside: bool,
+    /// A template that is chosen fills the empty note, and starts no other.
+    pub fills: bool,
     _events: Subscription,
 }
 
@@ -60,9 +61,7 @@ pub(super) struct Trashed {
     was: PathBuf,
     /// It had a bookmark.
     marked: bool,
-    /// It was a template, and the daily one if this says which that was.
     template: bool,
-    daily: Option<String>,
 }
 
 impl Workspace {
@@ -231,10 +230,9 @@ impl Workspace {
         let mut open: Vec<&Path> = self.notes_shown().map(|note| note.path.as_path()).collect();
         // Beside itself a note can be read in one place and written in another.
         let again = (spot == Spot::Beside && !open.is_empty()).then(|| open.remove(0));
-        let year = dates::this_year();
         let hit = |entry: &NoteEntry| Hit {
             path: entry.path.clone(),
-            title: self.name_of(entry, year),
+            title: entry.title.clone(),
             folder: entry.folder.clone(),
             modified: entry.modified,
             in_title: Vec::new(),
@@ -296,7 +294,7 @@ impl Workspace {
 
     pub(super) fn move_note(&mut self, _: &MoveNote, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
-        let title = self.name_on_screen(&note.path);
+        let title = store::title(&note.path);
         let here = self
             .notes
             .iter()
@@ -409,6 +407,7 @@ impl Workspace {
             from_list,
             spot,
             beside: spot == Spot::Beside,
+            fills: false,
             _events: events,
         });
         self.read_notes(cx);
@@ -484,6 +483,7 @@ impl Workspace {
                 | FinderEvent::Manage
         );
         let spot = self.finder.as_ref().map_or(Spot::Here, |open| open.spot);
+        let fills = self.finder.as_ref().is_some_and(|open| open.fills);
         self.picked = !back && self.is_picking();
         self.close_finder(back, window, cx);
         match event {
@@ -520,6 +520,7 @@ impl Workspace {
             FinderEvent::Do(command) => self.carry_out(command, window, cx),
             FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
             FinderEvent::Theme(id) => self.use_theme(id, window, cx),
+            FinderEvent::Template(template) if fills => self.fill_from(template, window, cx),
             FinderEvent::Template(template) => self.start_from(template, window, cx),
             FinderEvent::Manage => {
                 self.focus_note(window, cx);
@@ -818,12 +819,12 @@ impl Workspace {
         let next = self.place_in_list(&was).unwrap_or(0);
         self.notes.retain(|entry| entry.path != was);
         self.relist();
-        let title = self.name_on_screen(&was);
+        let title = store::title(&was);
         let template = self.is_template(&was);
-        let (says, daily) = if template {
-            self.template_thrown(&was, window, cx)
+        let says = if template {
+            self.template_thrown(&was)
         } else {
-            (format!("\u{201c}{title}\u{201d} is in the trash."), None)
+            format!("\u{201c}{title}\u{201d} is in the trash.")
         };
         self.message = Some((About::Trash, says.into()));
         let marked = self.unmark(&was);
@@ -832,7 +833,6 @@ impl Workspace {
             was: was.clone(),
             marked,
             template,
-            daily,
         });
         self.offer_for_a_while(About::Trash, cx);
         let Some(file) = file else {
@@ -890,7 +890,7 @@ impl Workspace {
     }
 
     pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut trashed) = self.trashed.take() else {
+        let Some(trashed) = self.trashed.take() else {
             return;
         };
         let (now, was) = (trashed.now.clone(), trashed.was.clone());
@@ -906,9 +906,6 @@ impl Workspace {
                     Ok(()) => {
                         if trashed.marked && !this.state.bookmarks.contains(&was) {
                             this.state.bookmarks.push(was.clone());
-                        }
-                        if let Some(daily) = trashed.daily.take() {
-                            this.set_daily(&daily, window, cx);
                         }
                         // A template is managed, not written in.
                         if !trashed.template {

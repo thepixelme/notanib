@@ -1,14 +1,11 @@
-//! Notes that start from a template, and the templates themselves. The daily
-//! note is one of them: there is one a day, and it starts from the template
-//! that is chosen for it.
+//! Notes that start from a template, and the templates themselves.
 
 use super::organise::is_inside;
 use super::*;
 use crate::dates;
 use crate::finder::Kind;
 use crate::sheets;
-use notanib_core::capture;
-use notanib_core::templates::{self, JOURNAL, is_for_templates};
+use notanib_core::templates::{self, is_for_templates};
 
 /// Whether a note is one of those that were written, and not only one to start
 /// others from. Those are in the folders, and out of the way everywhere else.
@@ -16,8 +13,8 @@ pub(super) fn is_listed(entry: &NoteEntry) -> bool {
     !is_for_templates(&entry.folder)
 }
 
-/// A note that was made or found, and where to start writing if it is new.
-type Started = (PathBuf, Option<Range<usize>>);
+/// A note that was made, and where to start writing.
+type Started = (PathBuf, Range<usize>);
 
 impl Workspace {
     pub(super) fn is_template(&self, path: &Path) -> bool {
@@ -26,62 +23,9 @@ impl Workspace {
         inside.is_some_and(|folder| is_for_templates(&folder.to_string_lossy()))
     }
 
-    pub(super) fn open_today(
-        &mut self,
-        _: &OpenToday,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(root) = self.folder.clone() else {
-            return self.open_folder(&OpenFolder, window, cx);
-        };
-        let day = dates::file_name();
-        // On screen already, even if its file is gone: then its words are here.
-        if let Some(path) = self.today_on_screen(&day) {
-            return self.open_note(&path, window, cx);
-        }
-        let (chosen, now) = (self.settings.daily_template.clone(), self.moment());
-        let make = move || templates::open_day(&root, &day, &chosen, &now);
-        self.start("Can't open today's note", make, window, cx);
-    }
-
     /// The date and the time as the writer has chosen to have them.
-    fn moment(&self) -> templates::Now {
+    pub(super) fn moment(&self) -> templates::Now {
         dates::now(self.settings.date_format)
-    }
-
-    /// The note for a day, if it is on screen.
-    fn today_on_screen(&self, day: &str) -> Option<PathBuf> {
-        let root = self.folder.as_deref()?;
-        let is_it = |path: &&PathBuf| {
-            let journal = path.parent().filter(|it| it.parent() == Some(root));
-            let journal = journal.and_then(Path::file_name);
-            journal.is_some_and(|it| it.eq_ignore_ascii_case(JOURNAL)) && store::title(path) == day
-        };
-        self.notes_shown()
-            .map(|note| &note.path)
-            .find(is_it)
-            .cloned()
-    }
-
-    /// Adds a thought to today's note while that is open, where it can be
-    /// undone and meets whatever isn't saved yet. False if it isn't open.
-    pub(super) fn add_to_today(&mut self, words: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
-        let path = self.today_on_screen(&dates::file_name())?;
-        let mut shown = self.notes_shown();
-        let file = shown.find(|note| note.path == path)?.file.clone();
-        drop(shown);
-        let now = self.moment();
-        self.on_file(&file, |this| {
-            if let Some(note) = &this.note {
-                note.editor.update(cx, |editor, cx| {
-                    let added = capture::addition(editor.text(), words, &now);
-                    editor.add_at_end(&added, cx);
-                });
-            }
-            this.save(cx);
-        });
-        Some(path)
     }
 
     /// Makes a note away from the window's thread, then opens it.
@@ -98,10 +42,10 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 match made {
                     Ok((path, gap)) => {
-                        this.make_visible(&path, gap.is_some(), cx);
+                        this.make_visible(&path, cx);
                         this.open_note(&path, window, cx);
                         if let Some(opening) = &mut this.opening {
-                            opening.found = gap;
+                            opening.found = Some(gap);
                         }
                         this.scan(cx);
                     }
@@ -115,7 +59,7 @@ impl Workspace {
     }
 
     /// Lets the list show a note that may not be in it yet.
-    fn make_visible(&mut self, path: &Path, new: bool, cx: &mut Context<Self>) {
+    fn make_visible(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.drop_search(cx).is_some() {
             self.relist();
         }
@@ -130,11 +74,8 @@ impl Workspace {
                 self.relist();
             }
             // It has no bookmark or tag yet.
-            (View::Bookmarks, _) | (_, Shown::Tag(_)) if new => self.show_only(Shown::All, cx),
+            (View::Bookmarks, _) | (_, Shown::Tag(_)) => self.show_only(Shown::All, cx),
             (View::Timeline, Shown::Folder(shown)) if !is_inside(&folder, shown) => {
-                self.show_only(Shown::All, cx);
-            }
-            (View::Timeline, Shown::Tag(_)) if self.place_in_list(path).is_none() => {
                 self.show_only(Shown::All, cx);
             }
             _ => {}
@@ -177,45 +118,16 @@ impl Workspace {
 
     fn tell_finder(&self, cx: &mut Context<Self>) {
         if let Some(open) = &self.finder {
-            let (sheets, daily) = (self.sheets.clone(), self.daily_sheet());
+            let sheets = self.sheets.clone();
             open.finder
-                .update(cx, |finder, cx| finder.set_sheets(sheets, daily, cx));
+                .update(cx, |finder, cx| finder.set_sheets(sheets, cx));
         }
     }
 
-    fn text_on_screen(&self, path: Option<&Path>, cx: &App) -> Option<String> {
+    pub(super) fn text_on_screen(&self, path: Option<&Path>, cx: &App) -> Option<String> {
         let mut shown = self.notes_shown();
         let note = shown.find(|note| Some(note.path.as_path()) == path)?;
         Some(note.editor.read(cx).text().to_string())
-    }
-
-    /// Which of them the daily note starts from.
-    pub(super) fn daily_sheet(&self) -> Option<usize> {
-        let all: Vec<_> = self.sheets.iter().map(|it| it.template.clone()).collect();
-        let daily = templates::daily(&all, &self.settings.daily_template)?;
-        all.iter().position(|it| it == daily)
-    }
-
-    /// Has the daily note start from this one, by its key.
-    pub(super) fn set_daily(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.change_settings(window, cx, |settings| {
-            settings.daily_template = key.to_owned();
-        });
-    }
-
-    /// Its key, if it is a file among the templates.
-    fn key_of(&self, path: &Path) -> Option<String> {
-        let folder = self.folder.as_deref()?;
-        let inside = path.strip_prefix(folder).ok()?.parent()?;
-        let mut inside = inside.components();
-        inside.next();
-        let folder = inside.as_path().to_string_lossy().into_owned();
-        let template = Template {
-            name: store::title(path),
-            folder,
-            path: None,
-        };
-        self.is_template(path).then(|| template.key())
     }
 
     pub(super) fn new_from_template(
@@ -224,22 +136,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.folder.clone() else {
+        if self.folder.is_none() {
             return self.open_folder(&OpenFolder, window, cx);
-        };
+        }
         self.read_sheets(cx);
-        let day = dates::file_name();
-        let started = self.today_on_screen(&day).is_some()
-            || self.notes.iter().any(|entry| {
-                entry.folder.eq_ignore_ascii_case(JOURNAL)
-                    && entry.title == day
-                    && entry.path.starts_with(&root)
-            });
-        let kind = Kind::Templates {
-            all: self.sheets.clone(),
-            daily: self.daily_sheet(),
-            started,
-        };
+        let kind = Kind::Templates(self.sheets.clone());
         self.open_finder(kind, window, cx);
     }
 
@@ -264,11 +165,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let daily = self.daily_sheet().map(|ix| &self.sheets[ix].template);
-        if daily == Some(template) {
-            // There is one note for a day, however it is asked for.
-            return self.open_today(&OpenToday, window, cx);
-        }
         let (Some(root), Some(mut folder)) = (self.folder.clone(), self.place_for_new(cx)) else {
             return;
         };
@@ -282,8 +178,7 @@ impl Workspace {
         let make = move || {
             let text = on_screen.map_or_else(|| template.text(), Ok)?;
             let made = templates::start(&folder, &template.name, &text, &now);
-            let (path, gap) = made.map_err(LoadError::Io)?;
-            Ok((path, Some(gap)))
+            made.map_err(LoadError::Io)
         };
         self.start("Can't start from this template", make, window, cx);
     }
@@ -408,62 +303,29 @@ impl Workspace {
         }
     }
 
-    /// A template is in the trash. Says so, and which one it was if the daily
-    /// note started from it, for that has gone on to the next.
-    pub(super) fn template_thrown(
-        &mut self,
-        was: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (String, Option<String>) {
+    /// A template is in the trash. Says so.
+    pub(super) fn template_thrown(&mut self, was: &Path) -> String {
         let name = store::title(was);
-        let says = format!("{name} is in the Trash.");
-        let key = self.key_of(was).unwrap_or_default();
-        let daily = self.daily_sheet().map(|ix| self.sheets[ix].template.key());
-        let was_daily = daily.is_some_and(|daily| daily.eq_ignore_ascii_case(&key));
-        self.sheets.retain(|sheet| {
-            let it = &sheet.template;
-            it.path.as_deref() != Some(was) && !(it.path.is_none() && it.key() == key)
+        self.sheets.retain(|sheet| match &sheet.template.path {
+            Some(path) => path != was,
+            // One of ours, which became a file only to go.
+            None => sheet.template.name != name,
         });
-        if !was_daily {
-            return (says, None);
-        }
-        match self.sheets.first().map(|sheet| sheet.template.clone()) {
-            Some(next) => {
-                self.set_daily(&next.key(), window, cx);
-                let says = format!("{says} Your daily note now starts with {}.", next.name);
-                (says, Some(key))
-            }
-            None => (says, Some(key)),
-        }
+        // What is being read may still have it. The next look at the folder reads
+        // them all again.
+        self.reading_sheets = None;
+        format!("{name} is in the Trash.")
     }
 
-    /// A file has another name or place. If the daily note starts from it, it
-    /// still does.
-    pub(super) fn template_renamed(
-        &mut self,
-        was: &Path,
-        now: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// A file has another name or place.
+    pub(super) fn template_renamed(&mut self, was: &Path, now: &Path, cx: &mut Context<Self>) {
         if let Some((one, _)) = &mut self.before_template
             && one == was
         {
             *one = now.to_owned();
         }
-        if !self.is_template(was) && !self.is_template(now) {
-            return;
-        }
-        let daily = self.daily_sheet().map(|ix| self.sheets[ix].template.key());
-        self.read_sheets(cx);
-        let Some(before) = self.key_of(was) else {
-            return;
-        };
-        if daily.is_some_and(|daily| daily.eq_ignore_ascii_case(&before))
-            && let Some(key) = self.key_of(now)
-        {
-            self.set_daily(&key, window, cx);
+        if self.is_template(was) || self.is_template(now) {
+            self.read_sheets(cx);
         }
     }
 

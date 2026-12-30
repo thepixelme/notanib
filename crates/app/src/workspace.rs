@@ -2,7 +2,6 @@
 //! keeping what is on screen and what is on disk the same.
 
 use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
-use crate::dates;
 use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::formats::Formats;
@@ -41,6 +40,7 @@ mod context_menu;
 mod format_bar;
 mod keys_page;
 mod moves;
+mod offer;
 mod options;
 mod organise;
 mod pages;
@@ -107,7 +107,6 @@ actions!(
         CloseFind,
         ShowFolderOrTag,
         MoveNote,
-        OpenToday,
         NewThought,
         KeepThought,
         CloseSlip,
@@ -399,6 +398,7 @@ pub struct Workspace {
     made: Option<PathBuf>,
     /// The strips over templates on the pages.
     strips: [strip::Strip; 2],
+    offers: [offer::Offer; 2],
     /// The name of the template that comes on screen is to be typed next.
     name_next: bool,
     /// The template that was opened to be changed, and the note before it.
@@ -597,6 +597,7 @@ impl Workspace {
             reading_sheets: None,
             made: None,
             strips: Default::default(),
+            offers: Default::default(),
             name_next: false,
             before_template: None,
             plus: ease::Mark::default(),
@@ -664,10 +665,10 @@ impl Workspace {
     }
 
     /// What a slip of paper has to know.
-    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool, Settings) {
+    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool) {
         let folder = self.folder.clone();
         let formatted = !self.state.source;
-        (self.paths.clone(), folder, formatted, self.settings.clone())
+        (self.paths.clone(), folder, formatted)
     }
 
     /// Says something went wrong. While the note is in trouble its own notice is
@@ -897,7 +898,7 @@ impl Workspace {
         }
         if !self.behind {
             match &path {
-                Some(path) => window.set_window_title(&self.name_on_screen(path)),
+                Some(path) => window.set_window_title(&store::title(path)),
                 None => window.set_window_title("notanib"),
             }
             window.set_document_path(path.as_deref());
@@ -1441,30 +1442,6 @@ impl Workspace {
         }
     }
 
-    /// What a note is called on screen: a daily one by its date, as chosen in
-    /// Settings, and any other by its file.
-    fn name_of(&self, entry: &NoteEntry, this_year: i64) -> String {
-        let format = self.settings.date_format;
-        let named = dates::named(&entry.folder, &entry.title, this_year, format);
-        named.map_or_else(|| entry.title.clone(), |it| it.shown)
-    }
-
-    fn name_on_screen(&self, path: &Path) -> String {
-        let title = store::title(path);
-        let folder = path.parent().zip(self.folder.as_deref());
-        let folder = folder.and_then(|(parent, root)| parent.strip_prefix(root).ok());
-        let named = folder.and_then(|folder| {
-            let format = self.settings.date_format;
-            dates::named(
-                &folder.to_string_lossy(),
-                &title,
-                dates::this_year(),
-                format,
-            )
-        });
-        named.map_or(title, |it| it.shown)
-    }
-
     fn start_renaming(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let editor = cx.new(|cx| Editor::field(&store::title(&path), window, cx));
         let focus = editor.focus_handle(cx);
@@ -1579,7 +1556,7 @@ impl Workspace {
                             }
                             this.relist();
                         }
-                        this.template_renamed(&path, &renamed, window, cx);
+                        this.template_renamed(&path, &renamed, cx);
                         let state = &mut this.state;
                         let on_pages = state.page_places.iter_mut().flatten();
                         for place in state.places.iter_mut().chain(on_pages) {
@@ -1752,10 +1729,6 @@ impl Workspace {
         let to = Typography::new(&self.settings, self.state.zoom, cx.text_system());
         self.set_to(to, window, cx);
         self.set_ways(cx);
-        // A daily note's date may be written in another way now.
-        if let Some(path) = self.current().filter(|_| !self.behind) {
-            window.set_window_title(&self.name_on_screen(path));
-        }
         cx.notify();
     }
 
@@ -2226,7 +2199,6 @@ impl Workspace {
     ) -> gpui::Stateful<gpui::Div> {
         el.on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::new_note))
-            .on_action(cx.listener(Self::open_today))
             .on_action(cx.listener(Self::new_from_template))
             .on_action(cx.listener(|this, asked: &StartFrom, window, cx| {
                 this.start_from(&asked.template, window, cx);
@@ -2401,7 +2373,7 @@ impl Workspace {
                 (None, []) => return None,
                 (message, kept) => {
                     let from = match kept {
-                        [path] => format!("\u{201c}{}\u{201d}", self.name_on_screen(path)),
+                        [path] => format!("\u{201c}{}\u{201d}", store::title(path)),
                         paths => {
                             format!("{} notes", self.settings.number_format.write(paths.len()))
                         }

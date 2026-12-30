@@ -221,47 +221,31 @@ pub fn marks(mark: &Mark) -> impl IntoElement + use<> {
         .size_full()
 }
 
-/// What the chosen one is known by.
-#[derive(Clone, Copy)]
-enum Look {
-    /// A line under it.
-    Line(Hsla),
-    /// A stroke as long and as wide as its mark, in a column.
-    Stroke(Hsla),
-}
-
-/// What slides from one choice to the next. It is the last child of what holds
-/// them all.
-pub struct Underline {
+/// The stroke beside the chosen one in a column, as long and as wide as its
+/// mark. It slides from one choice to the next, and is the last child of what
+/// holds them all.
+pub struct Stroke {
     mark: Mark,
-    /// Which one it is under. While that is the same, what moves is the room
-    /// around them, and the line goes with its word at once.
-    under: SharedString,
-    look: Look,
+    /// Which one it is beside. While that is the same, what moves is the room
+    /// around them, and the stroke goes with its word at once.
+    beside: SharedString,
+    color: Hsla,
     feel: Feel,
 }
 
-pub fn underline(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
-    slides(mark, under, Look::Line(color), feel)
-}
-
-pub fn beside(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
-    slides(mark, under, Look::Stroke(color), feel)
-}
-
-fn slides(mark: Mark, under: impl Into<SharedString>, look: Look, feel: Feel) -> Underline {
-    Underline {
+pub fn beside(mark: Mark, it: impl Into<SharedString>, color: Hsla, feel: Feel) -> Stroke {
+    Stroke {
         mark,
-        under: under.into(),
-        look,
+        beside: it.into(),
+        color,
         feel,
     }
 }
 
 struct Slid {
-    under: SharedString,
-    left: Moving,
-    width: Moving,
+    beside: SharedString,
+    top: Moving,
+    height: Moving,
     strength: Moving,
 }
 
@@ -496,12 +480,12 @@ impl<T: Clone + PartialEq + 'static> Element for Swap<T> {
     }
 }
 
-impl Element for Underline {
+impl Element for Stroke {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        Some("underline".into())
+        Some("stroke".into())
     }
 
     fn source_location(&self) -> Option<&'static Location<'static>> {
@@ -549,62 +533,46 @@ impl Element for Underline {
         /// A spring rests within a thousandth of what it counts in.
         const UNIT: f32 = 100.;
         let Some(id) = id else { return };
-        let down = matches!(self.look, Look::Stroke(_));
         let to = self.mark.get().map(|it| {
-            let (start, long) = if down {
-                (it.top() - bounds.top(), it.size.height)
-            } else {
-                (it.left() - bounds.left(), it.size.width)
-            };
-            (f32::from(start) / UNIT, f32::from(long) / UNIT, it)
+            let (top, height) = (it.top() - bounds.top(), it.size.height);
+            (f32::from(top) / UNIT, f32::from(height) / UNIT, it)
         });
-        let (left, width, strength) = window.with_element_state(id, |state, window| {
+        let (top, height, strength) = window.with_element_state(id, |state, window| {
             let mut state = state.unwrap_or_else(|| {
-                let (left, width) = to.map_or((0., 0.), |(left, width, _)| (left, width));
+                let (top, height) = to.map_or((0., 0.), |(top, height, _)| (top, height));
                 Slid {
-                    under: self.under.clone(),
-                    left: Moving::at(left),
-                    width: Moving::at(width),
+                    beside: self.beside.clone(),
+                    top: Moving::at(top),
+                    height: Moving::at(height),
                     strength: Moving::at(if to.is_some() { 1. } else { 0. }),
                 }
             });
-            if let Some((left, width, _)) = to {
+            if let Some((top, height, _)) = to {
                 let nowhere = state.strength.now(window, cx) == 0.;
-                let same = state.under == self.under && !state.left.is_moving();
-                if nowhere || (same && !state.width.is_moving()) {
+                let same = state.beside == self.beside && !state.top.is_moving();
+                if nowhere || (same && !state.height.is_moving()) {
                     // It has nowhere to come from, or nothing was chosen.
-                    state.left.jump(left);
-                    state.width.jump(width);
+                    state.top.jump(top);
+                    state.height.jump(height);
                 }
-                state.left.go(left, self.feel, cx);
-                state.width.go(width, self.feel, cx);
-                state.under = self.under.clone();
+                state.top.go(top, self.feel, cx);
+                state.height.go(height, self.feel, cx);
+                state.beside = self.beside.clone();
             }
             let there = if to.is_some() { 1. } else { 0. };
             state.strength.go(there, self.feel, cx);
             let now = (
-                state.left.now(window, cx),
-                state.width.now(window, cx),
+                state.top.now(window, cx),
+                state.height.now(window, cx),
                 state.strength.now(window, cx),
             );
             (now, state)
         });
         if strength > 0. {
             let mark = to.map_or(bounds, |(.., mark)| mark);
-            let (start, long) = (px(left * UNIT), px(width * UNIT));
-            let left = bounds.left() + start;
-            match self.look {
-                Look::Line(color) => {
-                    let at = point(left, mark.bottom() - px(2.));
-                    let line = Bounds::new(at, size(long, px(2.)));
-                    window.paint_quad(fill(line, color.opacity(strength)));
-                }
-                Look::Stroke(color) => {
-                    let at = point(mark.left(), bounds.top() + start);
-                    let stroke = Bounds::new(at, size(mark.size.width, long));
-                    window.paint_quad(fill(stroke, color.opacity(strength)));
-                }
-            }
+            let at = point(mark.left(), bounds.top() + px(top * UNIT));
+            let stroke = Bounds::new(at, size(mark.size.width, px(height * UNIT)));
+            window.paint_quad(fill(stroke, self.color.opacity(strength)));
         }
     }
 }

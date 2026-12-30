@@ -26,8 +26,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
 | `library` | What every note says, in memory: searching, ranking, tags |
-| `templates` | [Notes to start from](TEMPLATES.md), and the note for a day |
-| `capture` | A thought from a slip of paper, as a note or at the end of a day |
+| `templates` | [Notes to start from](TEMPLATES.md) |
+| `capture` | A thought from a slip of paper, as a note |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `watch` | Telling us the folder changed |
@@ -43,7 +43,8 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |
-| `workspace/templates` | [Notes from templates](TEMPLATES.md), the daily one among them, and what is done with templates. The files are core's `templates` |
+| `workspace/templates` | [Notes from templates](TEMPLATES.md), and what is done with templates. The files are core's `templates` |
+| `workspace/offer` | The line on an empty note that offers the templates |
 | `workspace/strip` | The strip over a template on the page |
 | `workspace/options` | The rows, switches and small menus that Settings is made of |
 | `workspace/slip` | [The slip of paper](QUICK-CAPTURE.md), a window of its own, and the line that says what became of it |

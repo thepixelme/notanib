@@ -1,6 +1,6 @@
-//! Notes to start from, and the note for a day, which starts from one of them.
+//! Notes to start from.
 //!
-//! Both are ordinary notes in the notes folder. notanib brings a few templates
+//! They are ordinary notes in the notes folder. notanib brings a few templates
 //! of its own, and they become files when someone first changes one.
 
 use crate::store::{self, LoadError, NoteEntry};
@@ -11,14 +11,10 @@ use std::path::{Path, PathBuf};
 
 /// The folder that templates are in, at the top of the notes.
 pub const TEMPLATES: &str = "Templates";
-/// And the one for the days.
-pub const JOURNAL: &str = "Journal";
-/// The template that a day starts from until another is chosen.
-pub const DAY: &str = "Journal";
 
 /// What there is before anyone makes their own.
 pub const BUILT_IN: [(&str, &str); 3] = [
-    (DAY, include_str!("templates/Journal.md")),
+    ("Journal", include_str!("templates/Journal.md")),
     ("Meeting", include_str!("templates/Meeting.md")),
     ("Project", include_str!("templates/Project.md")),
 ];
@@ -143,32 +139,6 @@ fn folder(root: &Path, name: &str) -> PathBuf {
     alike.unwrap_or(exact)
 }
 
-/// The year, month and day a daily note is for, by the folder it is in and its
-/// name. Dates that don't exist are only names.
-pub fn day_of(folder: &str, title: &str) -> Option<(i64, u32, u32)> {
-    let shape = |(ix, letter): (usize, u8)| match ix {
-        4 | 7 => letter == b'-',
-        _ => letter.is_ascii_digit(),
-    };
-    if !folder.eq_ignore_ascii_case(JOURNAL)
-        || title.len() != 10
-        || !title.bytes().enumerate().all(shape)
-    {
-        return None;
-    }
-    let year: i64 = title[..4].parse().ok()?;
-    let (month, day): (u32, u32) = (title[5..7].parse().ok()?, title[8..].parse().ok()?);
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let last = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return None,
-    };
-    (1..=last).contains(&day).then_some((year, month, day))
-}
-
 /// The note in a folder with this title, whichever kind of file it is.
 fn titled(folder: &Path, title: &str) -> Option<PathBuf> {
     let mut found = None;
@@ -197,15 +167,6 @@ pub struct Template {
 }
 
 impl Template {
-    /// What it goes by in the settings.
-    pub fn key(&self) -> String {
-        if self.folder.is_empty() {
-            self.name.clone()
-        } else {
-            format!("{}/{}", self.folder, self.name)
-        }
-    }
-
     pub fn text(&self) -> Result<String, LoadError> {
         match &self.path {
             Some(path) => Ok(store::load(path)?.text.to_string()),
@@ -251,28 +212,6 @@ pub fn among<'a>(notes: impl Iterator<Item = &'a NoteEntry>, has_folder: bool) -
 
 pub fn has_folder(root: &Path) -> bool {
     folder(root, TEMPLATES).is_dir()
-}
-
-/// The same, from the disk.
-fn all(root: &Path) -> Result<Vec<Template>, LoadError> {
-    let inside = folder(root, TEMPLATES);
-    if !inside.is_dir() {
-        return Ok(among([].iter(), false));
-    }
-    let mut notes = store::scan(&inside).map_err(LoadError::Io)?;
-    for note in &mut notes {
-        let slash = if note.folder.is_empty() { "" } else { "/" };
-        note.folder = format!("{TEMPLATES}{slash}{}", note.folder);
-    }
-    Ok(among(notes.iter(), true))
-}
-
-/// The one the daily note starts from: the one that was chosen, or else the
-/// first there is, so that there always is one.
-pub fn daily<'a>(all: &'a [Template], chosen: &str) -> Option<&'a Template> {
-    let chosen = chosen.to_lowercase();
-    let is_it = |it: &&Template| it.key().to_lowercase() == chosen;
-    all.iter().find(is_it).or(all.first())
 }
 
 fn built_in(name: &str) -> Option<&'static str> {
@@ -344,38 +283,6 @@ pub fn start(
     Ok((path, gap..gap))
 }
 
-/// The note for a day, given as "2026-12-29". Without a place to write if it
-/// was there already, and then it is as it was left.
-///
-/// `chosen` is the template that days start from, as [`Template::key`] has it.
-pub fn open_day(
-    root: &Path,
-    day: &str,
-    chosen: &str,
-    now: &Now,
-) -> Result<(PathBuf, Option<Range<usize>>), LoadError> {
-    let journal = folder(root, JOURNAL);
-    if let Some(path) = titled(&journal, day) {
-        return Ok((path, None));
-    }
-    let template = match daily(&all(root)?, chosen) {
-        Some(template) => template.text()?,
-        None => format!("# {DATE}\n\n"),
-    };
-    let text = fill(&template, day, now);
-    fs::create_dir_all(&journal).map_err(LoadError::Io)?;
-    let path = journal.join(format!("{day}.md"));
-    match store::create_only(&path, &text) {
-        Ok(()) => {
-            let gap = first_gap(&text);
-            Ok((path, Some(gap..gap)))
-        }
-        // Another program made it in the meantime.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok((path, None)),
-        Err(error) => Err(LoadError::Io(error)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,22 +294,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_day_is_known_by_its_place_and_name() {
-        assert_eq!(day_of("Journal", "2026-12-29"), Some((2026, 12, 29)));
-        assert_eq!(day_of("journal", "2024-02-29"), Some((2024, 2, 29)));
-        for (folder, title) in [
-            ("", "2026-12-29"),
-            ("Work/Journal", "2026-12-29"),
-            ("Journal", "2026-02-29"),
-            ("Journal", "2026-13-01"),
-            ("Journal", "2026-12-00"),
-            ("Journal", "2026-12-29 2"),
-            ("Journal", "2026-1-290"),
-            ("Journal", "\u{e9}26-12-29"),
-        ] {
-            assert_eq!(day_of(folder, title), None, "{folder}/{title}");
+    /// Those there are on the disk.
+    fn all(root: &Path) -> Result<Vec<Template>, LoadError> {
+        let inside = folder(root, TEMPLATES);
+        if !inside.is_dir() {
+            return Ok(among([].iter(), false));
         }
+        let mut notes = store::scan(&inside).map_err(LoadError::Io)?;
+        for note in &mut notes {
+            let slash = if note.folder.is_empty() { "" } else { "/" };
+            note.folder = format!("{TEMPLATES}{slash}{}", note.folder);
+        }
+        Ok(among(notes.iter(), true))
     }
 
     #[test]
@@ -445,49 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn a_day_is_made_once_and_never_written_over() {
-        let dir = tempfile::tempdir().unwrap();
-        let (path, gap) = open_day(dir.path(), "2026-12-29", DAY, &now()).unwrap();
-        assert_eq!(path, dir.path().join("Journal/2026-12-29.md"));
-        assert!(gap.is_some());
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("# Thứ Ba, 29 tháng 12, 2026\n"), "{text}");
-        assert!(!text.contains("{{"));
-        fs::write(&path, "mine").unwrap();
-        assert_eq!(
-            open_day(dir.path(), "2026-12-29", DAY, &now()).unwrap(),
-            (path.clone(), None)
-        );
-        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
-        // Nothing else was put among the notes.
-        assert!(!dir.path().join(TEMPLATES).exists());
-    }
-
-    #[test]
-    fn a_day_kept_as_another_kind_of_file_is_that_day() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir(dir.path().join("journal")).unwrap();
-        let theirs = dir.path().join("journal/2026-12-29.markdown");
-        fs::write(&theirs, "theirs").unwrap();
-        let (path, gap) = open_day(dir.path(), "2026-12-29", DAY, &now()).unwrap();
-        assert_eq!((path, gap), (theirs, None));
-    }
-
-    #[test]
-    fn a_day_starts_from_the_writer_s_own_template() {
-        let dir = tempfile::tempdir().unwrap();
-        let mine = to_change(dir.path(), DAY).unwrap();
-        fs::write(&mine, "{{title}}, {{date}}").unwrap();
-        let (path, _) = open_day(dir.path(), "2026-12-29", DAY, &now()).unwrap();
-        let text = fs::read_to_string(path).unwrap();
-        assert_eq!(text, "2026-12-29, Thứ Ba, 29 tháng 12, 2026");
-        // One that can't be read stops it, rather than being passed over.
-        fs::write(&mine, [0xff, 0xfe, 0x00]).unwrap();
-        assert!(open_day(dir.path(), "2026-12-30", DAY, &now()).is_err());
-        assert!(!dir.path().join("Journal/2026-12-30.md").exists());
-    }
-
-    #[test]
     fn ours_become_files_without_touching_theirs() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join(TEMPLATES)).unwrap();
@@ -509,39 +369,14 @@ mod tests {
     }
 
     #[test]
-    fn one_of_them_always_is_the_daily_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let text = |day: &str, chosen: &str| {
-            let (path, _) = open_day(dir.path(), day, chosen, &now()).unwrap();
-            fs::read_to_string(path).unwrap()
-        };
-        assert!(text("2026-12-01", "project").contains("## Goal"));
-        // That one is gone, so it is the first.
-        assert!(text("2026-12-02", "Trip").contains("## On my mind"));
-        let templates = write_built_in(dir.path()).unwrap();
-        fs::create_dir(templates.join("Work")).unwrap();
-        fs::write(templates.join("Work/Day.md"), "at work").unwrap();
-        assert_eq!(text("2026-12-03", "Work/Day"), "at work");
-        // Nothing is left to start from, and ours don't come back by themselves.
-        fs::remove_dir_all(templates.join("Work")).unwrap();
-        for (name, _) in BUILT_IN {
-            fs::remove_file(templates.join(format!("{name}.md"))).unwrap();
-        }
-        assert!(all(dir.path()).unwrap().is_empty());
-        assert_eq!(text("2026-12-04", DAY), "# Thứ Ba, 29 tháng 12, 2026\n\n");
-        let first = keep(dir.path(), "Mine", "mine").unwrap();
-        assert_eq!(fs::read_dir(first.parent().unwrap()).unwrap().count(), 1);
-        assert_eq!(text("2026-12-05", DAY), "mine");
-    }
-
-    #[test]
     fn a_copy_stands_beside_what_it_is_a_copy_of() {
         let dir = tempfile::tempdir().unwrap();
         let one = all(dir.path()).unwrap()[1].clone();
         let path = copy(dir.path(), &one, None).unwrap();
         assert_eq!(path, dir.path().join("Templates/Meeting copy.md"));
         assert_eq!(fs::read_to_string(path).unwrap(), BUILT_IN[1].1);
-        let names: Vec<_> = all(dir.path()).unwrap().iter().map(Template::key).collect();
+        let names = all(dir.path()).unwrap().into_iter().map(|it| it.name);
+        let names: Vec<_> = names.collect();
         assert_eq!(names, ["Journal", "Meeting", "Meeting copy", "Project"]);
         let one = all(dir.path()).unwrap()[1].clone();
         let path = copy(dir.path(), &one, Some("ahead".into())).unwrap();

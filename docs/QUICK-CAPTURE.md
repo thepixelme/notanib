@@ -4,14 +4,12 @@
 
 - ⌘↩ saves it. Esc puts the slip away, and so does going on with something else.
 - What was on a slip that was put away is still there the next time, even after quitting.
-- *New note* makes a note at the top of the Timeline, named after its first words. *Today's note* adds the thought to the end of [today's note](TEMPLATES.md#the-daily-note), with the time, and makes that note if there is none. The slip remembers which was used last.
+- It becomes a note at the top of the Timeline, named after its first words.
 - If a thought can't be saved, the slip stays with the words on it and says why.
-
-If today's note is open in the window, the words go in there, where ⌘Z takes them out again.
 
 ## The nib in the menu bar
 
-Closing the window leaves notanib ready: it is gone from the Dock, and the nib in the menu bar says it is still there. Its menu has *New Thought*, *Today's Note*, *Open notanib*, *Settings* and *Quit notanib*. ⌘Q quits, as before. ⌘W only closes the window.
+Closing the window leaves notanib ready: it is gone from the Dock, and the nib in the menu bar says it is still there. Its menu has *New Thought*, *Open notanib*, *Settings* and *Quit notanib*. ⌘Q quits, as before. ⌘W only closes the window.
 
 If the nib can't be put there, closing the window ends the app. notanib never runs where nobody can see it.
 

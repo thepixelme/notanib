@@ -6,7 +6,6 @@ use crate::fonts;
 use crate::formats::{DateFormat, Formats, NumberFormat};
 use crate::open::Open;
 use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
-use notanib_core::templates::DAY;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -36,13 +35,12 @@ const TEMPLATE: &str = "\
 
 # How numbers are written: \"1,234.5\" or \"1.234,5\".
 # number-format = \"1,234.5\"
-
-# The template that daily notes start from.
-# daily-template = \"Journal\"
 ";
 
+/// A line in the file that means nothing here is left as it is. It may be from an
+/// older notanib, or a newer one.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     pub font_family: String,
     pub font_size: f32,
@@ -53,8 +51,6 @@ pub struct Settings {
     pub writing_statistics: Statistics,
     pub date_format: DateFormat,
     pub number_format: NumberFormat,
-    /// Its name, after the folder it is in inside the one for templates.
-    pub daily_template: String,
 }
 
 /// What the foot of the page says about a note: any of these, or nothing.
@@ -163,7 +159,6 @@ impl Default for Settings {
             writing_statistics: Statistics::default(),
             date_format: DateFormat::default(),
             number_format: NumberFormat::default(),
-            daily_template: DAY.into(),
         }
     }
 }
@@ -213,7 +208,7 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 10] {
+    fn lines(&self) -> [(&'static str, String); 9] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -228,7 +223,6 @@ impl Settings {
                 "number-format",
                 quoted(&self.number_format.key().to_owned()),
             ),
-            ("daily-template", quoted(&self.daily_template)),
         ]
     }
 }
@@ -646,7 +640,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 10);
+        assert_eq!(uncommented.lines().count(), 9);
         Settings::parse(&uncommented).unwrap();
     }
 
@@ -684,7 +678,8 @@ mod tests {
         }
         let both = "word-count = \"both\"\nwriting-statistics = []\n";
         assert!(Settings::parse(both).unwrap().writing_statistics.is_empty());
-        assert!(Settings::parse("word-count = \"lots\"").is_err());
+        let neither = Settings::parse("word-count = \"lots\"").unwrap();
+        assert_eq!(neither, Settings::default());
         let old = TEMPLATE.replace("writing-statistics = []", "word-count = \"off\"");
         assert_eq!(Settings::parse(&old).unwrap(), Settings::default());
     }
@@ -694,7 +689,6 @@ mod tests {
         let settings = Settings::parse("font-size = 0\nline-height = 90").unwrap();
         assert_eq!(settings.font_size, 8.0);
         assert_eq!(settings.line_height, 3.0);
-        assert!(Settings::parse("font-sise = 12").is_err());
     }
 
     #[test]
@@ -718,6 +712,16 @@ mod tests {
             "{text}"
         );
         assert!(text.starts_with("# notanib settings."));
+    }
+
+    #[test]
+    fn a_setting_that_is_no_more_is_left_alone() {
+        let text = "a-setting-that-went = \"x\"\nfont-size = 24\n";
+        let mut settings = Settings::parse(text).unwrap();
+        assert_eq!(settings.font_size, 24.0);
+        settings.font_size = 18.0;
+        let written = settings.written_into(text).unwrap();
+        assert_eq!(written, "a-setting-that-went = \"x\"\nfont-size = 18\n");
     }
 
     #[test]

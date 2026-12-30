@@ -383,7 +383,7 @@ fn sync_folder(path: &Path) {
 /// Creates an empty note with a name nothing else in the folder has.
 pub fn create(folder: &Path) -> io::Result<PathBuf> {
     slow::wait("create");
-    unused_name(folder, "Untitled", "md", |path| {
+    unused_name(folder, UNNAMED, "md", |path| {
         OpenOptions::new().write(true).create_new(true).open(path)?;
         Ok(())
     })
@@ -458,6 +458,18 @@ fn unused_name(
             Err(error) => return Err(error),
         }
     }
+}
+
+/// What a note is called until someone gives it a name.
+const UNNAMED: &str = "Untitled";
+
+/// Whether a title is only the one that a new note gets.
+pub fn is_unnamed(title: &str) -> bool {
+    let rest = title.strip_prefix(UNNAMED);
+    rest.is_some_and(|rest| {
+        let number = rest.strip_prefix(' ');
+        rest.is_empty() || number.is_some_and(|it| it.parse::<u32>().is_ok())
+    })
 }
 
 /// Gives a note a new title, keeping its folder and extension. Never replaces
@@ -605,6 +617,16 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_note_without_a_name_is_known() {
+        for title in ["Untitled", "Untitled 2", "Untitled 14"] {
+            assert!(is_unnamed(title));
+        }
+        for title in ["untitled", "Untitled story", "Untitled2", "Notes", ""] {
+            assert!(!is_unnamed(title));
+        }
     }
 
     #[test]

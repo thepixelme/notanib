@@ -5,7 +5,7 @@ use std::fs;
 
 impl Desk {
     /// Waits for the notes to be read and the finder to catch up.
-    pub(super) fn read_all(cx: &mut VisualTestContext) {
+    fn read_all(cx: &mut VisualTestContext) {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
     }

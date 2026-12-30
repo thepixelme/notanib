@@ -306,8 +306,8 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **Writing Statistics**, in Editing: Words, Characters and Reading level, each with a switch of its own. Any of them can be chosen together (the owner, 2026-12-30). None is the default.
 - **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
-- **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note. Daily notes are called by their date in that format too, everywhere on screen. [How](TEMPLATES.md#the-daily-note).
-- **Templates** has the sheet the daily note starts with, and under it a list of all of them to change, duplicate or delete. [How they work](TEMPLATES.md).
+- **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note.
+- **Templates** has a list of all of them to change, duplicate or delete. [How they work](TEMPLATES.md).
 - **Quiet cards** (the owner, 2026-12-30, from mock-ups after Linear's settings). Rows lie on a card a little lighter than the page, with a hairline round it and between them. What is yes or no is a switch with the word *On* or *Off* beside it, so it never has to be guessed from the colour. A choice between a few things is a small button that says what is chosen and opens a menu, with a tick at the chosen one. It opens upwards where there is no room below. The filled slips and boxes from before are gone.
 - **From the keyboard:** Tab goes from one to the next, Space or Return turns a switch or opens a menu, ↑ and ↓ go through it, and Esc shuts only the menu.
 - In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
@@ -377,7 +377,7 @@ Chosen by the owner from mock-ups on 2026-12-29. [What it does](QUICK-CAPTURE.md
 
 - 580 wide, with the ribbon at 24 and the words at 68 from its left edge. The words are 20 on 30 whatever size the page has, in the page's own font.
 - It is as high as its words, from three lines to ten, and grows with the key that needs it. Then the words scroll.
-- Under them, where it goes, with the same red line as in Settings, and *Close* and *Save* with their keys.
+- Under them, *Close* and *Save* with their keys.
 - In the menu bar, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
 
 ### What moves
@@ -416,7 +416,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Choose a Template | Comes down like the panel ⌘P opens. The ring goes to the next sheet | 140 and 120 ms |
 | The menu under the plus | As the right-click menu. The plus stays lit while it is open | 130 ms |
 | The strip over a template | Uncovered from the top row, and the page makes room | 180 ms |
-| The template the day starts with | The ring moves to its sheet, and its name in the heading fades over | 200 and 160 ms |
+| The line on an empty note | Settles up into its place, and goes the same way as soon as something is written. A line grows under the name with the pointer on it | 130 and 200 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |

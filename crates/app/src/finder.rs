@@ -4,7 +4,6 @@
 
 use crate::commands::Command;
 use crate::config::{Shown, Typography};
-use crate::dates;
 use crate::ease::{There, eased, turned, unfold};
 use crate::editor::{Editor, EditorEvent};
 use crate::formats::Formats;
@@ -21,7 +20,6 @@ use gpui::{
 };
 use notanib_core::fold::{Accents, Query, fold};
 use notanib_core::library::{Ahead, Found, Hit, Library};
-use notanib_core::store::NoteEntry;
 use notanib_core::templates::Template;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -66,13 +64,7 @@ pub enum Kind {
     /// The themes, and which of them is in use.
     Themes { all: Vec<Look>, now: Option<usize> },
     /// What a note can start from.
-    Templates {
-        all: Vec<Sheet>,
-        /// Which of them the daily note starts from.
-        daily: Option<usize>,
-        /// Today's note is there already.
-        started: bool,
-    },
+    Templates(Vec<Sheet>),
 }
 
 /// A command, with its name and shortcut as they are now.
@@ -119,8 +111,7 @@ enum Row {
     NewFolder(String),
     Command(Offer),
     Theme(Box<Look>, bool),
-    /// And what there is to say about it.
-    Template(Sheet, Option<&'static str>),
+    Template(Sheet),
 }
 
 pub struct Finder {
@@ -170,7 +161,7 @@ impl Finder {
             Kind::Move { title, .. } => format!("Move \u{201c}{title}\u{201d} to\u{2026}").into(),
             Kind::Commands(_) => "Search commands\u{2026}".into(),
             Kind::Themes { .. } => "Choose a theme".into(),
-            Kind::Templates { .. } => "Choose a template".into(),
+            Kind::Templates(_) => "Choose a template".into(),
         };
         let field = cx.new(|cx| {
             let mut field = Editor::field("", window, cx);
@@ -236,12 +227,8 @@ impl Finder {
             Kind::Notes(_) => {
                 let library = self.library.clone().unwrap_or_default();
                 let ahead = self.ahead.clone();
-                let (year, format) = (dates::this_year(), Formats::get(cx).dates);
                 let search = cx.background_spawn(async move {
-                    let named =
-                        |entry: &NoteEntry| dates::named(&entry.folder, &entry.title, year, format);
-                    let library = library.with(&ahead);
-                    library.search_named(&query, MOST, &ahead, named)
+                    library.with(&ahead).search(&query, MOST, &ahead)
                 });
                 // What was found before stays until then, so nothing flickers.
                 self.searching = Some(cx.spawn(async move |this, cx| {
@@ -289,23 +276,10 @@ impl Finder {
                 let total = rows.len();
                 self.show(rows, total, cx);
             }
-            Kind::Templates {
-                all,
-                daily,
-                started,
-            } => {
-                let daily = daily.and_then(|daily| all.get(daily));
-                let says = |sheet: &Sheet| {
-                    let is_daily = daily.is_some_and(|it| it.template == sheet.template);
-                    is_daily.then_some(if *started {
-                        "Daily note, already started"
-                    } else {
-                        "Daily note"
-                    })
-                };
+            Kind::Templates(all) => {
                 let rows = matching(all, &query, |sheet| sheet.template.name.clone());
                 let rows = rows.into_iter();
-                let rows = rows.map(|sheet| Row::Template(sheet.clone(), says(sheet)));
+                let rows = rows.map(|sheet| Row::Template(sheet.clone()));
                 let rows = rows.collect::<Vec<_>>();
                 let total = rows.len();
                 self.show(rows, total, cx);
@@ -371,15 +345,15 @@ impl Finder {
     }
 
     fn has_sheets(&self) -> bool {
-        matches!(self.kind, Kind::Templates { .. })
+        matches!(self.kind, Kind::Templates(_))
     }
 
     /// The templates have been read, or read again.
-    pub fn set_sheets(&mut self, new: Vec<Sheet>, now: Option<usize>, cx: &mut Context<Self>) {
-        if let Kind::Templates { all, daily, .. } = &mut self.kind
-            && (*all != new || *daily != now)
+    pub fn set_sheets(&mut self, new: Vec<Sheet>, cx: &mut Context<Self>) {
+        if let Kind::Templates(all) = &mut self.kind
+            && *all != new
         {
-            (*all, *daily) = (new, now);
+            *all = new;
             self.look(cx);
         }
     }
@@ -398,7 +372,7 @@ impl Finder {
             Some(Row::Folder(folder) | Row::NewFolder(folder)) => FinderEvent::Move(folder.clone()),
             Some(Row::Command(offer)) => FinderEvent::Do(offer.command),
             Some(Row::Theme(look, _)) => FinderEvent::Theme(look.id.clone()),
-            Some(Row::Template(sheet, _)) => FinderEvent::Template(sheet.template.clone()),
+            Some(Row::Template(sheet)) => FinderEvent::Template(sheet.template.clone()),
             None => return,
         };
         cx.emit(event);
@@ -459,7 +433,7 @@ impl Finder {
                 None,
             ),
             // Those are sheets, and not in a list.
-            Row::Template(sheet, _) => (
+            Row::Template(sheet) => (
                 sheet.template.name.clone().into(),
                 Vec::new(),
                 String::new(),
@@ -565,10 +539,8 @@ impl Finder {
             says.push("Reading the notes\u{2026}".to_owned());
         } else if self.rows.is_empty() && self.searching.is_none() {
             says.push(match &self.kind {
-                Kind::Templates { all, .. } if all.is_empty() => {
-                    "You have no templates yet.".to_owned()
-                }
-                Kind::Templates { .. } => "No template has that name.".to_owned(),
+                Kind::Templates(all) if all.is_empty() => "You have no templates yet.".to_owned(),
+                Kind::Templates(_) => "No template has that name.".to_owned(),
                 Kind::Notes(_) if !notes => "There are no notes here yet.".to_owned(),
                 _ => "Nothing found.".to_owned(),
             });
@@ -596,8 +568,7 @@ impl Row {
             Self::Command(offer) if offer.keys.is_empty() => offer.name.to_owned(),
             Self::Command(offer) => format!("{}, {}", offer.name, offer.keys),
             Self::Theme(look, _) => look.name.clone(),
-            Self::Template(sheet, Some(says)) => format!("{}, {says}", sheet.template.name),
-            Self::Template(sheet, None) => sheet.template.name.clone(),
+            Self::Template(sheet) => sheet.template.name.clone(),
         }
     }
 }
@@ -812,8 +783,8 @@ mod sheets {
     const GAPS: (f32, f32) = (20., 18.);
     /// The most that is in view without scrolling.
     const MOST: f32 = 500.;
-    /// Under a sheet, for its name and what there is to say about it.
-    const NAMES: f32 = 54.;
+    /// Under a sheet, for its name.
+    const NAMES: f32 = 34.;
     /// Around a sheet, for the ring.
     const AROUND: f32 = 4.;
 
@@ -837,7 +808,7 @@ mod sheets {
             let count = self.rows.len();
             let sheets = self.rows.iter().enumerate().map(|(ix, row)| {
                 let el = match row {
-                    Row::Template(sheet, says) => self.sheet(ix, sheet, *says, theme, cx),
+                    Row::Template(sheet) => self.sheet(ix, sheet, theme, cx),
                     _ => div().id(ix),
                 };
                 el.w(px(one)).into_any_element()
@@ -983,7 +954,6 @@ mod sheets {
             &self,
             ix: usize,
             sheet: &Sheet,
-            says: Option<&'static str>,
             theme: Theme,
             cx: &mut Context<Self>,
         ) -> gpui::Stateful<gpui::Div> {
@@ -1030,15 +1000,7 @@ mod sheets {
                                 .text_size(px(16.))
                                 .line_height(px(22.))
                                 .child(name),
-                        )
-                        .children(says.map(|says| {
-                            div()
-                                .truncate()
-                                .text_size(px(14.))
-                                .line_height(px(20.))
-                                .text_color(theme.soft)
-                                .child(says)
-                        })),
+                        ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.take(ix, cx)))
         }
@@ -1056,7 +1018,6 @@ mod sheets {
             .child(written)
     }
 }
-pub use sheets::paper;
 
 #[cfg(test)]
 mod tests {

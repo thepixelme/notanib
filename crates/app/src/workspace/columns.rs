@@ -237,6 +237,7 @@ impl Strip {
     pub(super) fn renamed(&mut self, from: &Path, to: &Path) {
         for tab in self.tabs.iter_mut().filter(|tab| tab.note == from) {
             tab.note = to.to_owned();
+            tab.name = store::title(to).into();
         }
         if self.on.as_deref() == Some(from) {
             self.on = Some(to.to_owned());
@@ -760,6 +761,7 @@ impl Workspace {
         };
         let strength = self.moves.strength(side, self.now.page);
         let ribbon = (!closing && !picking).then(|| self.ribbon(side, whole, theme, window, cx));
+        let offer = (!closing && !picking).then(|| self.offer(side, whole, theme, window, cx));
         let page = div()
             .id("page")
             .relative()
@@ -770,6 +772,13 @@ impl Workspace {
                 el.capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
                     this.turn(side, window, cx);
                 }))
+                .capture_action(cx.listener(
+                    move |this, _: &crate::editor::MoveDown, window, cx| {
+                        if this.go_to_offer(side, window, cx) {
+                            cx.stop_propagation();
+                        }
+                    },
+                ))
             })
             .child(
                 div()
@@ -780,7 +789,8 @@ impl Workspace {
                     .h_full()
                     .when(!closing && strength < 1., |el| el.opacity(strength))
                     .child(page)
-                    .children(ribbon.flatten()),
+                    .children(ribbon.flatten())
+                    .children(offer.flatten()),
             );
         // Folded, only a strip of it is left, with its name.
         let fold = matches!(laid.shape, Shape::Folded(at) if self.place_of(at) != place);
@@ -853,7 +863,7 @@ impl Workspace {
     ) -> AnyElement {
         self.read_letters(cx);
         let name: SharedString = match self.note_on(side) {
-            Some(note) => self.name_on_screen(&note.path).into(),
+            Some(note) => store::title(&note.path).into(),
             None => "".into(),
         };
         let font = Typography::get(cx).text;
@@ -922,7 +932,7 @@ impl Workspace {
         let notes: Vec<(PathBuf, SharedString)> = notes
             .into_iter()
             .map(|note| {
-                let name = self.name_on_screen(&note).into();
+                let name = store::title(&note).into();
                 (note, name)
             })
             .collect();

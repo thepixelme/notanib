@@ -9,8 +9,7 @@ use super::*;
 use crate::at_login::{self, AtLogin};
 use crate::config::{Pasting, Statistic, TabStyle};
 use crate::dates;
-use crate::ease::{Mark, appearing, beside, comes, eased, goes, marks};
-use crate::finder::paper;
+use crate::ease::{Mark, appearing, beside, comes, goes, marks};
 use crate::formats::{DateFormat, NumberFormat};
 use crate::icons::{self, Icon, icon};
 use crate::shortcuts::Shortcuts;
@@ -266,21 +265,12 @@ impl Workspace {
     }
 
     fn is_original(&self) -> bool {
-        self.settings == self.original_settings()
+        self.settings == Settings::default()
             && self.state.zoom == 0
             && self.themes.chosen_id() == DEFAULT
             && self.state.appearance == Appearance::System
             && self.state.tab_style == TabStyle::Index
             && !self.opens_at_login()
-    }
-
-    /// Which template the daily note starts from is about the writer's own files,
-    /// so it stays.
-    fn original_settings(&self) -> Settings {
-        Settings {
-            daily_template: self.settings.daily_template.clone(),
-            ..Settings::default()
-        }
     }
 
     /// Everything as it came, or, straight after that, as it was before.
@@ -292,7 +282,7 @@ impl Workspace {
         {
             return self.turn_shortcuts_back(window, cx);
         }
-        let original = self.original_settings();
+        let original = Settings::default();
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -896,67 +886,13 @@ impl Workspace {
         line(NAME, Some(small(says, theme)), Some(menu)).into_any_element()
     }
 
-    /// Which template the daily note starts from, and all of them to change.
+    /// All the templates, to change.
     fn templates_page(
         &self,
         width: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let daily = self.daily_sheet();
-        let heading = daily.map(|ix| {
-            let name = self.sheets[ix].template.name.clone();
-            let name = swap("daily", name, motion::SEARCH, move |name| {
-                div()
-                    .italic()
-                    .text_color(theme.accent)
-                    .child(name.clone())
-                    .into_any_element()
-            });
-            div()
-                .flex()
-                .flex_wrap()
-                .mt(px(18.))
-                .text_size(px(24.))
-                .line_height(px(32.))
-                .text_color(theme.heading)
-                .child("Your daily note starts with\u{a0}")
-                .child(name)
-        });
-        let (across, gaps) = match width {
-            600.0.. => (4, (20., 18.)),
-            420.0.. => (3, (18., 14.)),
-            _ => (2, (18., 14.)),
-        };
-        let one = ((width - gaps.0 * (across - 1) as f32) / across as f32).floor();
-        let high = if across == 4 { 196. } else { 172. };
-        let sheets = self.sheets.iter().enumerate();
-        let sheets = sheets.map(|(ix, sheet)| {
-            self.daily_choice(ix, sheet, daily == Some(ix), (one, high), theme, cx)
-        });
-        let sheets = sheets.collect::<Vec<_>>();
-        let choice = heading.map(|heading| {
-            div()
-                .flex()
-                .flex_col()
-                .child(heading)
-                .child(small(
-                    "One page for each day. Choose the template it begins with.",
-                    theme,
-                ))
-                .child(
-                    div()
-                        .id("daily-template")
-                        .role(Role::RadioGroup)
-                        .aria_label("Your daily note starts with")
-                        .flex()
-                        .flex_wrap()
-                        .gap_x(px(gaps.0))
-                        .gap_y(px(gaps.1))
-                        .mt(px(18.))
-                        .children(sheets),
-                )
-        });
         let rows = self.sheets.iter().enumerate();
         let rows = rows
             .map(|(ix, sheet)| self.template_row(ix, sheet, theme, cx))
@@ -969,8 +905,7 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .children(choice)
-            .child(section("Your templates", theme).mt(px(30.)).mb(px(12.)))
+            .child(section("Your templates", theme).mt(px(18.)).mb(px(12.)))
             .child(rows)
             .child(
                 div().flex().mt(px(14.)).ml(px(-8.)).child(
@@ -981,85 +916,6 @@ impl Workspace {
                         })),
                 ),
             )
-    }
-
-    fn daily_choice(
-        &self,
-        ix: usize,
-        sheet: &Sheet,
-        chosen: bool,
-        (wide, high): (f32, f32),
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        const ID: &str = "daily";
-        let ring = div()
-            .absolute()
-            .inset(px(-4.))
-            .rounded(px(11.))
-            .border_2()
-            .border_color(theme.accent);
-        let to = match (chosen, self.warm_choice == Some((ID, ix))) {
-            (true, _) => 1.,
-            (_, true) => 0.45,
-            _ => 0.,
-        };
-        let ring = eased("ring", to, motion::MARK, ring, |el, part| el.opacity(part));
-        let tick = div()
-            .flex_none()
-            .overflow_hidden()
-            .child(icon(&icons::CHECK, theme.accent));
-        let tick = turned("tick", chosen, motion::MARK, tick, |el, part| {
-            el.w(px(21. * part)).opacity(part)
-        });
-        let name = SharedString::from(sheet.template.name.clone());
-        let word = div().min_w_0().truncate().child(name.clone());
-        let word = turned("name", chosen, motion::MARK, word, move |el, part| {
-            el.text_color(blend(theme.soft, theme.ink, part))
-        });
-        let key = sheet.template.key();
-        let el = div()
-            .id((ID, ix))
-            .role(Role::RadioButton)
-            .aria_label(name)
-            .aria_toggled(chosen.into())
-            .tab_index(0)
-            .flex()
-            .flex_col()
-            .m(px(-8.))
-            .p(px(6.))
-            .rounded(px(13.))
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(
-                div()
-                    .relative()
-                    .w(px(wide))
-                    .h(px(high))
-                    .child(paper(sheet.draw(theme, cx), theme))
-                    .child(ring),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .w(px(wide))
-                    .mt(px(9.))
-                    .child(tick)
-                    .child(word),
-            )
-            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                if *over {
-                    this.warm_choice = Some((ID, ix));
-                } else if this.warm_choice == Some((ID, ix)) {
-                    this.warm_choice = None;
-                }
-                cx.notify();
-            }))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.set_daily(&key, window, cx);
-            }));
-        focus_ring(el, theme)
     }
 
     /// A template, and what can be done with it.

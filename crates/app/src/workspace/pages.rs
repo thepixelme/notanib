@@ -295,7 +295,7 @@ impl Workspace {
             if loaded.recovered.is_some() {
                 continue;
             }
-            let title = self.name_on_screen(path);
+            let title = store::title(path);
             self.say(format!("Can't open \u{201c}{title}\u{201d}: {error}"));
             // Its tab goes, and whatever else was asked for is still wanted.
             again |= self.state.open.close(path);
@@ -574,6 +574,12 @@ impl Workspace {
     ) -> [Subscription; 2] {
         let edits = cx.subscribe(editor, |this, editor, event, cx| match event {
             EditorEvent::Edited => {
+                // The line on an empty note goes, or comes back.
+                for side in [LEFT, RIGHT] {
+                    if this.offers[side].is_live() != this.is_offering(side, cx) {
+                        cx.notify();
+                    }
+                }
                 this.on_editor(&editor, |this| {
                     this.show_all();
                     this.schedule_save(cx);

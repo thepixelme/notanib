@@ -112,14 +112,6 @@ pub struct Found {
     pub total: usize,
 }
 
-/// What a note is called on screen, when that isn't the name of its file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Named {
-    pub shown: String,
-    /// All that it can be found by, which may be more than is shown.
-    pub known_by: String,
-}
-
 /// Cheap to copy, so searching never holds anything up.
 #[derive(Clone, Debug, Default)]
 pub struct Library {
@@ -209,18 +201,6 @@ impl Library {
     ///
     /// `ahead` are the notes on screen whose text is ahead of their files.
     pub fn search(&self, query: &Query, limit: usize, ahead: &[Ahead]) -> Found {
-        self.search_named(query, limit, ahead, |_| None)
-    }
-
-    /// The same, where some notes have another name on screen. They are found by
-    /// either.
-    pub fn search_named(
-        &self,
-        query: &Query,
-        limit: usize,
-        ahead: &[Ahead],
-        named: impl Fn(&NoteEntry) -> Option<Named> + Sync,
-    ) -> Found {
         if query.is_empty() {
             return Found::default();
         }
@@ -228,7 +208,7 @@ impl Library {
         if wanted.text.is_empty() {
             return Found::default();
         }
-        let ranks = in_parallel(&self.pages, |page| wanted.rank(page, named(&page.entry)));
+        let ranks = in_parallel(&self.pages, |page| wanted.rank(page));
         let mut found: Vec<(Rank, &Arc<Page>)> = ranks
             .into_iter()
             .zip(self.pages.iter())
@@ -256,13 +236,12 @@ impl Library {
                     .and_then(|contents| wanted.snippet(&contents.text.to_string())),
                 None => None,
             };
-            let title = named(entry).map_or_else(|| entry.title.clone(), |it| it.shown);
             Hit {
                 path: entry.path.clone(),
+                title: entry.title.clone(),
                 folder: entry.folder.clone(),
                 modified: entry.modified,
-                in_title: wanted.places(&title),
-                title,
+                in_title: wanted.places(&entry.title),
                 snippet,
             }
         });
@@ -315,50 +294,38 @@ impl<'a> Wanted<'a> {
         }
     }
 
-    fn rank(&self, page: &Page, named: Option<Named>) -> Option<Rank> {
+    fn rank(&self, page: &Page) -> Option<Rank> {
         let (title, text) = (page.title.plain.as_str(), page.text.plain.as_str());
-        let other = named.map(|it| Folded::new(&it.known_by));
-        let by_other = other.as_ref().and_then(|it| {
-            let place = format!("{}/{}", page.place, it.plain);
-            self.in_title(&it.plain, &place)
-        });
-        let how = self
-            .in_title(title, &page.place)
-            .max(by_other)
-            .or_else(|| {
-                let mut how = None;
-                // One in the middle of a word is no reason to stop looking.
-                for (at, _) in text.match_indices(self.text).take(64) {
-                    let starts = !joins(text[..at].chars().next_back(), self.text.chars().next());
-                    let rest = &text[at + self.text.len()..];
-                    let ends = !joins(self.text.chars().next_back(), rest.chars().next());
-                    how = how.max(Some(match (starts, ends) {
-                        (true, true) => How::Words,
-                        (true, false) => How::Phrase,
-                        _ => How::Within,
-                    }));
-                    if how == Some(How::Words) {
-                        break;
-                    }
+        let how = self.in_title(title, &page.place).or_else(|| {
+            let mut how = None;
+            // One in the middle of a word is no reason to stop looking.
+            for (at, _) in text.match_indices(self.text).take(64) {
+                let starts = !joins(text[..at].chars().next_back(), self.text.chars().next());
+                let rest = &text[at + self.text.len()..];
+                let ends = !joins(self.text.chars().next_back(), rest.chars().next());
+                how = how.max(Some(match (starts, ends) {
+                    (true, true) => How::Words,
+                    (true, false) => How::Phrase,
+                    _ => How::Within,
+                }));
+                if how == Some(How::Words) {
+                    break;
                 }
-                how.or_else(|| {
-                    let there = |word: &&str| {
-                        let other = other.as_ref().is_some_and(|it| it.plain.contains(*word));
-                        text.contains(*word) || title.contains(*word) || other
-                    };
-                    if self.words.len() < 2 || !self.words.iter().all(there) {
-                        return None;
-                    }
-                    Some(match self.nearby(text) {
-                        Some(_) => How::Together,
-                        None => How::Scattered,
-                    })
+            }
+            how.or_else(|| {
+                let there = |word: &&str| text.contains(*word) || title.contains(*word);
+                if self.words.len() < 2 || !self.words.iter().all(there) {
+                    return None;
+                }
+                Some(match self.nearby(text) {
+                    Some(_) => How::Together,
+                    None => How::Scattered,
                 })
-            })?;
-        let exact = self.exact.is_none_or(|exact| {
-            let mut all = [Some(&page.title), Some(&page.text), other.as_ref()].into_iter();
-            all.any(|it| it.is_some_and(|it| it.has_exactly(exact)))
-        });
+            })
+        })?;
+        let exact = self
+            .exact
+            .is_none_or(|exact| page.title.has_exactly(exact) || page.text.has_exactly(exact));
         Some(Rank { how, exact })
     }
 

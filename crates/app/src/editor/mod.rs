@@ -428,16 +428,6 @@ impl Editor {
         height
     }
 
-    /// Adds to the end, whatever the writer is doing meanwhile. One undo takes
-    /// it back.
-    pub fn add_at_end(&mut self, text: &str, cx: &mut Context<Self>) {
-        let end = self.buffer.len();
-        let edit =
-            self.buffer
-                .replace(end..end, text, Merge::Never, self.selection, self.selection);
-        self.edited(&edit, cx);
-    }
-
     pub fn field(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::new(Buffer::new(Rope::from(text)), Mode::Field, window, cx);
         editor.label = "Name".into();
@@ -600,6 +590,16 @@ impl Editor {
         };
         if scroll.line < self.buffer.line_count() {
             self.scroll = scroll;
+        }
+    }
+
+    /// Writes the first words of an empty note, as one edit that undo can take
+    /// back, and goes to where the next ones belong.
+    pub fn begin_with(&mut self, text: &str, at: usize, cx: &mut Context<Self>) {
+        if self.buffer.is_empty() {
+            let after = Selection::caret(at);
+            self.replace(0..0, text, Merge::Never, Some(after), cx);
+            self.restyled(cx);
         }
     }
 

@@ -53,8 +53,6 @@ const CROSSING: Duration = Duration::from_millis(220);
 pub(super) enum Command {
     Do {
         name: SharedString,
-        /// What stands at its end, in the place of its shortcut.
-        note: Option<&'static str>,
         action: Box<dyn Action>,
         /// The words have it already. None if it isn't something to have.
         on: Option<bool>,
@@ -68,7 +66,6 @@ pub(super) enum Command {
 fn command(name: impl Into<SharedString>, action: impl Action) -> Command {
     Command::Do {
         name: name.into(),
-        note: None,
         action: Box::new(action),
         on: None,
         off: false,
@@ -153,7 +150,6 @@ struct On {
 fn commands(on: &On) -> Vec<Command> {
     let block = |name: &'static str, action: Box<dyn Action>, block| Command::Do {
         name: name.into(),
-        note: None,
         action,
         on: Some(match block {
             Block::Quote => on.styles.quote,
@@ -454,16 +450,11 @@ impl Workspace {
             command("Choose a Template\u{2026}", NewFromTemplate),
             Command::Line,
         ];
-        let daily = self.daily_sheet();
         // Any more are a step away, where they can be seen.
         const MOST: usize = 8;
-        for (ix, sheet) in self.sheets.iter().enumerate().take(MOST) {
+        for sheet in self.sheets.iter().take(MOST) {
             let template = sheet.template.clone();
-            let mut one = command(template.name.clone(), StartFrom { template });
-            if let Command::Do { note, .. } = &mut one {
-                *note = Some(if daily == Some(ix) { "Daily note" } else { "" });
-            }
-            commands.push(one);
+            commands.push(command(template.name.clone(), StartFrom { template }));
         }
         if !self.sheets.is_empty() {
             commands.push(Command::Line);
@@ -877,9 +868,6 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         };
         let held = at == Some(row) && !off;
         let keys = match command {
-            Command::Do {
-                note: Some(note), ..
-            } => (*note).to_owned(),
             Command::Do { action, .. } => match action.as_any().downcast_ref::<ForNote>() {
                 Some(ForNote { what, .. }) => what.keys().to_owned(),
                 None => shortcuts::hint(&**action, cx),

@@ -6,7 +6,7 @@
 use crate::config::{Paths, Settings, State};
 use crate::open_desk;
 use crate::shortcuts::Shortcuts;
-use crate::workspace::{NewThought, OpenFolder, OpenSettings, OpenToday, Workspace, slip};
+use crate::workspace::{NewThought, OpenFolder, OpenSettings, Workspace, slip};
 use gpui::{Action, App, Context, Window, WindowHandle};
 use std::path::PathBuf;
 
@@ -50,16 +50,16 @@ pub fn think(cx: &mut App) {
     // Not in the middle of what the window is doing.
     cx.defer(|cx| {
         let desk = desk(cx).and_then(|desk| desk.update(cx, |desk, _, _| desk.for_slip()).ok());
-        let (paths, folder, formatted, settings) = desk.unwrap_or_else(|| {
+        let (paths, folder, formatted) = desk.unwrap_or_else(|| {
             let paths = cx.try_global::<Paths>().cloned();
             let paths = paths.unwrap_or_else(Paths::find);
             let state = State::load(&paths);
             let settings = Settings::load(&paths).unwrap_or_default();
             cx.set_global(settings.formats());
-            (paths, state.folder, !state.source, settings)
+            (paths, state.folder, !state.source)
         });
         match folder.filter(|folder| folder.is_dir()) {
-            Some(folder) => slip::hang(&paths, folder, formatted, settings.daily_template, cx),
+            Some(folder) => slip::hang(&paths, folder, formatted, cx),
             None => have_it(Box::new(OpenFolder), cx),
         }
     });
@@ -156,7 +156,6 @@ mod mac {
                     Asked::Thought => think(cx),
                     Asked::Item(id) => match id.as_str() {
                         "thought" => think(cx),
-                        "today" => have_it(Box::new(OpenToday), cx),
                         "open" => open(None, cx),
                         "settings" => have_it(Box::new(OpenSettings), cx),
                         "quit" => crate::quit(cx),
@@ -176,7 +175,6 @@ mod mac {
         quit.set_accelerator(Some(q))?;
         let menu = Menu::with_items(&[
             &thought,
-            &item("today", "Today\u{2019}s Note"),
             &PredefinedMenuItem::separator(),
             &item("open", "Open notanib"),
             &item("settings", "Settings\u{2026}"),

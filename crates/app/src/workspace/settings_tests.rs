@@ -261,12 +261,8 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     let set = cx.update(|_, cx| *cx.global::<crate::formats::Formats>());
     assert_eq!((set.dates, set.numbers), formats(cx));
 
-    // The way back has both, and leaves the template of the day alone.
-    change(&desk, cx, |settings| {
-        settings.daily_template = "Meeting".into();
-    });
+    // The way back has both.
     desk.workspace
         .update_in(cx, |this, window, cx| this.turn_back(window, cx));
     assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
-    assert_eq!(now(&desk, cx).0.daily_template, "Meeting");
 }

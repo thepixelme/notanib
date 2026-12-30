@@ -1,13 +1,11 @@
 //! A slip of paper that hangs over whatever the writer is doing, for a thought
 //! that can't wait. It is a window of its own, so notanib's needn't be open.
 
-use super::title_bar::tip;
 use super::*;
-use crate::ease::{Mark, marks, underline};
 use crate::editor::SLIP_EDGE;
 use crate::icons::{self, icon};
 use crate::motion::Moving;
-use crate::{config, dates, fonts, ready};
+use crate::{config, fonts, ready};
 use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, hsla,
 };
@@ -41,20 +39,10 @@ const FLY: f32 = 30.;
 const TOLD: (f32, f32) = (400., 46.);
 const TOLD_FOR: Duration = Duration::from_secs(7);
 
-/// Where a thought goes.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum Into {
-    #[default]
-    Note,
-    Today,
-}
-
 /// What is on the slip, for the next time.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "kebab-case")]
 struct Draft {
-    into: Into,
     words: String,
 }
 
@@ -73,10 +61,7 @@ impl gpui::Global for Hanging {}
 
 pub struct Slip {
     editor: Entity<Editor>,
-    into: Into,
     folder: PathBuf,
-    /// Which template the daily note starts from.
-    daily: String,
     /// Where unfinished words wait, and what waits there now.
     place: PathBuf,
     waiting: Draft,
@@ -94,7 +79,7 @@ pub struct Slip {
 
 /// Hangs a slip, or gives the one that hangs there the keyboard. `formatted` is
 /// how the writer has their notes.
-pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, daily: String, cx: &mut App) {
+pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
     if let Some(Hanging(there)) = cx.try_global::<Hanging>() {
         let there = *there;
         let back = there.update(cx, |slip, window, cx| slip.come_back(window, cx));
@@ -121,7 +106,7 @@ pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, daily: String, cx: 
         ..floating(true)
     };
     let opened = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Slip::new(place, folder, formatted, daily, window, cx))
+        cx.new(|cx| Slip::new(place, folder, formatted, window, cx))
     });
     cx.spawn(async move |cx| match opened.await {
         Ok(window) => cx.update(|cx| {
@@ -166,7 +151,6 @@ impl Slip {
         place: PathBuf,
         folder: PathBuf,
         formatted: bool,
-        daily: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -203,9 +187,7 @@ impl Slip {
         part.go(1., motion::HANG, cx);
         Self {
             editor,
-            into: waiting.into,
             folder,
-            daily,
             place,
             waiting,
             waits: None,
@@ -234,8 +216,7 @@ impl Slip {
     }
 
     fn write_down(&mut self, words: String) {
-        let into = self.into;
-        let draft = Draft { into, words };
+        let draft = Draft { words };
         if draft == self.waiting {
             return;
         }
@@ -309,24 +290,9 @@ impl Slip {
         self.saving = true;
         // Nothing more can be written meanwhile, or it would be lost.
         window.blur(cx);
-        let into = self.into;
-        let desk = ready::desk(cx).filter(|_| into == Into::Today);
-        let on_screen = desk.and_then(|desk| {
-            let add = |desk: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>| {
-                desk.add_to_today(&words, cx)
-            };
-            desk.update(cx, add).ok().flatten()
-        });
-        let (root, daily) = (self.folder.clone(), self.daily.clone());
-        let now = dates::now(Formats::get(cx).dates);
+        let root = self.folder.clone();
         let kept = cx.background_spawn(async move {
-            if let Some(path) = on_screen {
-                return Ok(path);
-            }
-            match into {
-                Into::Note => capture::as_note(&root, &words).map_err(|error| store::why(&error)),
-                Into::Today => capture::to_day(&root, &dates::file_name(), &daily, &now, &words),
-            }
+            capture::as_note(&root, &words).map_err(|error| store::why(&error))
         });
         cx.spawn_in(window, async move |this, cx| {
             let kept = kept.await;
@@ -334,15 +300,11 @@ impl Slip {
                 Ok(path) => {
                     this.write_down(String::new());
                     this.leave(FLY, window, cx);
-                    let says = match into {
-                        Into::Note => "Saved at the top of your Timeline",
-                        Into::Today => "Added to today\u{2019}s note",
-                    };
                     cx.defer(move |cx| {
                         if let Some(desk) = ready::desk(cx) {
                             let _ = desk.update(cx, |desk, _, cx| desk.scan(cx));
                         }
-                        tell(says, path, cx);
+                        tell("Saved at the top of your Timeline", path, cx);
                     });
                 }
                 Err(error) => {
@@ -356,67 +318,6 @@ impl Slip {
             .ok();
         })
         .detach();
-    }
-
-    fn send_to(&mut self, into: Into, window: &mut Window, cx: &mut Context<Self>) {
-        self.into = into;
-        self.wait_soon(cx);
-        window.focus(&self.editor.focus_handle(cx), cx);
-        cx.notify();
-    }
-
-    fn places(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mark = Mark::default();
-        let choices = [
-            (
-                "New note",
-                "A note of its own, at the top of the Timeline",
-                Into::Note,
-            ),
-            (
-                "Today\u{2019}s note",
-                "Added to the end of today\u{2019}s note, with the time",
-                Into::Today,
-            ),
-        ];
-        let now = self.into;
-        let current = choices.iter().find(|(.., into)| *into == now);
-        let current = current.map_or("", |(name, ..)| *name);
-        let choices = choices.into_iter().enumerate();
-        let choices = choices.map(|(ix, (name, says, into))| {
-            let chosen = into == now;
-            let word = div().relative().pb(px(3.)).child(name);
-            let word = word.when(chosen, |el| el.child(marks(&mark)));
-            let word = turned("word", chosen, motion::MARK, word, move |el, part| {
-                el.text_color(blend(theme.soft, theme.ink, part))
-            });
-            let el = div()
-                .id(("into", ix))
-                .role(Role::RadioButton)
-                .aria_label(name)
-                .aria_toggled(chosen.into())
-                .tab_index(0)
-                .px(px(8.))
-                .pt(px(3.))
-                .rounded(px(6.))
-                .whitespace_nowrap()
-                .cursor_pointer()
-                .child(glow(theme.hover, 6., RING))
-                .tooltip(tip(says, String::new(), theme))
-                .child(word)
-                .on_click(cx.listener(move |this, _, window, cx| this.send_to(into, window, cx)));
-            focus_ring(el, theme)
-        });
-        div()
-            .id("goes-to")
-            .role(Role::RadioGroup)
-            .aria_label("Where it goes")
-            .relative()
-            .flex()
-            .gap(px(4.))
-            .ml(px(-10.))
-            .children(choices)
-            .child(underline(mark.clone(), current, theme.accent, motion::MARK))
     }
 
     fn foot(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -449,7 +350,6 @@ impl Slip {
             .h(px(FOOT))
             .mr(px(-10.))
             .gap(px(4.))
-            .child(self.places(theme, cx))
             .child(div().flex_1())
             .child(
                 word("close", "Close", "esc")
@@ -643,5 +543,17 @@ impl Render for Told {
             .pr(px(AROUND))
             .pt(px(AROUND - 6. * (1. - part)))
             .child(note)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_from_an_older_slip_are_still_there() {
+        let old = "into = \"somewhere\"\nwords = \"a thought\"\n";
+        let draft = toml::from_str::<Draft>(old).unwrap();
+        assert_eq!(draft.words, "a thought");
     }
 }

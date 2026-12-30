@@ -1,7 +1,7 @@
 use super::slip::Slip;
 use super::tests::Desk;
 use super::*;
-use crate::{dates, ready};
+use crate::ready;
 use gpui::{AnyWindowHandle, TestAppContext, VisualTestContext};
 use std::fs;
 
@@ -96,40 +96,6 @@ async fn asking_twice_gives_the_same_slip(cx: &mut TestAppContext) {
     slip.simulate_input("!");
     press("cmd-enter", slip);
     assert_eq!(desk.read("one two!.md"), "one two!\n");
-}
-
-#[gpui::test]
-async fn a_thought_joins_today(cx: &mut TestAppContext) {
-    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
-    let today = format!("Journal/{}.md", dates::file_name());
-    let slip = &mut hang(cx);
-    slip.simulate_input("walked");
-    // On to New note, and then to Today's note.
-    press("ctrl-tab ctrl-tab space", slip);
-    let keystroke = gpui::Keystroke::parse("space").unwrap();
-    slip.simulate_event(gpui::KeyUpEvent { keystroke });
-    press("cmd-enter", slip);
-    let first = desk.read(&today);
-    assert!(
-        first.starts_with("# ") && first.ends_with("* walked\n"),
-        "{first}"
-    );
-    // It goes there again, and into the page if that is open, unsaved words
-    // and all.
-    desk.show(&today, cx);
-    cx.simulate_input("typed ");
-    let slip = &mut hang(cx);
-    slip.simulate_input("read");
-    press("cmd-enter", slip);
-    desk.wait(cx);
-    let both = desk.read(&today);
-    assert_eq!(both, desk.text(cx));
-    assert!(
-        both.contains("typed ") && both.contains("* walked\n\n*"),
-        "{both}"
-    );
-    assert!(both.ends_with("* read\n"), "{both}");
-    assert_eq!(names(&desk, "Journal").len(), 1);
 }
 
 #[gpui::test]

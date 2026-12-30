@@ -26,16 +26,10 @@ impl Workspace {
 
     /// Keeps the pages and the strips over them with what is on the pages.
     fn follow_templates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let daily = self.daily_sheet();
-        let daily = daily.and_then(|ix| self.sheets[ix].template.path.clone());
         for side in [0, 1] {
             let template = self.template_on(side).map(Path::to_owned);
-            let tip = template
-                .as_ref()
-                .map(|path| match daily.as_ref() == Some(path) {
-                    true => "Your daily note begins like this.",
-                    false => "Notes you start from this template begin like this.",
-                });
+            const TIP: &str = "Notes you start from this template begin like this.";
+            let tip = template.as_ref().map(|_| TIP);
             if let Some(editor) = self.editor_on(side) {
                 editor.update(cx, |editor, cx| editor.set_template(tip, cx));
             }
