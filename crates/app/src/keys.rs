@@ -414,7 +414,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
         Menu::new("View").items([
             MenuItem::action("Command Palette\u{2026}", ShowCommands),
             MenuItem::separator(),
-            MenuItem::action("Show Markdown", ToggleSource).checked(state.source),
+            MenuItem::action("Show Markdown", ToggleSource).checked(state.is_markdown()),
             MenuItem::action("Formatting Bar", ToggleFormatBar).checked(state.format_bar),
             MenuItem::action("Focus", ToggleFocus),
             MenuItem::action("Add or Remove Bookmark", ToggleBookmark),

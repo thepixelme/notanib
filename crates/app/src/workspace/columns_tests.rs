@@ -17,7 +17,7 @@ const FILES: [(&str, &str); 4] = [
     ("d.md", "four"),
 ];
 
-fn open(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
     let (desk, cx) = Desk::open(&FILES, cx);
     cx.simulate_resize(size(px(1400.), px(800.)));
     cx.update(|window, _| window.activate_window());
@@ -26,7 +26,7 @@ fn open(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
     (desk, cx)
 }
 
-fn put(desk: &Desk, name: &str, spot: Spot, cx: &mut VisualTestContext) {
+pub(super) fn put(desk: &Desk, name: &str, spot: Spot, cx: &mut VisualTestContext) {
     let path = desk.path(name);
     desk.workspace.update_in(cx, |this, window, cx| {
         this.open_at(&path, spot, true, window, cx);
@@ -36,7 +36,7 @@ fn put(desk: &Desk, name: &str, spot: Spot, cx: &mut VisualTestContext) {
 
 /// The tabs of each page, the one that shows in brackets, and a star on the
 /// page that is written on.
-fn pages(desk: &Desk, cx: &mut VisualTestContext) -> String {
+pub(super) fn pages(desk: &Desk, cx: &mut VisualTestContext) -> String {
     desk.workspace.read_with(cx, |this, _| {
         let open = &this.state.open;
         for side in [LEFT, RIGHT] {
@@ -90,7 +90,7 @@ fn two_notes_are_open_and_the_words_go_to_the_right_one(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_note_is_never_open_twice(cx: &mut TestAppContext) {
+fn a_note_is_on_a_page_once(cx: &mut TestAppContext) {
     let (desk, cx) = open(cx);
     put(&desk, "b.md", Spot::Beside, cx);
     // From the list it is only gone to.
@@ -100,10 +100,20 @@ fn a_note_is_never_open_twice(cx: &mut TestAppContext) {
     assert_eq!(pages(&desk, cx), "[a] | [b]*");
     put(&desk, "c.md", Spot::Tab, cx);
     assert_eq!(pages(&desk, cx), "[a] | b [c]*");
-    // Another place for it is a move.
+    // On the other page it is there as well.
     put(&desk, "b.md", Spot::Side(LEFT), cx);
-    assert_eq!(pages(&desk, cx), "a [b]* | [c]");
-    put(&desk, "b.md", Spot::Row(RIGHT, 0), cx);
+    assert_eq!(pages(&desk, cx), "a [b]* | b [c]");
+    // A tab moves.
+    let b = desk.path("b.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.arrange(
+            super::pages::Step::Move(LEFT, b, Spot::Row(RIGHT, 0)),
+            true,
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
     assert_eq!(pages(&desk, cx), "[a] | [b]* c");
 }
 
@@ -358,10 +368,10 @@ fn a_note_is_dragged_from_the_list(cx: &mut TestAppContext) {
     };
     drag(point(px(1300.), px(500.)), cx);
     assert_eq!(pages(&desk, cx), "[a] | [c]*");
-    // On the other page it moves over, and there is one page again.
+    // On the other page it is there too.
     drag(point(px(500.), px(500.)), cx);
-    assert_eq!(pages(&desk, cx), "a [c]*");
+    assert_eq!(pages(&desk, cx), "a [c]* | [c]");
     // Let go over the list, nothing happens.
     drag(point(px(100.), px(700.)), cx);
-    assert_eq!(pages(&desk, cx), "a [c]*");
+    assert_eq!(pages(&desk, cx), "a [c]* | [c]");
 }

@@ -249,12 +249,14 @@ Asked for and chosen by the owner from mock-ups on 2026-12-29: named pages, with
 - **One note open:** nothing is different. There is no tab, only an open book in the top row that asks which note to put beside this one.
 - **Two pages at most,** each with its own tabs. Both are on the same paper, just as easy to read. The page that is written on has its tab at full strength, and the other page's is fainter. The formatting bar, Focus, the writing statistics and the ribbon at full strength follow the one that is written on.
 - **A note opens beside** from the open book, the small book beside its name in the list, a right-click, ⌘↩ in the list, or by dragging it from the list onto a side. A mark shows where it will land.
-- **A note is never open twice.** Asking for one that is open goes to it.
-- **Tabs** are as long as their names. When there are many the long ones are cut, but never under 136, and then the row scrolls. They are dragged to another place or to the other page. ⌘T, or ⌘ and a press in the list, opens a new one. A page whose last tab closes gives its room to the other.
+- **One note can be on both pages** (the owner, 2026-12-30), for example as Markdown on one and formatted on the other. It is still one note with one file: what is written on one page is on the other at once, and undo takes back what was written on either. Each page keeps its own caret and place. All the ways to open a note beside do this for the open one too.
+- **A page has a note once.** Asking plainly for a note that is open goes to it.
+- **Each tab has its own Markdown, on or off** (the owner, 2026-12-30). *Markdown* and ⌘/ are about the tab that is written in, and only its page fades over. A new tab starts as the last choice was.
+- **Tabs** are as long as their names. When there are many the long ones are cut, but never under 136, and then the row scrolls. They are dragged to another place or to the other page: a tab moves, while a note from the list opens there as well. ⌘T, or ⌘ and a press in the list, opens a new one. A page whose last tab closes gives its room to the other.
 - **The line between** is dragged, moved by the arrow keys, or pressed twice to make both the same. No page gets under 360.
 - **A narrow window** folds the other page into a strip of 44 with its name, read from below. A press on it changes places.
 - **What is wrong with a note**, such as a change made elsewhere, is said over its own page.
-- What is open, and how the room is shared, is in `state.toml` and is there again the next time.
+- What is open, which tabs show Markdown, the place in each, and how the room is shared, is in `state.toml` and is there again the next time.
 
 ### The width of the list
 

@@ -129,6 +129,8 @@ pub(super) struct Gone {
 /// A note under the pointer, from the list or from a tab.
 #[derive(Clone)]
 pub(super) struct Dragged {
+    /// The page whose tab it is. From the list, it is none.
+    pub from: Option<usize>,
     pub path: PathBuf,
     pub title: SharedString,
 }
@@ -401,21 +403,15 @@ impl Workspace {
                 }
             }
             (true, false) => {
-                let all = |side: usize| was.tabs(side).iter().all(|note| plan.has(note));
-                let side = if all(LEFT) && all(RIGHT) {
-                    // The last note of one page went over to the other.
-                    let moved = plan.current().and_then(|note| was.find(note));
-                    moved.map_or(RIGHT, |(side, _)| side)
-                } else if all(LEFT) {
-                    RIGHT
-                } else {
-                    LEFT
-                };
-                let shown = was.shown(side).filter(|note| !plan.has(note));
-                let editor = shown.and(self.note_on(side));
+                let left = was.side_in(LEFT, plan).is_none();
+                let side = if left { LEFT } else { RIGHT };
+                // It may be on its way to the page that stays.
+                let shown = was.shown(side);
+                let goes = plan.shown(LEFT) == shown && was.shown(1 - side) != shown;
+                let editor = self.editor_on(side).filter(|_| !goes);
                 let gone = Gone {
                     side,
-                    editor: editor.map(|note| note.editor.clone()),
+                    editor: editor.cloned(),
                     tabs: was.tabs(side).to_vec(),
                     on: was.on(side),
                 };
@@ -706,7 +702,11 @@ impl Workspace {
             }))
             .on_drop(cx.listener(|this, dragged: &Dragged, window, cx| {
                 if let Some(over) = this.columns.over.take() {
-                    this.open_at(&dragged.path, over.spot, true, window, cx);
+                    let step = match dragged.from {
+                        Some(from) => Step::Move(from, dragged.path.clone(), over.spot),
+                        None => Step::Open(dragged.path.clone(), over.spot),
+                    };
+                    this.arrange(step, true, window, cx);
                 }
                 cx.notify();
             }))
@@ -737,7 +737,7 @@ impl Workspace {
         let editor = if closing {
             self.gone.as_ref().and_then(|gone| gone.editor.clone())
         } else {
-            self.note_on(side).map(|note| note.editor.clone())
+            self.editor_on(side).cloned()
         };
         let aside = self.aside(place, closing, wide, whole, window, cx);
         let page: AnyElement = if picking {
@@ -973,6 +973,7 @@ impl Workspace {
                 let ix = notes.iter().position(|(it, _)| *it == note).unwrap_or(0);
                 let on = shown.as_ref() == Some(&note);
                 let look = Look {
+                    side,
                     on,
                     here,
                     ix,
@@ -1037,13 +1038,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let Look {
+            side,
             on,
             here,
             ix,
             count,
         } = look;
         let picking = note.as_os_str() == PICK;
-        let key = rows::key("tab", &note.as_os_str());
+        let key = rows::key("tab", &(side, note.as_os_str()));
         let word = div().flex_1().min_w_0().truncate().child(name.clone());
         let word = turned("word", on && here, motion::MARK, word, move |el, part| {
             el.text_color(blend(theme.soft, theme.ink, part))
@@ -1069,7 +1071,7 @@ impl Workspace {
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.close_note(&gone, window, cx);
+                this.close_note(side, &gone, window, cx);
             }));
         // A tab that is behind shows it to the pointer.
         let lit = on || self.warm_tab == Some(key);
@@ -1077,6 +1079,7 @@ impl Workspace {
             el.opacity(part)
         });
         let dragged = Dragged {
+            from: Some(side),
             path: note.clone(),
             title: name.clone(),
         };
@@ -1114,12 +1117,12 @@ impl Workspace {
                 el.on_drag(dragged, |dragged, at, _, cx| ghost(dragged, at, cx))
                     .on_aux_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if event.is_middle_click() {
-                            this.close_note(&middle, window, cx);
+                            this.close_note(side, &middle, window, cx);
                         }
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.finish_renaming(window, cx);
-                        this.open_at(&pressed, Spot::Here, true, window, cx);
+                        this.open_at(&pressed, Spot::There(side), true, window, cx);
                     }))
             });
         focus_ring(el, theme)
@@ -1127,12 +1130,19 @@ impl Workspace {
 
     /// Closes a tab, and its page with the last one. The only note there is
     /// stays: there is nothing to put in its place.
-    pub(super) fn close_note(&mut self, note: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_note(
+        &mut self,
+        side: usize,
+        note: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_picking() && note.as_os_str() == PICK {
             return self.two_pages(&TwoPages, window, cx);
         }
-        if self.state.open.is_many() && self.state.open.has(note) {
-            self.arrange(Step::Close(note.to_owned()), true, window, cx);
+        let open = &self.state.open;
+        if open.is_many() && open.place_on(side, note).is_some() {
+            self.arrange(Step::CloseTab(side, note.to_owned()), true, window, cx);
         }
     }
 
@@ -1148,7 +1158,7 @@ impl Workspace {
         let open = self.tabs_soon();
         let note = open.current().filter(|_| open.is_many());
         if let Some(note) = note {
-            self.close_note(note, window, cx);
+            self.close_note(open.at(), note, window, cx);
         }
         note.is_some()
     }
@@ -1167,11 +1177,11 @@ impl Workspace {
     // Dragging.
 
     fn drag_over(&mut self, event: &DragMoveEvent<Dragged>, cx: &mut Context<Self>) {
-        let note = event.drag(cx).path.clone();
+        let dragged = event.drag(cx).clone();
         let (bounds, at) = (event.bounds, event.event.position);
         let over = bounds
             .contains(&at)
-            .then(|| self.spot_for(&note, bounds, at))
+            .then(|| self.spot_for(&dragged, bounds, at))
             .flatten();
         if over != self.columns.over {
             self.columns.over = over;
@@ -1179,7 +1189,12 @@ impl Workspace {
         }
     }
 
-    fn spot_for(&self, note: &Path, bounds: Bounds<Pixels>, at: Point<Pixels>) -> Option<Over> {
+    fn spot_for(
+        &self,
+        dragged: &Dragged,
+        bounds: Bounds<Pixels>,
+        at: Point<Pixels>,
+    ) -> Option<Over> {
         let laid = self.columns.now;
         let open = &self.state.open;
         if self.gone.is_some() || self.is_picking() || self.quiet || open.is_empty() {
@@ -1208,18 +1223,17 @@ impl Workspace {
                 long: 0.,
             });
         }
-        let known = open.find(note);
         if open.is_two() {
             // It is there already.
-            let there = known.is_some_and(|(at, _)| at == side);
+            let there = open.place_on(side, &dragged.path).is_some();
             return (!there).then_some(Over {
                 spot: Spot::Side(side),
                 from,
                 long,
             });
         }
-        // Alone it has nothing to be beside.
-        if known.is_some() && !open.is_many() {
+        // A tab that is alone has nothing to be beside.
+        if dragged.from.is_some() && !open.is_many() {
             return None;
         }
         let side = if x < whole / 2. { LEFT } else { RIGHT };
@@ -1364,6 +1378,7 @@ impl Workspace {
 }
 
 struct Look {
+    side: usize,
     /// Its note shows, and on the page that is written on.
     on: bool,
     here: bool,

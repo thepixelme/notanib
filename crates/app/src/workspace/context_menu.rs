@@ -648,7 +648,7 @@ impl Workspace {
         window.prevent_default();
         cx.stop_propagation();
         if event.button == MouseButton::Right && self.finder.is_none() {
-            let editors: Vec<_> = self.notes_shown().map(|note| note.editor.clone()).collect();
+            let editors: Vec<_> = self.editors_shown().cloned().collect();
             for editor in editors {
                 editor.update(cx, |editor, cx| {
                     if editor.is_over(event.position) {

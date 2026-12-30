@@ -23,9 +23,10 @@ use element::{EditorElement, Frame, Shaper};
 pub use element::{Page, SLIP_EDGE};
 pub use format::Styles;
 use gpui::{
-    App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, Global,
+    App, Bounds, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable, Global,
     MouseDownEvent, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent, SharedString,
-    Subscription, Task, TouchPhase, Window, accesskit, actions, div, point, prelude::*, px, size,
+    Subscription, Task, TouchPhase, WeakEntity, Window, accesskit, actions, div, point, prelude::*,
+    px, size,
 };
 use layout::Line;
 use notanib_core::markdown::{self, Highlights, Kind};
@@ -279,6 +280,8 @@ struct Drawn {
 
 pub struct Editor {
     buffer: Buffer,
+    /// The other view of the same note, on the page beside this one.
+    twin: Option<WeakEntity<Editor>>,
     selection: Selection,
     /// The caret sits at the end of a wrapped row, not the start of the next.
     upstream: bool,
@@ -362,6 +365,42 @@ impl Editor {
         editor
     }
 
+    /// Another view of the note that this one shows, in the same place of it.
+    pub fn beside(other: &Entity<Self>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let it = other.read(cx);
+        let (buffer, highlights, place) = (it.buffer.share(), it.highlights.clone(), it.place());
+        let mut editor = Self::new(buffer, Mode::Note, window, cx);
+        editor.label = "Note".into();
+        editor.highlights = highlights;
+        editor.selection = place.0;
+        editor.scroll = place.1;
+        // The other's may not be ready.
+        if editor.buffer.len() > PARSE_NOW {
+            editor.parse(cx);
+        }
+        editor
+    }
+
+    #[cfg(test)]
+    pub fn is_like(&self, other: &Self) -> bool {
+        let at = [self.selection.anchor, self.selection.head];
+        self.text() == other.text()
+            && self.version() == other.version()
+            && self.highlights == other.highlights
+            && at.iter().all(|at| self.buffer.snap(*at) == *at)
+    }
+
+    /// From now on, what is written in one of these is in the other at once.
+    pub fn pair(one: &Entity<Self>, other: &Entity<Self>, cx: &mut App) {
+        one.update(cx, |it, _| it.twin = Some(other.downgrade()));
+        other.update(cx, |it, _| it.twin = Some(one.downgrade()));
+    }
+
+    /// The other view is gone.
+    pub fn unpair(&mut self) {
+        self.twin = None;
+    }
+
     /// A few words on a slip of paper, which is as high as they are.
     pub fn slip(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::note(Rope::from(text), window, cx);
@@ -426,6 +465,7 @@ impl Editor {
         ];
         Self {
             buffer,
+            twin: None,
             selection: Selection::default(),
             upstream: false,
             goal: None,
@@ -574,7 +614,51 @@ impl Editor {
         self.draw_new(edit, before, cx);
         self.found_moved(edit, cx);
         self.restyled(cx);
+        if let Some(twin) = self.twin.as_ref().and_then(WeakEntity::upgrade) {
+            twin.update(cx, |twin, cx| twin.follow(edit, self, cx));
+        }
         cx.emit(EditorEvent::Edited);
+        cx.notify();
+    }
+
+    /// The same edit was made in the other view. The writer's place in this one
+    /// stays where it is in the text, and nothing on screen jumps.
+    fn follow(&mut self, edit: &Edit, other: &Self, cx: &mut Context<Self>) {
+        let top = self.buffer.line_start(self.scroll.line);
+        self.buffer = other.buffer.share();
+        self.scroll.line = self.buffer.line_of(edit.map(top));
+        self.marked = self.marked.take().and_then(|marked| {
+            let apart = edit.range.end <= marked.start || edit.range.start >= marked.end;
+            apart.then(|| {
+                let start = if edit.range.end <= marked.start {
+                    marked.start - edit.range.len() + edit.new_len
+                } else {
+                    marked.start
+                };
+                start..start + marked.len()
+            })
+        });
+        self.goal = None;
+        self.upstream = false;
+        self.drag = None;
+        self.dragged = None;
+        self.hold = None;
+        self.style = None;
+        let before = (self.highlights.rules.len(), self.highlights.tables.len());
+        if self.buffer.len() <= PARSE_NOW {
+            self.parsing = None;
+            self.highlights = other.highlights.clone();
+        } else {
+            self.highlights.apply(edit);
+            self.parse(cx);
+        }
+        self.selection = self.selection_settled(Selection {
+            anchor: edit.map(self.selection.anchor),
+            head: edit.map(self.selection.head),
+        });
+        self.draw_new(edit, before, cx);
+        self.found_moved(edit, cx);
+        self.restyled(cx);
         cx.notify();
     }
 
@@ -724,6 +808,8 @@ impl Editor {
             self.marked = None;
             self.selection = selection;
             self.edited(&edit, cx);
+            // It may have been made where the marks show.
+            self.selection = self.selection_settled(selection);
             self.reveal(cx);
             window.notify_text_input_changed(&self.focus);
         }

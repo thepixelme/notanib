@@ -25,7 +25,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Opens each note where you left it.
 - Opens today's journal entry with `⌘J`, and starts meetings, projects and [your own templates](docs/TEMPLATES.md) with `⇧⌘N`.
 - Takes down a thought from any program with `⌃⇧Space` on a Mac, [on a slip of paper](docs/QUICK-CAPTURE.md), and waits in the menu bar when its window is closed.
-- Shows two notes side by side, each page with its own tabs, to read one while you write the other.
+- Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.

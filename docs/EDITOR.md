@@ -54,9 +54,13 @@ Three things differ from Markdown, because they would change the page around som
 
 Notes up to 128 KB are reparsed on every edit. Larger ones are parsed in the background, and the old spans move with the text until the new ones arrive.
 
+## One note on two pages
+
+Two editors, one text. `Buffer::share` gives a second buffer with the same rope, which costs nothing to copy, and the same undo history. After each edit an editor calls `follow` on its twin, which takes the new text and moves its own caret, place and marked words along. The twin says nothing about it, so a change is heard of once and saved once: the workspace has one `OpenNote` with one version and one file, and a `Twin` for the other page's editor.
+
 ## Formatted and Markdown
 
-One flag on the editor, `formatted`. The text, the selection, the undo steps and the file are the same in both views, so switching changes nothing but the drawing. The caret keeps its place, moving only off a mark that is no longer there to stand in.
+One flag on the editor, `formatted`, so each tab has its own. The text, the selection, the undo steps and the file are the same in both views, so switching changes nothing but the drawing. The caret keeps its place, moving only off a mark that is no longer there to stand in.
 
 - `core/formatted.rs` says, for a line, what isn't shown: the marks before its words and the marks among them. `Hidden` turns a place in the file into a place on the page and back.
 - The caret steps over hidden marks. At the edge of bold words it has one place, not two, and typing there goes on in the style of the letter before it.

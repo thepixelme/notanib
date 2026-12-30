@@ -271,7 +271,12 @@ enum About {
 struct OpenNote {
     path: PathBuf,
     file: Arc<Mutex<NoteFile>>,
+    /// How it is seen on its page. With the note on both pages, the one that is
+    /// written on.
     editor: Entity<Editor>,
+    /// How it is seen on the other page, if it is there too. It is still one
+    /// note with one file, saved once.
+    twin: Option<Twin>,
     /// The buffer version the file holds.
     saved: u64,
     /// The newest version that is in the file or in the recovery folder.
@@ -286,7 +291,26 @@ struct OpenNote {
     _follows: [Subscription; 2],
 }
 
+/// A note as one page shows it.
+struct Twin {
+    editor: Entity<Editor>,
+    _follows: [Subscription; 2],
+}
+
 impl OpenNote {
+    /// The one on the other page is the one that is written in from now on.
+    fn swap_views(&mut self) {
+        if let Some(twin) = &mut self.twin {
+            std::mem::swap(&mut self.editor, &mut twin.editor);
+            std::mem::swap(&mut self._follows, &mut twin._follows);
+        }
+    }
+
+    fn editors(&self) -> impl Iterator<Item = &Entity<Editor>> {
+        let twin = self.twin.as_ref().map(|twin| &twin.editor);
+        std::iter::once(&self.editor).chain(twin)
+    }
+
     fn dirty(&self, cx: &App) -> bool {
         self.editor.read(cx).version() != self.saved
     }
@@ -586,6 +610,8 @@ impl Workspace {
             // Show the notes first. The list can follow a moment later.
             let recovery = &this.paths.recovery;
             this.state.open = open;
+            // One from before each tab had its own.
+            this.state.open.or_markdown(this.state.source);
             this.state
                 .open
                 .keep(|note| note.is_file() || recovery::read(recovery, note).is_some());
@@ -816,8 +842,10 @@ impl Workspace {
             // Its pictures are beside it.
             let folder = note.path.parent().map(Path::to_owned);
             let root = self.folder.clone();
-            note.editor
-                .update(cx, |editor, cx| editor.set_folder(folder, root, cx));
+            for editor in note.editors() {
+                let (folder, root) = (folder.clone(), root.clone());
+                editor.update(cx, |editor, cx| editor.set_folder(folder, root, cx));
+            }
         }
         if !self.behind {
             match &path {
@@ -831,10 +859,13 @@ impl Workspace {
     }
 
     fn keep_places(&mut self, cx: &App) {
-        let places: Vec<_> = self.notes_shown().map(|note| kept(note, cx)).collect();
+        let at = self.state.open.at();
         // The one that is written in is the latest.
-        for place in places.into_iter().rev() {
-            self.state.keep_place(place);
+        for side in [1 - at, at] {
+            if let (Some(note), Some(editor)) = (self.note_on(side), self.editor_on(side)) {
+                let place = kept(&note.path, editor, cx);
+                self.state.keep_place(place, side);
+            }
         }
     }
 
@@ -1476,7 +1507,9 @@ impl Workspace {
                             }
                             this.relist();
                         }
-                        for place in &mut this.state.places {
+                        let state = &mut this.state;
+                        let on_pages = state.page_places.iter_mut().flatten();
+                        for place in state.places.iter_mut().chain(on_pages) {
                             if place.note == path {
                                 place.note.clone_from(&renamed);
                             }
@@ -1903,10 +1936,10 @@ fn explain(error: &std::io::Error, change: &Change) -> String {
 }
 
 /// Where the writer is in a note, to be remembered.
-fn kept(note: &OpenNote, cx: &App) -> Place {
-    let (selection, scroll) = note.editor.read(cx).place();
+fn kept(note: &Path, editor: &Entity<Editor>, cx: &App) -> Place {
+    let (selection, scroll) = editor.read(cx).place();
     Place {
-        note: note.path.clone(),
+        note: note.to_owned(),
         anchor: selection.anchor,
         head: selection.head,
         line: scroll.line,
@@ -2557,6 +2590,9 @@ mod columns_tests;
 mod context_menu_tests;
 #[cfg(test)]
 mod statistics_tests;
+#[cfg(test)]
+#[path = "workspace/twice_tests.rs"]
+mod twice_tests;
 
 #[cfg(test)]
 #[path = "workspace/organise_tests.rs"]

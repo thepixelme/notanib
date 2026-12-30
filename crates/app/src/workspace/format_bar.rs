@@ -243,16 +243,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_source(!self.state.source, window, cx);
+        self.show_source(!self.state.is_markdown(), window, cx);
     }
 
     fn show_source(&mut self, source: bool, _: &mut Window, cx: &mut Context<Self>) {
-        if self.state.source == source {
+        if self.state.is_markdown() == source {
             return;
         }
         self.state.source = source;
-        self.fade_in(None, cx);
-        for note in self.notes_shown() {
+        self.state.open.set_markdown(source);
+        // The other page has its own.
+        let open = &self.state.open;
+        self.fade_in(open.is_two().then(|| open.at()), cx);
+        if let Some(note) = &self.note {
             note.editor
                 .update(cx, |editor, cx| editor.set_formatted(!source, cx));
         }
@@ -501,7 +504,7 @@ impl Workspace {
                 .child(more)
                 .into_any_element()
         });
-        let source = self.state.source;
+        let source = self.state.is_markdown();
         let view = tool("Markdown", "Show Markdown", source, theme)
             .tooltip(tip_for("Show Markdown", ToggleSource, theme))
             .on_click(cx.listener(move |this, _, window, cx| {

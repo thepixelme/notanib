@@ -11,10 +11,13 @@ use futures::future::join_all;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Step {
     Open(PathBuf, Spot),
+    /// The tab it has on this page goes somewhere else.
+    Move(usize, PathBuf, Spot),
+    /// The tab it has on this page.
+    CloseTab(usize, PathBuf),
+    /// All its tabs.
     Close(PathBuf),
     ClosePage(usize),
-    /// The note goes to the other page, and the second comes in its place.
-    Apart(PathBuf, PathBuf),
     /// The tabs stay, and the notes in them come.
     Restore,
 }
@@ -24,14 +27,12 @@ impl Step {
         let mut open = open.clone();
         match self {
             Self::Open(note, spot) => open.open(note, *spot),
+            Self::Move(from, note, spot) => open.move_tab(*from, note, *spot),
+            Self::CloseTab(side, note) => open.close_tab(*side, note),
             Self::Close(note) => {
                 open.close(note);
             }
             Self::ClosePage(side) => open.close_page(*side),
-            Self::Apart(note, before) => {
-                open.open(before, Spot::Here);
-                open.open(note, Spot::Beside);
-            }
             Self::Restore => {}
         }
         open
@@ -61,13 +62,26 @@ struct Before {
 type Read = Vec<(PathBuf, Loaded)>;
 
 impl Workspace {
-    /// The note on a page.
+    /// The note on a page. It can be the same one on both.
     pub(super) fn note_on(&self, side: usize) -> Option<&OpenNote> {
         if side == self.state.open.at() {
             self.note.as_ref()
         } else {
-            self.other.as_ref()
+            let twice = self.note.as_ref().filter(|note| note.twin.is_some());
+            self.other.as_ref().or(twice)
         }
+    }
+
+    pub(super) fn editor_on(&self, side: usize) -> Option<&Entity<Editor>> {
+        let note = self.note_on(side)?;
+        match &note.twin {
+            Some(twin) if side != self.state.open.at() => Some(&twin.editor),
+            _ => Some(&note.editor),
+        }
+    }
+
+    pub(super) fn editors_shown(&self) -> impl Iterator<Item = &Entity<Editor>> {
+        self.notes_shown().flat_map(OpenNote::editors)
     }
 
     /// The notes on screen, the one that is written in first.
@@ -138,7 +152,10 @@ impl Workspace {
         act: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
         let mut shown = self.notes_shown();
-        let file = shown.find(|note| note.editor == *editor)?.file.clone();
+        let file = shown
+            .find(|note| note.editors().any(|it| it == editor))?
+            .file
+            .clone();
         drop(shown);
         self.on_file(&file, act)
     }
@@ -153,28 +170,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let open = &self.state.open;
-        let alone = open
-            .find(path)
-            .is_some_and(|(side, _)| side == open.at() && open.tabs(side).len() == 1);
-        if spot == Spot::Beside && alone {
-            // Beside what, if this is all there is? The one before it.
-            let mut before = self.state.places.iter().map(|place| &place.note);
-            let before = before.find(|note| !open.has(note) && self.is_known(note));
-            return match before.cloned() {
-                Some(before) => {
-                    let step = Step::Apart(path.to_owned(), before);
-                    self.arrange(step, to_page, window, cx);
-                }
-                None if !open.is_two() => self.pick_beside(window, cx),
-                None => {}
-            };
-        }
         self.arrange(Step::Open(path.to_owned(), spot), to_page, window, cx);
-    }
-
-    fn is_known(&self, path: &Path) -> bool {
-        self.notes.iter().any(|entry| entry.path == path)
     }
 
     /// Reads the notes that will show and puts them on screen. Until they are
@@ -255,14 +251,16 @@ impl Workspace {
         let refused = |note: &OpenNote| matches!(note.trouble, Some(Trouble::Failed(_)));
         let leaving = leaving.filter(|note| !note.can_go(cx) || refused(note));
         let live = |path: &Path| self.notes_shown().any(|note| note.path == path);
+        let mut missing: Vec<PathBuf> = shown
+            .into_iter()
+            .flatten()
+            .filter(|path| !live(path))
+            .map(Path::to_owned)
+            .collect();
+        missing.dedup();
         Before {
             leaving: leaving.map(|note| note.file.clone()).collect(),
-            missing: shown
-                .into_iter()
-                .flatten()
-                .filter(|path| !live(path))
-                .map(Path::to_owned)
-                .collect(),
+            missing,
         }
     }
 
@@ -347,16 +345,17 @@ impl Workspace {
     /// Everything is there: the pages become what was planned.
     fn set_pages(
         &mut self,
-        plan: Open,
+        mut plan: Open,
         read: Read,
         to_page: bool,
         found: Option<Range<usize>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        plan.or_markdown(self.state.source);
         let focused = self
-            .notes_shown()
-            .any(|note| note.editor.focus_handle(cx).is_focused(window));
+            .editors_shown()
+            .any(|editor| editor.focus_handle(cx).is_focused(window));
         // The finder keeps the keyboard, and gives it to the page when it closes.
         // So do the settings.
         let to_page = (to_page || focused) && self.finder.is_none() && self.screen.is_none();
@@ -369,36 +368,82 @@ impl Workspace {
             return;
         }
         let was = self.note.as_ref().map(|note| note.editor.clone());
+        let was_markdown = self.state.is_markdown();
+        self.keep_places(cx);
         self.follow_pages(&plan, cx);
-        let shown = |path: &Path| {
-            [LEFT, RIGHT]
-                .into_iter()
-                .any(|side| plan.shown(side) == Some(path))
+        let before = std::mem::replace(&mut self.state.open, plan);
+        let plan = &self.state.open;
+        if before.side_in(LEFT, plan) == Some(RIGHT) || before.side_in(RIGHT, plan) == Some(LEFT) {
+            self.state.page_places.swap(LEFT, RIGHT);
+        }
+        let plan = plan.clone();
+        let shows = |side: Option<usize>, path: &Path| {
+            side.is_some_and(|side| plan.shown(side) == Some(path))
         };
-        let mut live = Vec::new();
-        for note in [self.note.take(), self.other.take()].into_iter().flatten() {
-            if shown(&note.path) {
-                live.push(note);
-            } else {
+        let (here, there) = (plan.at(), 1 - plan.at());
+        // What stays, each with the page that it is on by now.
+        let mut live: Vec<(OpenNote, usize)> = Vec::new();
+        let pages = [before.at(), 1 - before.at()];
+        for (note, was_on) in [self.note.take(), self.other.take()].into_iter().zip(pages) {
+            let Some(mut note) = note else { continue };
+            if !shows(Some(LEFT), &note.path) && !shows(Some(RIGHT), &note.path) {
                 self.let_go_of(note, cx);
+                continue;
             }
+            let mut side = before.side_in(was_on, &plan);
+            if note.twin.is_some() {
+                let twin = before.side_in(1 - was_on, &plan);
+                if !shows(side, &note.path) {
+                    note.swap_views();
+                    side = twin;
+                    self.drop_twin(&mut note, cx);
+                } else if !shows(twin, &note.path) {
+                    self.drop_twin(&mut note, cx);
+                }
+            }
+            live.push((note, side.unwrap_or(there)));
         }
         if !read.is_empty() {
             self.over(About::Other);
         }
         for (path, loaded) in read {
-            let known = live.iter().any(|note| note.path == path);
-            if shown(&path) && !known {
-                live.extend(self.make_note(&path, loaded, window, cx));
+            let known = live.iter().any(|(note, _)| note.path == path);
+            let side = [here, there]
+                .into_iter()
+                .find(|side| shows(Some(*side), &path));
+            if let Some(side) = side.filter(|_| !known) {
+                let made = self.make_note(&path, side, loaded, window, cx);
+                live.extend(made.map(|note| (note, side)));
             }
         }
         let mut take = |path: Option<&Path>| {
-            let ix = live.iter().position(|note| Some(&*note.path) == path)?;
+            let ix = live
+                .iter()
+                .position(|(note, _)| Some(&*note.path) == path)?;
             Some(live.swap_remove(ix))
         };
-        self.note = take(plan.current());
-        self.other = take(plan.shown(1 - plan.at()).filter(|_| plan.is_two()));
-        self.state.open = plan;
+        let note = take(plan.current());
+        self.other = take(plan.shown(there).filter(|_| plan.is_two())).map(|(note, _)| note);
+        self.note = note.map(|(mut note, side)| {
+            if plan.is_two() && plan.shown(there) == Some(&note.path) {
+                if note.twin.is_none() {
+                    note.twin = Some(self.make_twin(&note, 1 - side, window, cx));
+                }
+                if side != here {
+                    note.swap_views();
+                }
+            }
+            note
+        });
+        for side in [LEFT, RIGHT] {
+            if let Some(editor) = self.editor_on(side) {
+                let formatted = !plan.is_markdown(side);
+                editor.update(cx, |editor, cx| editor.set_formatted(formatted, cx));
+            }
+        }
+        if self.state.is_markdown() != was_markdown {
+            self.set_menus(cx);
+        }
         let now = self.note.as_ref().map(|note| note.editor.clone());
         if was != now {
             self.link_bar = None;
@@ -432,6 +477,7 @@ impl Workspace {
     fn make_note(
         &mut self,
         path: &Path,
+        side: usize,
         loaded: Loaded,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -448,13 +494,8 @@ impl Workspace {
         };
         let editor = cx.new(|cx| {
             let mut editor = Editor::note(file.text().clone(), window, cx);
-            editor.set_placeholder("Start writing");
-            editor.set_formatted(!self.state.source, cx);
-            editor.set_quiet(self.quiet, cx);
-            // Its pictures are beside it.
-            let folder = path.parent().map(Path::to_owned);
-            editor.set_folder(folder, self.folder.clone(), cx);
-            if let Some(place) = self.state.place(path) {
+            self.set_up(&mut editor, path, side, cx);
+            if let Some(place) = self.state.place(path, side) {
                 editor.restore_place(as_kept(place));
             }
             editor
@@ -468,30 +509,12 @@ impl Workspace {
             Some(_) => recovery::clear(&self.paths.recovery, path),
             None => {}
         }
-        let edits = cx.subscribe(&editor, |this, editor, event, cx| match event {
-            EditorEvent::Edited => {
-                this.on_editor(&editor, |this| {
-                    this.show_all();
-                    this.schedule_save(cx);
-                });
-            }
-            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
-            EditorEvent::Pictures(pictures) => {
-                this.on_editor(&editor, |this| this.take_pictures(pictures.clone(), cx));
-            }
-        });
-        // The keyboard may come to it without the mouse.
-        let id = editor.entity_id();
-        let turns = cx.on_focus(&editor.focus_handle(cx), window, move |this, window, cx| {
-            let other = this.other.as_ref();
-            if other.is_some_and(|note| note.editor.entity_id() == id) {
-                this.turn(1 - this.state.open.at(), window, cx);
-            }
-        });
+        let follows = self.follow(&editor, window, cx);
         Some(OpenNote {
             path: path.to_owned(),
             file: Arc::new(Mutex::new(file)),
             editor,
+            twin: None,
             saved: 0,
             safe: 0,
             dirty_since: None,
@@ -500,8 +523,76 @@ impl Workspace {
             autosave: None,
             retry: None,
             tries: 0,
-            _follows: [edits, turns],
+            _follows: follows,
         })
+    }
+
+    /// The same note for the page beside it.
+    fn make_twin(
+        &mut self,
+        note: &OpenNote,
+        side: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Twin {
+        let editor = cx.new(|cx| {
+            let mut editor = Editor::beside(&note.editor, window, cx);
+            self.set_up(&mut editor, &note.path, side, cx);
+            if let Some(place) = self.state.place_on(&note.path, side) {
+                editor.restore_place(as_kept(place));
+            }
+            editor
+        });
+        Editor::pair(&note.editor, &editor, cx);
+        Twin {
+            _follows: self.follow(&editor, window, cx),
+            editor,
+        }
+    }
+
+    fn drop_twin(&self, note: &mut OpenNote, cx: &mut Context<Self>) {
+        let twin = note.twin.take().map(|twin| twin.editor);
+        for editor in twin.iter().chain([&note.editor]) {
+            editor.update(cx, |editor, _| editor.unpair());
+        }
+    }
+
+    fn set_up(&self, editor: &mut Editor, path: &Path, side: usize, cx: &mut Context<Editor>) {
+        editor.set_placeholder("Start writing");
+        editor.set_formatted(!self.state.open.is_markdown(side), cx);
+        editor.set_quiet(self.quiet, cx);
+        // Its pictures are beside it.
+        let folder = path.parent().map(Path::to_owned);
+        editor.set_folder(folder, self.folder.clone(), cx);
+    }
+
+    fn follow(
+        &self,
+        editor: &Entity<Editor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> [Subscription; 2] {
+        let edits = cx.subscribe(editor, |this, editor, event, cx| match event {
+            EditorEvent::Edited => {
+                this.on_editor(&editor, |this| {
+                    this.show_all();
+                    this.schedule_save(cx);
+                });
+            }
+            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
+            EditorEvent::Pictures(pictures) => {
+                this.take_pictures(pictures.clone(), &editor, cx);
+            }
+        });
+        // The keyboard may come to it without the mouse.
+        let id = editor.entity_id();
+        let turns = cx.on_focus(&editor.focus_handle(cx), window, move |this, window, cx| {
+            let other = 1 - this.state.open.at();
+            if this.editor_on(other).is_some_and(|it| it.entity_id() == id) {
+                this.turn(other, window, cx);
+            }
+        });
+        [edits, turns]
     }
 
     /// The tabs as they will be, once what is on its way is there.
@@ -518,7 +609,7 @@ impl Workspace {
         let mut open = self.tabs_soon();
         open.step(by);
         if let Some(next) = open.current() {
-            self.open_at(next, Spot::Here, true, window, cx);
+            self.open_at(next, Spot::There(open.at()), true, window, cx);
         }
     }
 
@@ -540,7 +631,6 @@ impl Workspace {
 
     /// Takes a note off the screen, once its words are safe.
     pub(super) fn let_go_of(&mut self, note: OpenNote, cx: &mut Context<Self>) {
-        self.state.keep_place(kept(&note, cx));
         if note.dirty(cx) {
             // In the recovery folder, and not in the file.
             self.kept.push(note.path);
@@ -550,6 +640,7 @@ impl Workspace {
     /// Lets go of every note, for another folder.
     pub(super) fn close_all(&mut self, cx: &mut Context<Self>) {
         self.opening = None;
+        self.keep_places(cx);
         for note in [self.note.take(), self.other.take()].into_iter().flatten() {
             self.let_go_of(note, cx);
         }

@@ -942,6 +942,7 @@ impl Workspace {
         let key = rows::key("row", &path.as_os_str());
         let (asked, beside) = (path.clone(), path.clone());
         let dragged = columns::Dragged {
+            from: None,
             path: path.clone(),
             title: face.title.clone(),
         };

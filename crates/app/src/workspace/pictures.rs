@@ -45,15 +45,28 @@ impl Workspace {
                 _ => return,
             };
             let pictures = paths.into_iter().map(PictureSource::File).collect();
-            this.update(cx, |this, cx| this.take_pictures(pictures, cx))
-                .ok();
+            this.update(cx, |this, cx| {
+                if let Some(editor) = this.note.as_ref().map(|note| note.editor.clone()) {
+                    this.take_pictures(pictures, &editor, cx);
+                }
+            })
+            .ok();
         })
         .detach();
     }
 
     /// Copies pictures to where they stay, then puts them in the open note.
-    pub(super) fn take_pictures(&mut self, pictures: Vec<PictureSource>, cx: &mut Context<Self>) {
-        let Some(note) = &self.note else { return };
+    pub(super) fn take_pictures(
+        &mut self,
+        pictures: Vec<PictureSource>,
+        editor: &Entity<Editor>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut shown = self.notes_shown();
+        let Some(note) = shown.find(|note| note.editors().any(|it| it == editor)) else {
+            return;
+        };
+        let into = editor.downgrade();
         let path = note.path.clone();
         let Some(beside) = path.parent().map(Path::to_owned) else {
             return;
@@ -78,7 +91,9 @@ impl Workspace {
                             let Some(note) = shown.find(|it| it.path == path) else {
                                 return;
                             };
-                            note.editor.update(cx, |editor, cx| {
+                            // On the page it was for, if the note is on two.
+                            let page = note.editors().find(|it| into == **it);
+                            page.unwrap_or(&note.editor).update(cx, |editor, cx| {
                                 editor.insert_picture(&name, &address, cx);
                             });
                         }

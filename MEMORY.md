@@ -58,6 +58,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **All of standard Markdown is drawn** (the owner, 2026-12-29), GitHub's additions too. What isn't standard is shown as written, for hiding part of it would hide what the writer has.
 - **Tables are edited in place** (2026-12-29), as a grid over the same text. The bars in the file are never lined up again, since that would rewrite rows nobody touched.
 - **Pictures go in one `Pictures` folder at the top of the notes** (2026-12-29), not beside each note. Notes that move between folders still find them.
+- **One note can be open on both pages, and Markdown is on or off for each tab** (2026-12-30). It replaces the rule that a note is never open twice. There is one `OpenNote` and one save however many pages show it, so that neither page can write over the other.
 - **Pictures on the web are not fetched** (2026-12-29). The app never uses the network, and fetching one would tell its owner that the note was opened.
 - **Formatting is refused where it can't be written back exactly** (2026-12-28). Every change of style reads the lines, writes them again unchanged, and compares. If a byte differs, nothing is done.
 - **Copying from the formatted view gives other programs plain words** (2026-12-28), and gives notanib the Markdown.

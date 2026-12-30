@@ -156,6 +156,7 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 - [x] **Quick capture**, asked for and chosen by the owner on 2026-12-29: a slip of paper from any program, and a nib in the menu bar. [How it works](QUICK-CAPTURE.md)
 - [x] **Reading level** for notes in English, asked for by the owner on 2026-12-29, as one of the writing statistics. Any of the three can be chosen together. [How it is worked out](EDITOR.md#how-hard-it-is-to-read)
 - [x] **Two notes side by side**, with tabs on each page, asked for and chosen by the owner on 2026-12-29. [How it works](DESIGN.md#two-notes-side-by-side), and [what it costs](PERFORMANCE.md#after-two-pages). Looked at off screen, in light, dark and a narrow window
+- [x] **Markdown on or off for each tab, and one note on both pages**, asked for by the owner on 2026-12-30. Keys pressed at random on either page, in both views, keep the two the same and can all be undone. Looked at off screen, in light and dark
 - [x] **General** in Settings, with opening when the Mac starts, off by default, asked for by the owner on 2026-12-29. The Mac's own list of login items was left alone, so **that switch has not been tried on a real Mac**
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.

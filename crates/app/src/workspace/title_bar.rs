@@ -308,9 +308,8 @@ impl Workspace {
             return;
         }
         self.quiet = quiet;
-        for note in self.notes_shown() {
-            note.editor
-                .update(cx, |editor, cx| editor.set_quiet(quiet, cx));
+        for editor in self.editors_shown() {
+            editor.update(cx, |editor, cx| editor.set_quiet(quiet, cx));
         }
         cx.notify();
     }

@@ -351,3 +351,14 @@ A slip is on screen and has the keyboard about 60 ms after it is asked for, with
 The first build cost 0.36 ms more with one note open. Every row of the list had springs and a small book of its own, and every key draws the list. Now only the row under the pointer has them (`Few` in `ease.rs`). What is left, about 0.1 ms, is the row's own answers to dragging and the right-click.
 
 **Not measured:** the real window, because the Mac's screen was locked. A frame at 120 Hz has 8.3 ms.
+
+One note on both pages, formatted and as Markdown, 2026-12-30, the same way but with the Mac in use, so the runs differ a lot:
+
+| | p50 | p99 |
+| --- | ---: | ---: |
+| Before, one note open | 1.02 to 1.70 ms | 2.98 to 3.37 ms |
+| After, one note open | 1.09 to 1.75 ms | 3.18 to 3.76 ms |
+| After, two notes | 1.28 to 2.22 ms | 3.71 to 3.99 ms |
+| After, one note on both pages | 2.37 to 2.73 ms | 4.30 to 4.53 ms |
+
+A letter is laid out on both pages, which is what the last row pays for. With one note open there is no difference that these runs can show.

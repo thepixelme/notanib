@@ -5,7 +5,9 @@
 
 use crop::Rope;
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 /// A caret (`anchor == head`) or a selection. `head` is the end that moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,15 +96,21 @@ impl LineEnding {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Buffer {
     rope: Rope,
     ending: LineEnding,
+    /// One for every view of the text.
+    history: Rc<RefCell<History>>,
+    version: u64,
+}
+
+#[derive(Debug, Default)]
+struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
-    /// Set when the caret moves, so the next edit starts a new undo step.
-    sealed: bool,
-    version: u64,
+    /// An edit was made since the caret last moved, and the next can join it.
+    open: bool,
 }
 
 impl Default for Buffer {
@@ -117,10 +125,19 @@ impl Buffer {
         Self {
             rope,
             ending,
-            undo: Vec::new(),
-            redo: Vec::new(),
-            sealed: true,
+            history: Rc::default(),
             version: 0,
+        }
+    }
+
+    /// The same text for another view of it, with one history for both. What is
+    /// done in one has to be shared with the other before that is used again.
+    pub fn share(&self) -> Self {
+        Self {
+            rope: self.rope.clone(),
+            ending: self.ending,
+            history: self.history.clone(),
+            version: self.version,
         }
     }
 
@@ -245,58 +262,52 @@ impl Buffer {
             kind: merge,
         };
         let edit = self.splice(range, text);
-        self.redo.clear();
-        let step = if self.sealed {
-            Some(step)
-        } else if let Some(last) = self.undo.last_mut() {
-            last.absorb(step)
-        } else {
-            Some(step)
+        let history = &mut *self.history.borrow_mut();
+        history.redo.clear();
+        let step = match history.undo.last_mut() {
+            Some(last) if history.open => last.absorb(step),
+            _ => Some(step),
         };
         match step {
-            Some(step) => self.undo.push(step),
+            Some(step) => history.undo.push(step),
             // A cancelled composition leaves nothing to undo.
             None => {
-                self.undo.pop_if(|last| last.deleted == last.inserted);
+                history.undo.pop_if(|last| last.deleted == last.inserted);
             }
         }
-        self.sealed = merge == Merge::Never;
+        history.open = merge != Merge::Never;
         edit
     }
 
     /// Ends the current undo step. Call it when the caret moves.
     pub fn seal(&mut self) {
-        self.sealed = true;
+        self.history.borrow_mut().open = false;
     }
 
     /// Says where the selection ended up after the last edit, for redo.
     pub fn selected(&mut self, selection: Selection) {
-        if let Some(last) = self.undo.last_mut() {
+        if let Some(last) = self.history.borrow_mut().undo.last_mut() {
             last.after = selection;
         }
     }
 
     pub fn undo(&mut self) -> Option<(Edit, Selection)> {
-        let step = self.undo.pop()?;
-        let edit = self.splice(
-            step.start..step.start + step.inserted.len(),
-            &step.deleted.clone(),
-        );
+        let step = self.history.borrow_mut().undo.pop()?;
+        let edit = self.splice(step.start..step.start + step.inserted.len(), &step.deleted);
         let selection = step.before;
-        self.redo.push(step);
-        self.sealed = true;
+        let history = &mut *self.history.borrow_mut();
+        history.redo.push(step);
+        history.open = false;
         Some((edit, selection))
     }
 
     pub fn redo(&mut self) -> Option<(Edit, Selection)> {
-        let step = self.redo.pop()?;
-        let edit = self.splice(
-            step.start..step.start + step.deleted.len(),
-            &step.inserted.clone(),
-        );
+        let step = self.history.borrow_mut().redo.pop()?;
+        let edit = self.splice(step.start..step.start + step.deleted.len(), &step.inserted);
         let selection = step.after;
-        self.undo.push(step);
-        self.sealed = true;
+        let history = &mut *self.history.borrow_mut();
+        history.undo.push(step);
+        history.open = false;
         Some((edit, selection))
     }
 
@@ -608,6 +619,38 @@ mod tests {
             prop_assert_eq!(b.rope().to_string(), start);
             while b.redo().is_some() {}
             prop_assert_eq!(b.rope().to_string(), model);
+        }
+
+        /// Two views of one text, each shared with the other after its turn.
+        #[test]
+        fn two_views_have_one_history(
+            start in text(),
+            edits in proptest::collection::vec((any::<bool>(), any::<u8>(), "[a-c\n ]{0,3}"), 0..20),
+        ) {
+            let mut views = [buffer(&start), Buffer::default()];
+            views[1] = views[0].share();
+            for (which, what, new) in edits {
+                let which = usize::from(which);
+                let view = &mut views[which];
+                match what % 5 {
+                    0 => {
+                        view.undo();
+                    }
+                    1 => {
+                        view.redo();
+                    }
+                    _ => {
+                        let at = view.snap(usize::from(what) % (view.len() + 1));
+                        let after = Selection::caret(at + new.len());
+                        view.replace(at..at, &new, Merge::Typing, Selection::caret(at), after);
+                    }
+                }
+                views[1 - which] = views[which].share();
+                prop_assert_eq!(views[0].rope(), views[1].rope());
+                prop_assert_eq!(views[0].version(), views[1].version());
+            }
+            while views[0].undo().is_some() {}
+            prop_assert_eq!(views[0].rope().to_string(), start);
         }
 
         #[test]

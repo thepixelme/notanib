@@ -100,6 +100,13 @@ impl Editor {
         }
     }
 
+    pub(super) fn selection_settled(&self, selection: Selection) -> Selection {
+        Selection {
+            anchor: self.settled(selection.anchor),
+            head: self.settled(selection.head),
+        }
+    }
+
     pub fn styles(&self) -> Styles {
         let page = self.marks();
         let block = page.block_at(self.selection.head);

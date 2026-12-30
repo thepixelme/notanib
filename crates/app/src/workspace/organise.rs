@@ -224,7 +224,9 @@ impl Workspace {
         if self.folder.is_none() {
             return;
         }
-        let open: Vec<&Path> = self.notes_shown().map(|note| note.path.as_path()).collect();
+        let mut open: Vec<&Path> = self.notes_shown().map(|note| note.path.as_path()).collect();
+        // Beside itself a note can be read in one place and written in another.
+        let again = (spot == Spot::Beside && !open.is_empty()).then(|| open.remove(0));
         let hit = |entry: &NoteEntry| Hit {
             path: entry.path.clone(),
             title: entry.title.clone(),
@@ -243,7 +245,7 @@ impl Workspace {
             .collect();
         let before = self.state.places.iter().map(|place| place.note.as_path());
         let before: Vec<&NoteEntry> = before
-            .filter(|path| !open.contains(path))
+            .filter(|path| !open.contains(path) && Some(*path) != again)
             .filter_map(|path| by_path.get(path).copied())
             .take(RECENT)
             .collect();
@@ -251,10 +253,16 @@ impl Workspace {
         let rest = self.notes.iter().filter(|entry| {
             !known.contains(entry.path.as_path())
                 && !open.contains(&entry.path.as_path())
+                && Some(entry.path.as_path()) != again
                 && is_listed(entry)
         });
         let recent = before.iter().copied().chain(rest).take(RECENT).map(hit);
-        let recent = recent.collect();
+        let mut recent: Vec<Hit> = recent.collect();
+        // Return still picks another one.
+        if let Some(again) = again.and_then(|path| by_path.get(path)) {
+            recent.insert(recent.len().min(1), hit(again));
+            recent.truncate(RECENT);
+        }
         self.open_finder_for(Kind::Notes(recent), spot, window, cx);
     }
 

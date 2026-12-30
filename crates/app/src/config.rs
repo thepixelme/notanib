@@ -469,7 +469,8 @@ pub struct State {
     pub sidebar_hidden: bool,
     /// None is ours.
     pub sidebar_width: Option<f32>,
-    /// Notes are shown with every Markdown mark.
+    /// The last choice between Markdown and the words as they are meant to
+    /// look, for the first tab and for a slip of paper. Each tab has its own.
     pub source: bool,
     pub format_bar: bool,
     pub zoom: i32,
@@ -489,6 +490,8 @@ pub struct State {
     pub shown: Shown,
     /// The notes last open, and where the writer was in them. The latest first.
     pub places: Vec<Place>,
+    /// The same for the tabs of each page, since a note can be on both.
+    pub page_places: [Vec<Place>; 2],
 }
 
 impl State {
@@ -516,11 +519,30 @@ impl State {
         views
     }
 
-    pub fn place(&self, note: &Path) -> Option<&Place> {
-        self.places.iter().find(|place| place.note == note)
+    /// Whether the tab that is written in shows its Markdown.
+    pub fn is_markdown(&self) -> bool {
+        if self.open.is_empty() {
+            self.source
+        } else {
+            self.open.is_markdown(self.open.at())
+        }
     }
 
-    pub fn keep_place(&mut self, place: Place) {
+    /// Where the writer was in a note on this page, or else on any.
+    pub fn place(&self, note: &Path, side: usize) -> Option<&Place> {
+        let here = self.place_on(note, side);
+        here.or_else(|| self.places.iter().find(|place| place.note == note))
+    }
+
+    pub fn place_on(&self, note: &Path, side: usize) -> Option<&Place> {
+        self.page_places[side].iter().find(|it| it.note == note)
+    }
+
+    pub fn keep_place(&mut self, place: Place, side: usize) {
+        let open = &self.open;
+        let kept = &mut self.page_places[side];
+        kept.retain(|it| it.note != place.note && open.place_on(side, &it.note).is_some());
+        kept.push(place.clone());
         self.places.retain(|other| other.note != place.note);
         self.places.insert(0, place);
         self.places.truncate(PLACES);
