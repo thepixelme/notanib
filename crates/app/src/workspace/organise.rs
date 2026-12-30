@@ -95,6 +95,10 @@ impl Workspace {
                     // The last note left that folder, or lost that tag.
                     this.show_only(Shown::All, cx);
                 }
+                if this.search.is_some() {
+                    // A note that went or came back has other words to find.
+                    this.read_past(cx);
+                }
                 this.look(cx);
                 if let Some(open) = &this.finder {
                     let set = |finder: &mut Finder, cx: &mut Context<Finder>| {

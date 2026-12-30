@@ -421,6 +421,7 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
 | Text size, space between lines, line length | The text grows or closes up | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
+| Previous versions that were found | Fade in and out below the notes, which make room for them | 160 ms |
 | Version History | The versions come in from 14 points to the right as the notes go, and the page fades from the note to the version. The bar over it is uncovered from the top row | 260, 120 and 180 ms |
 | Another version | The stroke glides to it, and the page fades over | 200 and 120 ms |
 | A paragraph that came back, while comparing | Its tint fades | 1.8 s |

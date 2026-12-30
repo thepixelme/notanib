@@ -28,6 +28,7 @@ use notanib_core::history::Why;
 use notanib_core::keeper::{Keep, Keeper};
 use notanib_core::library::{Ahead, Library};
 use notanib_core::note::{Disk, NoteFile};
+use notanib_core::past::Past;
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
 use notanib_core::templates::Template;
 use notanib_core::{Rope, Selection, recovery, watch};
@@ -42,6 +43,7 @@ use std::time::{Duration, Instant, SystemTime};
 mod columns;
 mod context_menu;
 mod format_bar;
+mod found;
 mod keys_page;
 mod moves;
 mod options;
@@ -453,6 +455,10 @@ pub struct Workspace {
     window: gpui::AnyWindowHandle,
     library: Library,
     library_read: bool,
+    /// What notes used to say.
+    past: Past,
+    past_read: bool,
+    reading_past: Option<Task<()>>,
     finder: Option<organise::OpenFinder>,
     find_bar: Option<organise::FindBar>,
     link_bar: Option<format_bar::LinkBar>,
@@ -617,6 +623,9 @@ impl Workspace {
             window: window.window_handle(),
             library: Library::default(),
             library_read: false,
+            past: Past::default(),
+            past_read: false,
+            reading_past: None,
             finder: None,
             screen_left: None,
             before_settings: None,
@@ -841,6 +850,8 @@ impl Workspace {
                 this.notes.clear();
                 this.library = Library::default();
                 this.library_read = false;
+                this.past = Past::default();
+                this.past_read = false;
                 this.state.shown = Shown::All;
                 this.drop_search(cx);
                 this.relist();

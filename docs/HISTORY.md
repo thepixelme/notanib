@@ -73,9 +73,11 @@ In a narrow window the versions lie over the page, as the list does. Comparing p
 
 ## Search through time
 
-A search of the notes as they are is what it was, and comes first. What notes used to say is looked through apart, and can't slow it down.
+The search over the list of notes finds both. **Current notes** come first, as they always did, and **Previous versions** are below them in the same list, each with a count (the owner's choice on 2026-12-30, after Evernote's). A part with nothing in it isn't shown. The two are looked through at the same time, so the slower one decides, and that is [a few thousandths of a second](PERFORMANCE.md#what-the-six-features-cost).
 
-What is found is a **passage that is no longer in its note**: a paragraph that had the words, and was deleted or changed so that it hasn't any more. It is found once, in the last version that had it, not in each of the versions it was in. A passage that is still in the note isn't counted. All of a note that is gone counts.
+A row there has the note's name, the day of the last version that had the words, and the words themselves. *Deleted note* is said where the note is gone. Pressing it, or Return after going there with the arrow keys, opens that version at the words. *Search* goes back to where one was.
+
+What is found is a **passage that is no longer in its note**: a paragraph that had the words, and was deleted or changed so that it hasn't any more. Templates are left out, as in any search, and so is what a note on the page says again but hasn't saved yet. It is found once, in the last version that had it, not in each of the versions it was in. A passage that is still in the note isn't counted. All of a note that is gone counts.
 
 It is kept in memory like the notes themselves, folded in the same way, and only holds paragraphs that some version changed. Nothing more is written to disk.
 

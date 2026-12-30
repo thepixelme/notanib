@@ -33,7 +33,7 @@ fn notebook(cx: &mut TestAppContext) -> (Desk, &mut VisualTestContext) {
 
 impl Desk {
     /// What the list shows, from the top. A folder ends in a slash when open.
-    fn rows(&self, cx: &mut VisualTestContext) -> Vec<String> {
+    pub(super) fn rows(&self, cx: &mut VisualTestContext) -> Vec<String> {
         self.workspace.read_with(cx, |this, _| {
             let title = |ix: &usize| this.notes[*ix].title.clone();
             if this.tree.is_empty() {

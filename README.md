@@ -22,6 +22,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 
 - Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
+- Finds what you deleted, too: a search also looks through what your notes used to say.
 - Opens each note where you left it.
 - Starts a blank note, or one from [a template](docs/TEMPLATES.md): a journal page, a meeting, a project or your own. An empty note can still take a template.
 - Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` on a Mac, and waits in the menu bar when its window is closed.

@@ -350,3 +350,85 @@ async fn another_note_ends_it(cx: &mut TestAppContext) {
     settle(&desk, cx);
     assert!(!is_open(&desk, cx));
 }
+
+/// Which passages a search found: whose they are, and the words shown.
+fn found(desk: &Desk, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+    desk.workspace.read_with(cx, |this, _| {
+        let hits = this.search.iter().flat_map(|it| it.past.hits.iter());
+        hits.map(|hit| (store::title(&hit.note), hit.snippet.text.clone()))
+            .collect()
+    })
+}
+
+fn look_for(words: &str, desk: &Desk, cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.activate_window());
+    cx.dispatch_action(SearchNotes);
+    cx.simulate_input(words);
+    settle(desk, cx);
+}
+
+#[gpui::test]
+async fn a_search_finds_what_was_deleted_and_goes_there(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND), ("b.md", "writing")], cx);
+    keep(&desk, "a.md", FIRST, 3600, cx);
+    keep(&desk, "a.md", SECOND, 1800, cx);
+    desk.show("a.md", cx);
+    look_for("writing", &desk, cx);
+    assert_eq!(desk.rows(cx), ["b"]);
+    let passage = "The pleasure of writing is slow.";
+    assert_eq!(found(&desk, cx), [("a".into(), passage.into())]);
+    // The arrow keys go from the notes to the versions, and Return opens one.
+    cx.simulate_keystrokes("down down");
+    settle(&desk, cx);
+    assert!(!is_open(&desk, cx));
+    cx.simulate_keystrokes("enter");
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    // Back in the search, where it was.
+    cx.simulate_keystrokes("escape");
+    settle(&desk, cx);
+    assert!(!is_open(&desk, cx));
+    assert_eq!(found(&desk, cx).len(), 1);
+    assert_eq!(
+        desk.workspace.read_with(cx, |this, _| this.on_past()),
+        Some(0)
+    );
+    // What a note says isn't among them, nor what it says again.
+    look_for("words", &desk, cx);
+    assert_eq!(found(&desk, cx), []);
+    cx.simulate_keystrokes("escape");
+    desk.show("a.md", cx);
+    cx.dispatch_action(crate::editor::SelectAll);
+    cx.simulate_input(passage);
+    look_for("writing", &desk, cx);
+    assert_eq!(found(&desk, cx), []);
+}
+
+#[gpui::test]
+async fn a_search_finds_notes_that_are_gone_until_they_are_deleted(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("b.md", "b")], cx);
+    keep(&desk, "gone.md", FIRST, 3600, cx);
+    let gone = desk.path("gone.md");
+    desk.workspace
+        .read_with(cx, |this, _| {
+            this.keeper
+                .ask(move |history| history.trashed(&gone, SystemTime::now()))
+        })
+        .recv()
+        .unwrap()
+        .unwrap();
+    look_for("morning", &desk, cx);
+    assert!(desk.rows(cx).is_empty());
+    assert_eq!(found(&desk, cx).len(), 1);
+    // With no notes, Return opens the first of them.
+    cx.simulate_keystrokes("enter");
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    cx.dispatch_action(DeleteVersions);
+    cx.run_until_parked();
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+    settle(&desk, cx);
+    assert!(!is_open(&desk, cx));
+    assert_eq!(found(&desk, cx), []);
+}

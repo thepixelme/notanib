@@ -1093,6 +1093,8 @@ impl Workspace {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
+                // A search must not find it any more.
+                this.read_past(cx);
                 match done {
                     Ok(()) => {
                         this.message = Some((About::Restored, says.into()));

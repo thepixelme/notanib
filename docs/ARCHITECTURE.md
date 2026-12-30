@@ -51,6 +51,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `open` | Which notes are open, on which page and in which tab. It draws nothing and knows no files |
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
+| `workspace/found` | What a search found: the notes, and below them what notes used to say |
 | `workspace/versions` | [Version History](HISTORY.md#what-it-looks-like): its list, the version on the page, restoring and deleting |
 | `workspace/question` | The question before something that can't be undone |
 | `workspace/organise` | Finding, showing a folder or tag, moving, trashing, putting back |

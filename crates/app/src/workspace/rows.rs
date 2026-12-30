@@ -407,6 +407,16 @@ impl Rows {
         })
     }
 
+    /// How high all of them are in this frame.
+    pub fn high(&self, height: f32) -> f32 {
+        let new = self.keys.len() as f32 * height;
+        let Some(shift) = &self.shift else {
+            return new;
+        };
+        let old = shift.old_keys.len() as f32 * height;
+        new + (old - new).clamp(-shift.room, shift.room) * (1. - self.part)
+    }
+
     /// Which row it is, wherever it goes.
     pub fn id(&self, row: usize) -> gpui::ElementId {
         let key = self.keys.get(row).map_or(row as u64, |key| *key);
@@ -551,7 +561,7 @@ impl Workspace {
                 view: self.state.view,
                 shown: self.state.shown.clone(),
                 tree: !self.tree.is_empty(),
-                found: self.search.as_ref().is_some_and(|it| it.hits.is_some()),
+                found: self.is_found(),
             };
             let note = |ix: &usize| key("note", &self.notes[*ix].path.as_os_str());
             let tree = !self.tree.is_empty();
@@ -589,12 +599,20 @@ impl Workspace {
     }
 
     pub(super) fn scrolled(&self) -> f32 {
+        if let Some(scrolled) = self.found_scrolled() {
+            return scrolled;
+        }
         f32::from(self.list.0.borrow().base_handle.offset().y)
     }
 
     /// Over the rows of the new order: those on their way out of it, or out of
     /// sight. Notes down what this frame shows, for the next change.
-    fn passing(&mut self, range: Range<usize>, room: f32, theme: Theme) -> Vec<AnyElement> {
+    pub(super) fn passing(
+        &mut self,
+        range: Range<usize>,
+        room: f32,
+        theme: Theme,
+    ) -> Vec<AnyElement> {
         let scrolled = self.scrolled();
         let height = sidebar::height(!self.tree.is_empty());
         let this_year = crate::dates::this_year();
@@ -679,7 +697,7 @@ impl Workspace {
 }
 
 /// A row out of its place, and only the part of it that shows.
-fn placed(spot: Spot, height: f32, row: impl IntoElement) -> AnyElement {
+pub(super) fn placed(spot: Spot, height: f32, row: impl IntoElement) -> AnyElement {
     let (from, to) = spot.shown;
     div()
         .absolute()

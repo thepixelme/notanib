@@ -1,21 +1,24 @@
 //! The list of notes: the search, the three views, and under them the notes by
 //! date, in their folders, or only those with a bookmark.
 
+use super::found::FoundPast;
 use super::rows::{Face, Passing, Sign, moved, stroke};
 use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
-use crate::ease::{Seen, appearing, marks};
+use crate::ease::{Seen, There, appearing, marks};
 use crate::icons::{self, icon};
-use gpui::{BoxShadow, MouseButton, MouseDownEvent, Pixels, Point, hsla, point, relative};
+use gpui::{
+    BoxShadow, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, hsla, point, relative,
+};
 use notanib_core::library::Found;
 use std::collections::HashSet;
 
 /// Where its names and lines start and end.
 pub(super) const LEFT: f32 = 22.67;
 pub(super) const RIGHT: f32 = 23.;
-const ROW: f32 = 53.;
+pub(super) const ROW: f32 = 53.;
 const BRANCH: f32 = 39.;
 /// How much further in what is in a folder starts.
 const STEP: f32 = 16.;
@@ -24,9 +27,15 @@ const MOST: usize = 100;
 
 /// Looking for notes, from when the field has the keyboard.
 pub(super) struct Search {
+    /// What notes used to say, and how much of that is there while it goes.
+    pub past: FoundPast,
+    pub shown: There<FoundPast>,
+    /// The arrow keys are on one of those.
+    pub on_past: Option<usize>,
+    pub scroll: ScrollHandle,
     /// The notes found, and where in them. None until something is typed.
     pub hits: Option<Vec<Hit>>,
-    total: usize,
+    pub total: usize,
     looking: Option<Task<()>>,
     /// Return was pressed before the search was over.
     open_when_found: bool,
@@ -163,7 +172,7 @@ impl Workspace {
 
     pub(super) fn scroll_to(&self, path: &Path, how: ScrollStrategy) {
         if let Some(row) = self.row_of(path) {
-            self.list.scroll_to_item(row, how);
+            self.reveal_row(row, how);
         }
     }
 
@@ -210,10 +219,11 @@ impl Workspace {
             .as_ref()
             .is_some_and(|_| self.search_field.focus_handle(cx).is_focused(window));
         let folders = from_list && !self.tree.is_empty();
+        let notes = self.listed.len();
         let count = if folders {
             self.tree.len()
         } else {
-            self.listed.len()
+            notes + self.past_count()
         };
         let Some(last) = count.checked_sub(1) else {
             return;
@@ -222,7 +232,8 @@ impl Workspace {
             self.folder_row()
                 .or_else(|| self.current().and_then(|path| self.row_of(path)))
         } else {
-            self.current().and_then(|path| self.place_in_list(path))
+            let past = self.on_past().map(|at| notes + at);
+            past.or_else(|| self.current().and_then(|path| self.place_in_list(path)))
         };
         let next = match current {
             Some(ix) => ix.saturating_add_signed(by).min(last),
@@ -230,7 +241,7 @@ impl Workspace {
             None => 0,
         };
         if folders {
-            self.list.scroll_to_item(next, ScrollStrategy::Nearest);
+            self.reveal_row(next, ScrollStrategy::Nearest);
             match &self.tree[next] {
                 Branch::Folder { path, .. } => {
                     self.on_folder = Some(path.clone());
@@ -242,6 +253,8 @@ impl Workspace {
                     self.go_to(&path, false, window, cx);
                 }
             }
+        } else if let Some(at) = next.checked_sub(notes) {
+            self.go_to_past(at, cx);
         } else {
             self.open_listed(next, !from_list && !searching, window, cx);
         }
@@ -270,7 +283,10 @@ impl Workspace {
         self.scroll_to(&path, ScrollStrategy::Nearest);
         self.on_folder = None;
         self.go_to(&path, to_page, window, cx);
-        let Some(search) = &self.search else { return };
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        search.on_past = None;
         let found = search.hits.iter().flatten().find(|hit| hit.0 == path);
         if let Some((_, Some(place))) = found {
             let place = place.clone();
@@ -290,6 +306,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.folder_row().is_none()
+            && self.on_past().is_none()
             && let Some(path) = self.current().map(Path::to_owned)
         {
             self.open_at(&path, Spot::Beside, true, window, cx);
@@ -298,6 +315,9 @@ impl Workspace {
 
     /// Return in the list.
     pub(super) fn open_row(&mut self, _: &OpenRow, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(at) = self.on_past() {
+            return self.open_past(at, window, cx);
+        }
         match self.folder_row().map(|row| &self.tree[row]) {
             Some(Branch::Folder { path, open, .. }) => {
                 let (path, open) = (path.clone(), *open);
@@ -436,6 +456,10 @@ impl Workspace {
         let before = self.layout();
         self.bring_list(cx);
         self.search = Some(Search {
+            past: FoundPast::default(),
+            shown: There::default(),
+            on_past: None,
+            scroll: ScrollHandle::new(),
             hits: None,
             total: 0,
             looking: None,
@@ -443,6 +467,7 @@ impl Workspace {
             before,
         });
         self.read_notes(cx);
+        self.read_past(cx);
     }
 
     /// Ends the search, if there is one, and empties its field.
@@ -466,19 +491,27 @@ impl Workspace {
         let query = Query::new(&self.search_field.read(cx).text().to_string());
         if query.is_empty() {
             search.hits = None;
+            search.past = FoundPast::default();
+            search.on_past = None;
             search.looking = None;
             search.open_when_found = false;
             self.relist();
             cx.notify();
             return;
         }
-        let work =
-            cx.background_spawn(async move { library.with(&ahead).search(&query, MOST, &ahead) });
+        let (past, asked) = (self.past.clone(), query.clone());
+        let past = cx.background_spawn(async move { past.search(&asked, MOST) });
+        let work = cx.background_spawn(async move {
+            let found = library.with(&ahead).search(&query, MOST, &ahead);
+            (found, ahead)
+        });
         let window = self.window;
         search.looking = Some(cx.spawn(async move |this, cx| {
-            let Found { hits, total } = work.await;
+            let (Found { hits, total }, ahead) = work.await;
+            let past = past.await;
             let show = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                let read = this.library_read;
+                let read = this.library_read && this.past_read;
+                let past = FoundPast::new(past, &ahead, |path| this.is_template(path));
                 let Some(search) = &mut this.search else {
                     return;
                 };
@@ -493,6 +526,13 @@ impl Workspace {
                 };
                 search.hits = Some(hits.into_iter().map(place).collect());
                 search.total = total;
+                // What only differs in how it was looked for keeps its place.
+                let same = search.past.hits.iter().map(|hit| (&hit.id, hit.from));
+                if !same.eq(past.hits.iter().map(|hit| (&hit.id, hit.from))) {
+                    search.on_past = None;
+                }
+                search.past = past;
+                search.scroll.set_offset(Point::default());
                 let open = std::mem::take(&mut search.open_when_found);
                 this.relist();
                 this.list.scroll_to_item(0, ScrollStrategy::Top);
@@ -543,6 +583,10 @@ impl Workspace {
         {
             return self.focus_note(window, cx);
         }
+        let past = self.on_past().or(self.listed.is_empty().then_some(0));
+        if let Some(at) = past {
+            return self.open_past(at, window, cx);
+        }
         let current = self.current().and_then(|path| self.place_in_list(path));
         self.open_listed(current.unwrap_or(0), true, window, cx);
     }
@@ -581,6 +625,10 @@ impl Workspace {
             .clears
             .follow(typed.then_some(()), motion::HOVER, window, cx);
         let (says, more) = self.list_says(cx);
+        let found = match self.versions {
+            Some(_) => None,
+            None => self.found_list(theme, window, cx),
+        };
         let says = self.rows.says.follow(says, motion::SEARCH, window, cx);
         let more = self.rows.more.follow(more, motion::SEARCH, window, cx);
         let place = self.tab_place(window, cx);
@@ -600,7 +648,7 @@ impl Workspace {
                     .child(self.search_row(clear, place, theme, window, cx))
                     .children(along)
                     .into_any_element(),
-                self.list_of_notes(says, more, place, theme, cx)
+                self.list_of_notes(found, says, more, place, theme, cx)
                     .into_any_element(),
             ],
         };
@@ -726,25 +774,14 @@ impl Workspace {
             )
     }
 
-    fn list_of_notes(
-        &self,
-        says: Seen<&'static str>,
-        more: Seen<String>,
-        place: tabs::Place,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn all_notes(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let tree = !self.tree.is_empty();
         let count = if tree {
             self.tree.len()
         } else {
             self.listed.len()
         };
-        let chosen = self
-            .current()
-            .is_some_and(|path| self.row_of(path).is_some())
-            || self.folder_row().is_some();
-        let list = uniform_list(
+        uniform_list(
             if tree { "folders" } else { "notes" },
             count,
             cx.processor(move |this, range: Range<usize>, window, cx| {
@@ -767,7 +804,31 @@ impl Workspace {
             workspace: cx.weak_entity(),
             theme,
         })
-        .size_full();
+        .size_full()
+        .into_any_element()
+    }
+
+    fn list_of_notes(
+        &self,
+        found: Option<AnyElement>,
+        says: Seen<&'static str>,
+        more: Seen<String>,
+        place: tabs::Place,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let tree = !self.tree.is_empty();
+        let count = if tree {
+            self.tree.len()
+        } else {
+            self.listed.len() + self.past_count()
+        };
+        let chosen = self
+            .current()
+            .is_some_and(|path| self.row_of(path).is_some())
+            || self.folder_row().is_some()
+            || self.on_past().is_some();
+        let list = found.unwrap_or_else(|| self.all_notes(theme, cx));
         // From one view to another, the rows there were go before these come.
         let turn = self.rows.turn();
         let rows = div()
@@ -849,7 +910,8 @@ impl Workspace {
             let reading = self.is_waiting(cx) && !self.library_read;
             return (reading.then_some("Reading the notes\u{2026}"), None);
         };
-        let none = hits.is_empty().then_some("Nothing found.");
+        let none = hits.is_empty() && search.past.hits.is_empty();
+        let none = none.then_some("Nothing found.");
         let mut more = Vec::new();
         if search.total > hits.len() {
             let total = self.settings.number_format.write(search.total);
@@ -898,7 +960,7 @@ impl Workspace {
         })
     }
 
-    fn row(
+    pub(super) fn row(
         &self,
         row: usize,
         this_year: i64,
@@ -949,7 +1011,7 @@ impl Workspace {
         };
         let entry = self.notes.get(ix)?;
         let open = face.open;
-        let on = open && keyboard && self.folder_row().is_none();
+        let on = open && keyboard && self.folder_row().is_none() && self.on_past().is_none();
         if let Some(renaming) = self.renaming.as_ref().filter(|r| r.path == entry.path) {
             let field = div().flex_1().h(px(24.)).child(renaming.editor.clone());
             let ground = div().absolute().inset_0().bg(theme.paper);
