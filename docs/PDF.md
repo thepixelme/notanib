@@ -46,4 +46,23 @@ Leaving the styles out takes a changed copy of one of its crates, `hayagriva`, t
 - **Licences:** everything is as permissive as what we have, but for one thing: it carries 3 MB of citation styles under CC BY-SA 3.0, as files of their own. The credits have to name them.
 - **Upkeep:** a company and a large community, a release every few months, and each may change how it is called. We would stay on one version until there is a reason to move.
 
-**Recommended: Typst.** It is the only one that makes the page beautiful by itself. The price is a program two and a half times as large.
+**For the three designed styles, Typst.** It is the only one that makes such pages by itself. The price is a program two and a half times as large.
+
+## With only one style, "As written"
+
+The owner chose this on 2026-12-30: one page style that follows the app, on US Letter or A4, with or without page numbers. It isn't justified or hyphenated, which was most of what Typst was for. notanib already breaks the lines, sets the headings, tables, pictures and code, and knows where every letter goes. So **`krilla` alone is enough**: it writes the letters we have placed into a file.
+
+Measured in a program of its own outside this repository, built like a release:
+
+| | krilla 0.8.2 | Typst 0.15 |
+| --- | ---: | ---: |
+| Added to the program | 2.5 MB | 29 MB |
+| Added when compressed | 1.2 MB | 12 MB |
+| New crates | 11 | about 130 |
+| 116 pages | 149 ms, one plain line after another | 482 ms, real notes |
+
+The file it made was read back: Vietnamese comes out as it went in and can be selected, a web link works, and only the letters that were used of the font are inside. It runs on Windows and Linux too. All MIT or Apache-2.0. Typst itself writes its files with it.
+
+**What we would write:** where a page ends (a heading stays with what follows, no single line alone, a table repeats its head, a picture isn't cut), footnotes at the foot of their page, page numbers, and the tags for screen readers. Not yet tried: taking the letters from the app's own lines, and typefaces the writer chose that aren't ours, whose files have to be found first.
+
+**Recommended: krilla.** If a designed style such as Book is wanted later, Typst can be looked at again.
