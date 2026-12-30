@@ -143,6 +143,32 @@ fn folder(root: &Path, name: &str) -> PathBuf {
     alike.unwrap_or(exact)
 }
 
+/// The year, month and day a daily note is for, by the folder it is in and its
+/// name. Dates that don't exist are only names.
+pub fn day_of(folder: &str, title: &str) -> Option<(i64, u32, u32)> {
+    let shape = |(ix, letter): (usize, u8)| match ix {
+        4 | 7 => letter == b'-',
+        _ => letter.is_ascii_digit(),
+    };
+    if !folder.eq_ignore_ascii_case(JOURNAL)
+        || title.len() != 10
+        || !title.bytes().enumerate().all(shape)
+    {
+        return None;
+    }
+    let year: i64 = title[..4].parse().ok()?;
+    let (month, day): (u32, u32) = (title[5..7].parse().ok()?, title[8..].parse().ok()?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    (1..=last).contains(&day).then_some((year, month, day))
+}
+
 /// The note in a folder with this title, whichever kind of file it is.
 fn titled(folder: &Path, title: &str) -> Option<PathBuf> {
     let mut found = None;
@@ -358,6 +384,24 @@ mod tests {
         Now {
             date: "Thứ Ba, 29 tháng 12, 2026".to_owned(),
             time: "19:24".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_day_is_known_by_its_place_and_name() {
+        assert_eq!(day_of("Journal", "2026-12-29"), Some((2026, 12, 29)));
+        assert_eq!(day_of("journal", "2024-02-29"), Some((2024, 2, 29)));
+        for (folder, title) in [
+            ("", "2026-12-29"),
+            ("Work/Journal", "2026-12-29"),
+            ("Journal", "2026-02-29"),
+            ("Journal", "2026-13-01"),
+            ("Journal", "2026-12-00"),
+            ("Journal", "2026-12-29 2"),
+            ("Journal", "2026-1-290"),
+            ("Journal", "\u{e9}26-12-29"),
+        ] {
+            assert_eq!(day_of(folder, title), None, "{folder}/{title}");
         }
     }
 

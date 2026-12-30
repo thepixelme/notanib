@@ -295,7 +295,7 @@ impl Workspace {
             if loaded.recovered.is_some() {
                 continue;
             }
-            let title = store::title(path);
+            let title = self.name_on_screen(path);
             self.say(format!("Can't open \u{201c}{title}\u{201d}: {error}"));
             // Its tab goes, and whatever else was asked for is still wanted.
             again |= self.state.open.close(path);

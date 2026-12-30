@@ -400,3 +400,54 @@ async fn the_plus_has_everything_there_is_to_start(cx: &mut TestAppContext) {
     press("up enter", cx);
     assert!(in_settings(&desk, cx));
 }
+
+#[gpui::test]
+async fn a_daily_note_is_shown_and_found_by_its_date(cx: &mut TestAppContext) {
+    use crate::formats::DateFormat;
+    let (desk, cx) = Desk::open(&[("a.md", "december"), ("b.md", "29")], cx);
+    fs::create_dir(desk.path("Journal")).unwrap();
+    for day in ["2025-12-29", "2025-12-30"] {
+        fs::write(desk.path(&format!("Journal/{day}.md")), "walked").unwrap();
+    }
+    desk.look(cx);
+    Desk::read_all(cx);
+    let day = desk.path("Journal/2025-12-29.md");
+    for typed in [
+        "2025-12-29",
+        "december 29",
+        "29 december 2025",
+        "monday, december 29, 2025",
+        "dec 29",
+        "mon 29",
+    ] {
+        desk.show("a.md", cx);
+        press("cmd-p", cx);
+        cx.simulate_input(typed);
+        press("enter", cx);
+        assert_eq!(open_path(&desk, cx), day, "{typed}");
+    }
+    let names = |cx: &mut VisualTestContext| {
+        desk.workspace.read_with(cx, |this, _| {
+            let mut entries = this.notes.iter();
+            let entry = entries.find(|entry| entry.path == day).expect("the day");
+            (this.name_of(entry, 2026), this.name_on_screen(&day))
+        })
+    };
+    let first = "Monday, December 29, 2025".to_owned();
+    assert_eq!(names(cx), (first.clone(), first));
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_settings(window, cx, |it| it.date_format = DateFormat::Day);
+    });
+    let other = "Monday, 29 December 2025".to_owned();
+    assert_eq!(names(cx), (other.clone(), other));
+    // Its file is as it was, and its name is that of the file.
+    assert_eq!(desk.read("Journal/2025-12-29.md"), "walked");
+    let field = desk.workspace.update_in(cx, |this, window, cx| {
+        this.start_renaming(day.clone(), window, cx);
+        let field = this.renaming.as_ref().expect("a field").editor.clone();
+        field.read(cx).text().to_string()
+    });
+    assert_eq!(field, "2025-12-29");
+    press("enter", cx);
+    assert!(day.exists());
+}

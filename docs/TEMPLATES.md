@@ -15,6 +15,9 @@ The new note is named after its template, and goes where a new note would.
 One template is the daily one. The menu and the sheets say which. There is one such note for each day: choosing the template opens today's if it is there, and makes it if it isn't. Journal is the daily one until another is chosen, in **Settings, Templates**.
 
 - It is `Journal/2026-12-29.md`: year, month, day, so files sort by date in every program. The date format in Settings doesn't change that, and neither does the template.
+- In notanib it is called by its date, "Tuesday, December 29", in the order chosen in Settings, and with its year when that is another one. That is so in the list, the tabs, search, ⌘P, the window's title and messages. Only a real date, in the `Journal` folder at the top, is read as one.
+- Typing `2026-12-29`, "December 29" or "Dec 29" finds it. Renaming shows the name of the file, since that is what changes.
+- These names are in English, as the rest of the app is. The date a template writes into the note is in the writer's language.
 - What is there is never written over. A note someone made in another program, or in a folder called `journal`, is that day's note.
 - *Today's Note* in the menu bar opens the same one, and [Quick Capture](QUICK-CAPTURE.md) adds to it.
 - If the daily template is deleted, the next one takes its place, and a message says so. Renamed, it stays the daily one. With no templates left, the day's note starts with its date, and the next template that is made becomes the daily one.

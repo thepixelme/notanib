@@ -470,8 +470,12 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let work =
-            cx.background_spawn(async move { library.with(&ahead).search(&query, MOST, &ahead) });
+        let (year, format) = (dates::this_year(), self.settings.date_format);
+        let work = cx.background_spawn(async move {
+            let named = |entry: &NoteEntry| dates::named(&entry.folder, &entry.title, year, format);
+            let library = library.with(&ahead);
+            library.search_named(&query, MOST, &ahead, named)
+        });
         let window = self.window;
         search.looking = Some(cx.spawn(async move |this, cx| {
             let Found { hits, total } = work.await;
@@ -867,7 +871,7 @@ impl Workspace {
         let entry = self.notes.get(ix)?;
         Some(Face {
             sign: level.map(|_| Sign::Note),
-            title: entry.title.clone().into(),
+            title: self.name_of(entry, this_year).into(),
             day: level
                 .is_none()
                 .then(|| dates::day(entry.modified, this_year, self.settings.date_format).into()),

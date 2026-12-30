@@ -237,7 +237,6 @@ impl Strip {
     pub(super) fn renamed(&mut self, from: &Path, to: &Path) {
         for tab in self.tabs.iter_mut().filter(|tab| tab.note == from) {
             tab.note = to.to_owned();
-            tab.name = store::title(to).into();
         }
         if self.on.as_deref() == Some(from) {
             self.on = Some(to.to_owned());
@@ -854,7 +853,7 @@ impl Workspace {
     ) -> AnyElement {
         self.read_letters(cx);
         let name: SharedString = match self.note_on(side) {
-            Some(note) => store::title(&note.path).into(),
+            Some(note) => self.name_on_screen(&note.path).into(),
             None => "".into(),
         };
         let font = Typography::get(cx).text;
@@ -923,7 +922,7 @@ impl Workspace {
         let notes: Vec<(PathBuf, SharedString)> = notes
             .into_iter()
             .map(|note| {
-                let name = store::title(&note).into();
+                let name = self.name_on_screen(&note).into();
                 (note, name)
             })
             .collect();

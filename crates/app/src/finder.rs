@@ -4,6 +4,7 @@
 
 use crate::commands::Command;
 use crate::config::{Shown, Typography};
+use crate::dates;
 use crate::ease::{There, eased, turned, unfold};
 use crate::editor::{Editor, EditorEvent};
 use crate::formats::Formats;
@@ -20,6 +21,7 @@ use gpui::{
 };
 use notanib_core::fold::{Accents, Query, fold};
 use notanib_core::library::{Ahead, Found, Hit, Library};
+use notanib_core::store::NoteEntry;
 use notanib_core::templates::Template;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -234,8 +236,12 @@ impl Finder {
             Kind::Notes(_) => {
                 let library = self.library.clone().unwrap_or_default();
                 let ahead = self.ahead.clone();
+                let (year, format) = (dates::this_year(), Formats::get(cx).dates);
                 let search = cx.background_spawn(async move {
-                    library.with(&ahead).search(&query, MOST, &ahead)
+                    let named =
+                        |entry: &NoteEntry| dates::named(&entry.folder, &entry.title, year, format);
+                    let library = library.with(&ahead);
+                    library.search_named(&query, MOST, &ahead, named)
                 });
                 // What was found before stays until then, so nothing flickers.
                 self.searching = Some(cx.spawn(async move |this, cx| {

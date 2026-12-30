@@ -2,7 +2,8 @@
 //! the writer would.
 
 use crate::formats::DateFormat;
-use notanib_core::templates::Now;
+use notanib_core::library::Named;
+use notanib_core::templates::{Now, day_of};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MONTHS: [&str; 12] = [
@@ -51,7 +52,17 @@ fn plain(format: DateFormat) -> Now {
 }
 
 /// "Tuesday, December 29, 2026".
-fn whole((year, month, day): Day, format: DateFormat) -> String {
+fn whole(date: Day, format: DateFormat) -> String {
+    let (weekday, month) = weekday_and_month(date);
+    let (year, _, day) = date;
+    match format {
+        DateFormat::Month => format!("{weekday}, {month} {day}, {year}"),
+        DateFormat::Day => format!("{weekday}, {day} {month} {year}"),
+        DateFormat::Year => format!("{year} {month} {day}, {weekday}"),
+    }
+}
+
+fn weekday_and_month((year, month, day): Day) -> (&'static str, &'static str) {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -81,12 +92,7 @@ fn whole((year, month, day): Day, format: DateFormat) -> String {
     let from = if month < 2 { year - 1 } else { year };
     let days = from + from.div_euclid(4) - from.div_euclid(100) + from.div_euclid(400);
     let weekday = DAYS[(days + BEFORE[month] + i64::from(day)).rem_euclid(7) as usize];
-    let month = MONTHS[month];
-    match format {
-        DateFormat::Month => format!("{weekday}, {month} {day}, {year}"),
-        DateFormat::Day => format!("{weekday}, {day} {month} {year}"),
-        DateFormat::Year => format!("{year} {month} {day}, {weekday}"),
-    }
+    (weekday, MONTHS[month])
 }
 
 /// How macOS writes a date. GPUI doesn't say, and a crate that does would bring
@@ -269,6 +275,24 @@ mod system {
     }
 }
 
+/// A daily note by its date, and None for every other. The year is there when it
+/// isn't this one. `known_by` always has it.
+pub fn named(folder: &str, title: &str, this_year: i64, format: DateFormat) -> Option<Named> {
+    let (year, month, day) = day_of(folder, title)?;
+    let date = (year, month as usize - 1, day);
+    let known_by = whole(date, format);
+    let shown = if year == this_year {
+        let (weekday, month) = weekday_and_month(date);
+        match format {
+            DateFormat::Day => format!("{weekday}, {day} {month}"),
+            DateFormat::Month | DateFormat::Year => format!("{weekday}, {month} {day}"),
+        }
+    } else {
+        known_by.clone()
+    };
+    Some(Named { shown, known_by })
+}
+
 fn written((year, month, day): Day, this_year: i64, format: DateFormat) -> String {
     let month = MONTHS[month.min(11)];
     let short = match format {
@@ -448,6 +472,22 @@ mod tests {
             assert_eq!(written((2026, 11, 26), 2026, format), this);
             assert_eq!(written((2025, 0, 6), 2026, format), other);
         }
+    }
+
+    #[test]
+    fn a_daily_note_is_called_by_its_date() {
+        use DateFormat::{Day, Month, Year};
+        let shown = |title, format| named("Journal", title, 2026, format).map(|it| it.shown);
+        for (format, this, other) in [
+            (Month, "Tuesday, December 29", "Monday, December 29, 2025"),
+            (Day, "Tuesday, 29 December", "Monday, 29 December 2025"),
+            (Year, "Tuesday, December 29", "2025 December 29, Monday"),
+        ] {
+            assert_eq!(shown("2026-12-29", format).as_deref(), Some(this));
+            assert_eq!(shown("2025-12-29", format).as_deref(), Some(other));
+        }
+        assert_eq!(shown("Trip", Month), None);
+        assert_eq!(named("Work", "2026-12-29", 2026, Month), None);
     }
 
     #[test]

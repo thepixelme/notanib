@@ -2,6 +2,7 @@
 //! keeping what is on screen and what is on disk the same.
 
 use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
+use crate::dates;
 use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
 use crate::formats::Formats;
@@ -896,7 +897,7 @@ impl Workspace {
         }
         if !self.behind {
             match &path {
-                Some(path) => window.set_window_title(&store::title(path)),
+                Some(path) => window.set_window_title(&self.name_on_screen(path)),
                 None => window.set_window_title("notanib"),
             }
             window.set_document_path(path.as_deref());
@@ -1440,6 +1441,30 @@ impl Workspace {
         }
     }
 
+    /// What a note is called on screen: a daily one by its date, as chosen in
+    /// Settings, and any other by its file.
+    fn name_of(&self, entry: &NoteEntry, this_year: i64) -> String {
+        let format = self.settings.date_format;
+        let named = dates::named(&entry.folder, &entry.title, this_year, format);
+        named.map_or_else(|| entry.title.clone(), |it| it.shown)
+    }
+
+    fn name_on_screen(&self, path: &Path) -> String {
+        let title = store::title(path);
+        let folder = path.parent().zip(self.folder.as_deref());
+        let folder = folder.and_then(|(parent, root)| parent.strip_prefix(root).ok());
+        let named = folder.and_then(|folder| {
+            let format = self.settings.date_format;
+            dates::named(
+                &folder.to_string_lossy(),
+                &title,
+                dates::this_year(),
+                format,
+            )
+        });
+        named.map_or(title, |it| it.shown)
+    }
+
     fn start_renaming(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let editor = cx.new(|cx| Editor::field(&store::title(&path), window, cx));
         let focus = editor.focus_handle(cx);
@@ -1727,6 +1752,10 @@ impl Workspace {
         let to = Typography::new(&self.settings, self.state.zoom, cx.text_system());
         self.set_to(to, window, cx);
         self.set_ways(cx);
+        // A daily note's date may be written in another way now.
+        if let Some(path) = self.current().filter(|_| !self.behind) {
+            window.set_window_title(&self.name_on_screen(path));
+        }
         cx.notify();
     }
 
@@ -2372,7 +2401,7 @@ impl Workspace {
                 (None, []) => return None,
                 (message, kept) => {
                     let from = match kept {
-                        [path] => format!("\u{201c}{}\u{201d}", store::title(path)),
+                        [path] => format!("\u{201c}{}\u{201d}", self.name_on_screen(path)),
                         paths => {
                             format!("{} notes", self.settings.number_format.write(paths.len()))
                         }

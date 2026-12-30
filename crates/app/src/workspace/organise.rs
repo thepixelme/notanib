@@ -5,6 +5,7 @@ use super::title_bar::tip;
 use super::*;
 use crate::commands::{self, Command, Needs, Place};
 use crate::config::{Shown, View};
+use crate::dates;
 use crate::finder::{Finder, FinderEvent, Kind, Look, Offer};
 use crate::shortcuts::Shortcuts;
 use notanib_core::fold::Query;
@@ -230,9 +231,10 @@ impl Workspace {
         let mut open: Vec<&Path> = self.notes_shown().map(|note| note.path.as_path()).collect();
         // Beside itself a note can be read in one place and written in another.
         let again = (spot == Spot::Beside && !open.is_empty()).then(|| open.remove(0));
+        let year = dates::this_year();
         let hit = |entry: &NoteEntry| Hit {
             path: entry.path.clone(),
-            title: entry.title.clone(),
+            title: self.name_of(entry, year),
             folder: entry.folder.clone(),
             modified: entry.modified,
             in_title: Vec::new(),
@@ -294,7 +296,7 @@ impl Workspace {
 
     pub(super) fn move_note(&mut self, _: &MoveNote, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = &self.note else { return };
-        let title = store::title(&note.path);
+        let title = self.name_on_screen(&note.path);
         let here = self
             .notes
             .iter()
@@ -816,7 +818,7 @@ impl Workspace {
         let next = self.place_in_list(&was).unwrap_or(0);
         self.notes.retain(|entry| entry.path != was);
         self.relist();
-        let title = store::title(&was);
+        let title = self.name_on_screen(&was);
         let template = self.is_template(&was);
         let (says, daily) = if template {
             self.template_thrown(&was, window, cx)
