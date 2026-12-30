@@ -406,7 +406,55 @@ fn local_and_clock(then: SystemTime) -> (Day, (u32, u32)) {
     (day, (tm.hour.max(0) as u32, tm.min.max(0) as u32))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+#[expect(unsafe_code)]
+fn local_and_clock(then: SystemTime) -> (Day, (u32, u32)) {
+    /// SYSTEMTIME: year, month from one, weekday, day, hour, minute, second and
+    /// thousandth.
+    type Parts = [u16; 8];
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn FileTimeToSystemTime(time: *const [u32; 2], into: *mut Parts) -> i32;
+        fn SystemTimeToTzSpecificLocalTimeEx(
+            zone: *const std::ffi::c_void,
+            utc: *const Parts,
+            into: *mut Parts,
+        ) -> i32;
+    }
+
+    let time = seconds(then);
+    // Counted from 1601, in ten millionths of a second, low half first.
+    let ticks = time
+        .checked_add(11_644_473_600)
+        .and_then(|it| u64::try_from(it).ok()?.checked_mul(10_000_000));
+    let there = ticks.and_then(|ticks| {
+        let halves = [ticks as u32, (ticks >> 32) as u32];
+        let (mut utc, mut here) = (Parts::default(), Parts::default());
+        // SAFETY: every pointer is to a live value laid out as the system has it.
+        // No zone means the one the computer is in, with the summer time that
+        // was the rule in that year.
+        let known = unsafe {
+            FileTimeToSystemTime(&raw const halves, &raw mut utc) != 0
+                && SystemTimeToTzSpecificLocalTimeEx(
+                    std::ptr::null(),
+                    &raw const utc,
+                    &raw mut here,
+                ) != 0
+        };
+        known.then_some(here)
+    });
+    let Some([year, month, _, day, hour, minute, ..]) = there else {
+        return (utc(time), utc_clock(time));
+    };
+    let day = (
+        i64::from(year),
+        usize::from(month.max(1)) - 1,
+        u32::from(day.max(1)),
+    );
+    (day, (u32::from(hour), u32::from(minute)))
+}
+
+#[cfg(not(any(unix, windows)))]
 fn local_and_clock(then: SystemTime) -> (Day, (u32, u32)) {
     let time = seconds(then);
     (utc(time), utc_clock(time))
