@@ -25,13 +25,18 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `store` | Listing, loading, safe saving, naming |
 | `note` | An open file: its path, what we believe is on disk, and that version |
 | `fold` | Text without case, accents, line breaks and emphasis marks, and finding words in it |
-| `library` | What every note says, in memory: searching, ranking, tags |
+| `library` | What every note says, in memory: searching, ranking, tags, and which notes link to which |
 | `templates` | [Notes to start from](TEMPLATES.md) |
 | `quick_note` | What was jotted down in a Quick Note, as a note |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
 | `history` | [What notes used to say](HISTORY.md): the files, and deleting from them |
 | `keeper` | When a note becomes a version. It has a thread of its own, and every call to it returns at once |
+| `past` | Search through time: the passages that are no longer in their notes |
+| `links` | [Links between notes](LINKS.md): reading them, where they go, and what a move changes |
+| `relink` | Writing links anew in other notes' files, and taking that back |
+| `replace` | Replacing what was found, once or everywhere, in either view |
+| `outline` | The headings of a note |
 | `diff` | What differs between two texts, by paragraph and by word |
 | `watch` | Telling us the folder changed |
 

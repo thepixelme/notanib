@@ -63,3 +63,5 @@ A search of the notes as they are is what it was, and comes first. What notes us
 What is found is a **passage that is no longer in its note**: a paragraph that had the words, and was deleted or changed so that it hasn't any more. It is found once, in the last version that had it, not in each of the versions it was in. A passage that is still in the note isn't counted. All of a note that is gone counts.
 
 It is kept in memory like the notes themselves, folded in the same way, and only holds paragraphs that some version changed. Nothing more is written to disk.
+
+All the words have to be in one paragraph. If they were typed as a phrase and the note no longer has that phrase, it counts as gone, even if each of the words is still there.

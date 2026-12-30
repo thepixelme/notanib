@@ -362,3 +362,25 @@ One note on both pages, formatted and as Markdown, 2026-12-30, the same way but 
 | After, one note on both pages | 2.37 to 2.73 ms | 4.30 to 4.53 ms |
 
 A letter is laid out on both pages, which is what the last row pays for. With one note open there is no difference that these runs can show.
+
+## What the six features cost
+
+2026-12-30, 10,000 made-up notes, files already in memory.
+
+**Search through time,** with 120,000 versions of them, 81.6 MB on disk (`--example past`). The Mac was in use.
+
+| | |
+| --- | --- |
+| Reading all versions, once, in the background | 1.2 s |
+| Looking again when nothing changed | 14.5 ms |
+| A search, p50 of the slowest of six | 11.7 ms |
+| A search, the slowest | 14.3 ms |
+| Writing one version, on its own thread | 5 ms, 222 at worst |
+
+**Links,** with five in every note (`--example links`), three runs.
+
+| | |
+| --- | --- |
+| Reading the notes, links and all | 84 to 89 ms |
+| What links to a note | 5.5 to 6.9 ms |
+| What a rename would leave wrong | 13.3 to 17.9 ms |

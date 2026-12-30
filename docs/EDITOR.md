@@ -37,6 +37,14 @@ The editor edits Markdown source. There is no second document model: what you se
 
 `editor/find.rs` marks every place the words are found and moves the marks along with edits. It looks in the background. Case, accents, line breaks and emphasis marks don't count, as in the search of all notes. The chosen place is an ordinary selection, underlined in the accent. Closing the bar leaves it selected.
 
+## Replacing
+
+- **What is replaced is just what was typed.** Finding is generous, and finds "đẹp" for "dep". Replacing isn't: accents, spaces and marks count. Only capitals and the shape of quotes don't.
+- **Capitals follow the words.** If both were typed in small letters, "Colour" becomes "Color" and "COLOUR" becomes "COLOR". Otherwise the new words go in as they were typed.
+- **One at a time:** the first press only goes to the next place, so nobody replaces what they haven't seen.
+- **All at once** is one step to undo, and the page stays where it is.
+- **In the formatted view** marks aren't words. They stay whole, as when someone types over the words, and what isn't on the page, such as a link's address, is left alone. In Markdown everything in the file counts.
+
 ## Input methods
 
 `editor/input.rs` is the only place that speaks UTF-16. It handles both ways of typing Vietnamese:

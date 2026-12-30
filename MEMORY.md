@@ -83,6 +83,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **The three views are tabs that can be dragged** (the owner, 2026-12-29): Index tabs by default, Side tabs in Settings, one order for both. This ended the hold on the list's design.
 - **Every new feature has to earn its place** (the owner, 2026-12-30), when asking for the six in [PLAN](docs/PLAN.md). The advantage stays simple: a beautiful place to write, an effortless way to find things, and the confidence that words are safe and always yours.
 - **Versions are kept away from the notes, one file for each, for a year by default** (2026-12-30, ours). The year counts from when words were replaced, not from when they were written, and there is no thinning out: [HISTORY](docs/HISTORY.md). Emptying the trash doesn't delete them, and the app has to say so.
+- **Links are written as Markdown's own, with an address from the note they are in** (the owner, 2026-12-30). `[[ ]]` is a way to type them, and is understood in notes from other programs without being turned into the other form: [LINKS](docs/LINKS.md).
 
 ## Learned the hard way
 

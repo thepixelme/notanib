@@ -168,11 +168,11 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 What can be seen of each is drawn as options first, and the owner picks.
 
 - [ ] **Version history.** [How it works](HISTORY.md). Versions are taken, kept, aged and deleted for good, and tests cover damage, a full disk, two copies of the app, the trash, and what other programs do. Nothing shows them yet
-- [ ] **Search through time**
-- [ ] **Find and replace**
-- [ ] **An outline of the note**
-- [ ] **Links between notes, and what links here**
-- [ ] **Export to PDF**
+- [ ] **Search through time.** [What is found](HISTORY.md#search-through-time), and [how fast](PERFORMANCE.md#what-the-six-features-cost). Works and is tested. Nothing shows it yet
+- [ ] **Find and replace.** One at a time, or all with one undo, in both views. [How it works](EDITOR.md#replacing). Tested, also with marks put together at random. Nothing shows it yet
+- [ ] **An outline of the note.** The headings are read. Nothing shows them yet
+- [ ] **Links between notes, and what links here.** [How they work](LINKS.md). Reading them, finding what links to a note, and writing them anew after a move are done and tested. The app doesn't use it yet
+- [ ] **Export to PDF.** [Compared](PDF.md). Waits for a decision on Typst
 
 ## Final product testing
 
