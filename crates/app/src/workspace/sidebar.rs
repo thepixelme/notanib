@@ -2,11 +2,11 @@
 //! date, in their folders, or only those with a bookmark.
 
 use super::rows::{Face, Passing, Sign, moved, stroke};
-use super::title_bar::{press, tip, tip_for};
+use super::title_bar::{press, tip};
 use super::*;
 use crate::config::View;
 use crate::dates;
-use crate::ease::{Seen, appearing};
+use crate::ease::{Seen, appearing, marks};
 use crate::icons::{self, icon};
 use gpui::{BoxShadow, MouseButton, MouseDownEvent, Pixels, Point, hsla, point, relative};
 use notanib_core::library::Found;
@@ -629,6 +629,7 @@ impl Workspace {
             ..theme
         };
         let on = self.search_field.focus_handle(cx).is_focused(window);
+        let open = self.new_menu_is_open();
         let sign = icon(&icons::SEARCH, theme.soft);
         let sign = turned("sign", on, motion::SEARCH, sign, move |el, part| {
             el.text_color(blend(theme.soft, theme.ink, part))
@@ -696,11 +697,12 @@ impl Workspace {
             .child(field)
             .child(
                 press("new-note", "New note", theme)
-                    .tooltip(tip_for("New note", NewNote, theme))
+                    .aria_expanded(open)
+                    .tooltip(tip("New note", String::new(), theme))
+                    .child(glow(theme.hover, 6., RING).only(open))
+                    .child(marks(&self.plus))
                     .child(icon(&icons::PLUS, theme.accent))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.new_note(&NewNote, window, cx);
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_new_menu(window, cx))),
             )
     }
 
@@ -830,13 +832,15 @@ impl Workspace {
         let none = hits.is_empty().then_some("Nothing found.");
         let mut more = Vec::new();
         if search.total > hits.len() {
-            more.push(format!("The best {} of {}.", hits.len(), search.total));
+            let total = self.settings.number_format.write(search.total);
+            more.push(format!("The best {} of {total}.", hits.len()));
         }
         match self.library.unread() {
             0 => {}
             1 => more.push("Only the name of 1 note could be searched.".to_owned()),
             unread => more.push(format!(
-                "Only the names of {unread} notes could be searched."
+                "Only the names of {} notes could be searched.",
+                self.settings.number_format.write(unread)
             )),
         }
         (none, (!more.is_empty()).then(|| more.join(" ")))
@@ -866,7 +870,7 @@ impl Workspace {
             title: entry.title.clone().into(),
             day: level
                 .is_none()
-                .then(|| dates::day(entry.modified, this_year).into()),
+                .then(|| dates::day(entry.modified, this_year, self.settings.date_format).into()),
             left: level.map_or(LEFT, |level| LEFT + 2. + STEP * level as f32),
             height: height(level.is_some()),
             open: self.current() == Some(entry.path.as_path()),

@@ -372,6 +372,8 @@ impl Line {
             .iter()
             .take_while(|(stop, _)| *stop <= ix)
             .last()
+            // The letters of a sign are all one place, and this is its start.
+            .and_then(|(at, _)| stops.iter().find(|(stop, _)| stop == at))
             // Among the marks before the words.
             .or(stops.first())
             .map_or(px(0.), |(_, x)| *x)
@@ -379,8 +381,9 @@ impl Line {
 
     /// The caret offset nearest to `x`, and whether it sits upstream of a wrap.
     pub fn offset_at(&self, row: usize, x: Pixels) -> (usize, bool) {
-        let ix = self
-            .stops(row)
+        let mut stops = self.stops(row);
+        stops.dedup_by_key(|(ix, _)| *ix);
+        let ix = stops
             .iter()
             .min_by_key(|(_, stop)| (*stop - x).abs())
             .map_or(0, |(ix, _)| *ix);

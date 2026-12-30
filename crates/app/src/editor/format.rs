@@ -7,13 +7,15 @@ use super::picture::PictureSource;
 use super::{
     AlignCenter, AlignLeft, AlignRight, Bold, BulletedList, Capitalize, CautionBox, CodeBlock,
     ColumnAfter, ColumnBefore, DeleteColumn, DeleteRow, DeleteTable, Editor, EditorEvent, Heading1,
-    Heading2, Heading3, Highlight, ImportantBox, Indent, InlineCode, InsertFootnote, InsertLine,
-    InsertTable, Italic, Lowercase, Mode, NewLine, NoteBox, NumberedList, Outdent, PlainText,
-    Quote, RowAbove, RowBelow, Strikethrough, Subscript, Superscript, TaskList, TickTask, Ticked,
-    TipBox, Underline, Uppercase, WarningBox,
+    Heading2, Heading3, Highlight, ImportantBox, Indent, InlineCode, InsertDate, InsertFootnote,
+    InsertLine, InsertTable, Italic, Lowercase, Mode, NewLine, NoteBox, NumberedList, Outdent,
+    PlainText, Quote, RowAbove, RowBelow, Strikethrough, Subscript, Superscript, TaskList,
+    TickTask, Ticked, TipBox, Underline, Uppercase, WarningBox,
 };
 use crate::clipboard;
 use crate::config::Pasting;
+use crate::dates;
+use crate::formats::Formats;
 use crate::motion::{self, Moving};
 use crate::workspace::is_picture;
 use gpui::{ClipboardEntry, ClipboardItem, Context, Div, Pixels, Point, Stateful, prelude::*};
@@ -22,6 +24,7 @@ use notanib_core::format::{self, Block, Change};
 use notanib_core::formatted::{LineKind, Mark, Page};
 use notanib_core::markdown::{Align, BoxKind, Kind, Picture};
 use notanib_core::table::TableEdit;
+use notanib_core::templates::DATE;
 use notanib_core::{Merge, Selection};
 use std::ops::Range;
 
@@ -88,6 +91,7 @@ impl Editor {
         Page {
             buffer: &self.buffer,
             marks: &self.highlights,
+            fields: self.template,
         }
     }
 
@@ -265,6 +269,16 @@ impl Editor {
         if let Some(change) = self.marks().insert_footnote(self.selection) {
             self.make(change, Merge::Never, cx);
         }
+    }
+
+    /// Today's date, or in a template what will be the date.
+    pub fn insert_date(&mut self, cx: &mut Context<Self>) {
+        let text = if self.template {
+            DATE.to_owned()
+        } else {
+            dates::now(Formats::get(cx).dates).date
+        };
+        self.insert(&text, Merge::Never, cx);
     }
 
     pub fn insert_picture(&mut self, name: &str, address: &str, cx: &mut Context<Self>) {
@@ -594,6 +608,7 @@ impl Editor {
         )
         .on_action(cx.listener(|this, _: &InsertLine, _, cx| this.insert_line(cx)))
         .on_action(cx.listener(|this, _: &InsertTable, _, cx| this.insert_table(cx)))
+        .on_action(cx.listener(|this, _: &InsertDate, _, cx| this.insert_date(cx)))
         .on_action(cx.listener(|this, _: &InsertFootnote, _, cx| this.insert_footnote(cx)))
         // Elsewhere the menu shows that there is no table for them.
         .when(in_table, |el| {

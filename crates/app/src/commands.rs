@@ -159,13 +159,12 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
     ("Notes", &[
         command!("new-note", "New Note", "create file", Notes, Nothing, NewNote, ["main+n"]),
         command!("new-thought", "New Thought", "quick capture jot slip paper", Anywhere, Nothing, NewThought, NEW_THOUGHT),
-        command!("new-from-template", "New from Template\u{2026}", "meeting project journal start", Notes, Folder, NewFromTemplate, ["main+shift+n"]),
-        command!("today", "Today's Journal Entry", "daily note diary date", Notes, Folder, OpenToday, ["main+j"]),
+        command!("new-from-template", "Choose a Template\u{2026}", "new from template meeting project journal start daily note today diary", Notes, Folder, NewFromTemplate, ["main+shift+n"]),
         command!("open-folder", "Open Folder\u{2026}", "file", Notes, Nothing, OpenFolder, ["main+o"]),
         command!("save", "Save", "file", Notes, Note, Save, ["main+s"]),
         command!("save-as", "Save As\u{2026}", "file copy", Notes, Note, SaveAs, ["main+shift+s"]),
         command!("save-as-template", "Save as Template", "make keep reuse", Notes, Note, SaveAsTemplate, []),
-        command!("edit-template", "Edit Template\u{2026}", "change journal meeting project", Notes, Folder, EditTemplate, []),
+        command!("edit-template", "Manage Templates\u{2026}", "edit template change journal meeting project daily note", Anywhere, Folder, EditTemplate, []),
         command!("rename", "Rename\u{2026}", "title name file", Notes, Note, RenameNote, RENAME),
         command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
         command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),
@@ -229,6 +228,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("insert-line", "Insert Line", "rule divider", Writing, Note, InsertLine, []),
         command!("insert-table", "Insert Table", "", Writing, Note, InsertTable, []),
         command!("insert-picture", "Insert Picture\u{2026}", "image photo", Notes, Note, InsertPicture, []),
+        command!("insert-date", "Insert Date", "today day", Writing, Note, InsertDate, []),
         command!("insert-footnote", "Insert Footnote", "", Writing, Note, InsertFootnote, []),
     ]),
     ("Table", &[

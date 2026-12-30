@@ -44,6 +44,7 @@ impl Desk {
     pub(crate) fn page(&self) -> Page<'_> {
         Page {
             buffer: &self.buffer,
+            fields: false,
             marks: &self.marks,
         }
     }
@@ -339,7 +340,7 @@ proptest! {
     fn letters_are_written_back_as_they_were(text in crate::markdown::any_note()) {
         let marks = highlight(&text);
         let buffer = Buffer::new(Rope::from(text.as_str()));
-        let page = Page { buffer: &buffer, marks: &marks };
+        let page = Page { buffer: &buffer, marks: &marks, fields: false };
         let region = Region::read(page, 0, buffer.line_count() - 1, true);
         prop_assert_eq!(region.write().0, text);
     }

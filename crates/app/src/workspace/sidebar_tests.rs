@@ -472,7 +472,8 @@ fn everything(
         step(says, cx);
     }
     update(cx, &|this, window, cx| {
-        this.show_fonts(vec!["Georgia".into(), "Zapfino".into()], true, window, cx);
+        let options = this.font_options(vec!["Georgia".into(), "Zapfino".into()]);
+        this.show_options(options, true, window, cx);
     });
     step("the fonts open", cx);
     keys("escape", cx);

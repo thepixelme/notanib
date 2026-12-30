@@ -101,9 +101,10 @@ pub fn fixed() -> Vec<KeyBinding> {
     const MENU: Option<&str> = Some("Menu");
     const EDGE: Option<&str> = Some("Edge");
     const FINDER: Option<&str> = Some("Finder > Field");
+    const SHEETS: Option<&str> = Some("Sheets > Field");
     const S: Option<&str> = Some("Settings");
     const KEYS: Option<&str> = Some("Shortcuts > Field");
-    const FONTS: Option<&str> = Some("FontMenu");
+    const OPTIONS: Option<&str> = Some("Options");
     let mut all = vec![
         KeyBinding::new("left", MoveLeft, E),
         KeyBinding::new("right", MoveRight, E),
@@ -183,15 +184,15 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("escape", LeaveShortcuts, KEYS),
         KeyBinding::new("tab", FocusNext, KEYS),
         KeyBinding::new("shift-tab", FocusPrevious, KEYS),
-        KeyBinding::new("down", NextFont, FONTS),
-        KeyBinding::new("up", PreviousFont, FONTS),
-        KeyBinding::new("tab", NextFont, FONTS),
-        KeyBinding::new("shift-tab", PreviousFont, FONTS),
-        KeyBinding::new("pagedown", NextFonts, FONTS),
-        KeyBinding::new("pageup", PreviousFonts, FONTS),
-        KeyBinding::new("enter", ChooseFont, FONTS),
-        KeyBinding::new("space", ChooseFont, FONTS),
-        KeyBinding::new("escape", CloseFonts, FONTS),
+        KeyBinding::new("down", NextOption, OPTIONS),
+        KeyBinding::new("up", PreviousOption, OPTIONS),
+        KeyBinding::new("tab", NextOption, OPTIONS),
+        KeyBinding::new("shift-tab", PreviousOption, OPTIONS),
+        KeyBinding::new("pagedown", NextOptions, OPTIONS),
+        KeyBinding::new("pageup", PreviousOptions, OPTIONS),
+        KeyBinding::new("enter", ChooseOption, OPTIONS),
+        KeyBinding::new("space", ChooseOption, OPTIONS),
+        KeyBinding::new("escape", CloseOptions, OPTIONS),
         KeyBinding::new("enter", ConfirmLink, LINK),
         KeyBinding::new("escape", CloseLink, LINK),
         KeyBinding::new("tab", FocusNext, LINK),
@@ -204,6 +205,11 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", ChoosePrevious, FINDER),
         KeyBinding::new("pagedown", ChooseNextPage, FINDER),
         KeyBinding::new("pageup", ChoosePreviousPage, FINDER),
+        // Beside each other, templates have the arrows for all four ways.
+        KeyBinding::new("right", ChooseBeside, SHEETS),
+        KeyBinding::new("left", ChooseBefore, SHEETS),
+        KeyBinding::new("tab", ChooseBeside, SHEETS),
+        KeyBinding::new("shift-tab", ChooseBefore, SHEETS),
     ];
     if cfg!(target_os = "macos") {
         all.extend([
@@ -320,14 +326,13 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
         Menu::new("File").items([
             MenuItem::action("New Note", NewNote),
             MenuItem::action("New Thought", NewThought),
-            MenuItem::action("New from Template\u{2026}", NewFromTemplate),
-            MenuItem::action("Today's Journal Entry", OpenToday),
+            MenuItem::action("Choose a Template\u{2026}", NewFromTemplate),
             MenuItem::action("Open Folder\u{2026}", OpenFolder),
             MenuItem::separator(),
             MenuItem::action("Save", Save),
             MenuItem::action("Save As\u{2026}", SaveAs),
             MenuItem::action("Save as Template", SaveAsTemplate),
-            MenuItem::action("Edit Template\u{2026}", EditTemplate),
+            MenuItem::action("Manage Templates\u{2026}", EditTemplate),
             MenuItem::action("Rename\u{2026}", RenameNote),
             MenuItem::action("Move to Folder\u{2026}", MoveNote),
             MenuItem::action("Move to Trash", TrashNote),
@@ -396,6 +401,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Table", InsertTable),
             MenuItem::action("Picture\u{2026}", InsertPicture),
             MenuItem::action("Footnote", InsertFootnote),
+            MenuItem::action("Date", InsertDate),
             MenuItem::separator(),
             MenuItem::action("Row Above", RowAbove),
             MenuItem::action("Row Below", RowBelow),

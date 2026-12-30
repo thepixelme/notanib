@@ -228,12 +228,10 @@ enum Look {
     Line(Hsla),
     /// A stroke as long and as wide as its mark, in a column.
     Stroke(Hsla),
-    /// A slip behind it.
-    Slip(Hsla),
 }
 
-/// What slides from one choice to the next. A line or a stroke is the last child
-/// of what holds them all, and a slip the first.
+/// What slides from one choice to the next. It is the last child of what holds
+/// them all.
 pub struct Underline {
     mark: Mark,
     /// Which one it is under. While that is the same, what moves is the room
@@ -249,10 +247,6 @@ pub fn underline(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: 
 
 pub fn beside(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
     slides(mark, under, Look::Stroke(color), feel)
-}
-
-pub fn slip(mark: Mark, under: impl Into<SharedString>, color: Hsla, feel: Feel) -> Underline {
-    slides(mark, under, Look::Slip(color), feel)
 }
 
 fn slides(mark: Mark, under: impl Into<SharedString>, look: Look, feel: Feel) -> Underline {
@@ -609,12 +603,6 @@ impl Element for Underline {
                     let at = point(mark.left(), bounds.top() + start);
                     let stroke = Bounds::new(at, size(mark.size.width, long));
                     window.paint_quad(fill(stroke, color.opacity(strength)));
-                }
-                Look::Slip(color) => {
-                    let at = point(left, mark.top());
-                    let slip = Bounds::new(at, size(long, mark.size.height));
-                    let slip = fill(slip, color.opacity(strength));
-                    window.paint_quad(slip.corner_radii(px(7.)));
                 }
             }
         }

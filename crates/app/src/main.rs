@@ -12,12 +12,14 @@ mod ease;
 mod editor;
 mod finder;
 mod fonts;
+mod formats;
 mod glow;
 mod icons;
 mod keys;
 mod motion;
 mod open;
 mod ready;
+mod sheets;
 mod shortcuts;
 mod theme;
 mod themes;
@@ -95,6 +97,7 @@ pub(crate) fn open_desk(open: Option<PathBuf>, then: Option<Box<dyn Action>>, cx
     keys::bind(cx);
     let paste = settings.as_ref().unwrap_or(&fallback).paste;
     cx.set_global(paste);
+    cx.set_global(settings.as_ref().unwrap_or(&fallback).formats());
     cx.set_menus(keys::menus(&themes, &state, paste));
     cx.set_global(paths.clone());
     #[cfg(target_os = "macos")]

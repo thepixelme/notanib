@@ -75,6 +75,9 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Writing statistics are at the foot of the page, and none unless the writer chooses them** (the owner, 2026-12-29). Words, characters and reading level, in any combination. The foot shows just those, with nothing to press.
 - **What is chosen has to be plain at a glance**, in every theme, light and dark (the owner, 2026-12-30).
 - **A thought goes on a slip of paper, from any program** (the owner, 2026-12-29), and the nib is in the menu bar. The app outlives its window only while the nib is there: nobody may be left with an app they can't see or quit. ⌃⇧N in the mock-up became ⌃⇧Space, because it selects text on every Mac: [QUICK-CAPTURE](docs/QUICK-CAPTURE.md#the-shortcut).
+- **The daily note is one of the templates** (the owner, 2026-12-30). It was a feature of its own, with ⌘J, and nobody could find it. Now one template is marked as the daily one, and everything about templates is under the plus, on ⇧⌘N and in Settings. Files keep their names and places: [TEMPLATES](docs/TEMPLATES.md).
+- **Dates and numbers are American unless the writer chooses otherwise** (the owner, 2026-12-30). The order and the signs come from Settings, not from the Mac's region. The language still comes from the Mac. A file named after a day is always `2026-12-29`.
+- **Settings are on quiet cards** (the owner, 2026-12-30, after Linear's): a switch for yes or no with *On* or *Off* beside it, a small menu for every other choice. Filled buttons in a tray were turned down as ugly.
 - **The three views are tabs that can be dragged** (the owner, 2026-12-29): Index tabs by default, Side tabs in Settings, one order for both. This ended the hold on the list's design.
 
 ## Learned the hard way
@@ -113,6 +116,8 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - Templates are left out of the library, so search, tags and ⌘P don't know them. Anything new that goes through `self.notes` has to ask `is_listed` (2026-12-29).
 - The window can now be opened twice in one run. Anything done once for each program run must say so: adding the focus forwarder a second time panicked (2026-12-29). `NOTANIB_BENCH_THOUGHT=1` with the `profiler` feature closes and reopens the window by itself.
 - Copying a new build over a program that has run leaves macOS a broken signature, and it is killed without a word. Delete the old file first.
-- Opening at login goes through the Mac's own `SMAppService`, without a new dependency. It isn't tested: that changes the login items of the Mac it runs on, and tests use a stand-in (2026-12-29).
+- Opening at login goes through the Mac's own `SMAppService`, without a new dependency. The real call isn't in the tests: that changes the login items of the Mac it runs on, and tests use a stand-in (2026-12-29).
 - A page must be drawn while it is still zero wide if it has the keyboard, or the first letters typed on it are lost (2026-12-29).
 - Every key draws the list, so anything added to a row is paid for by each letter. A spring in every row cost 0.3 ms. Use `Few` in `ease.rs` for what only one row has (2026-12-29).
+- A tool that drives a copy of the app off screen must be built with the stand-in for opening at login. One press on that switch in such a copy really added it to the login items of the Mac, and was taken back at once (2026-12-29).
+- What leaves the screen keeps its place in the Tab order until its movement is over. A test that goes by keyboard has to let the window come to rest first (2026-12-29).

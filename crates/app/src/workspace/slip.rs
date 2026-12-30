@@ -75,6 +75,8 @@ pub struct Slip {
     editor: Entity<Editor>,
     into: Into,
     folder: PathBuf,
+    /// Which template the daily note starts from.
+    daily: String,
     /// Where unfinished words wait, and what waits there now.
     place: PathBuf,
     waiting: Draft,
@@ -92,7 +94,7 @@ pub struct Slip {
 
 /// Hangs a slip, or gives the one that hangs there the keyboard. `formatted` is
 /// how the writer has their notes.
-pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
+pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, daily: String, cx: &mut App) {
     if let Some(Hanging(there)) = cx.try_global::<Hanging>() {
         let there = *there;
         let back = there.update(cx, |slip, window, cx| slip.come_back(window, cx));
@@ -119,7 +121,7 @@ pub fn hang(paths: &Paths, folder: PathBuf, formatted: bool, cx: &mut App) {
         ..floating(true)
     };
     let opened = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Slip::new(place, folder, formatted, window, cx))
+        cx.new(|cx| Slip::new(place, folder, formatted, daily, window, cx))
     });
     cx.spawn(async move |cx| match opened.await {
         Ok(window) => cx.update(|cx| {
@@ -164,6 +166,7 @@ impl Slip {
         place: PathBuf,
         folder: PathBuf,
         formatted: bool,
+        daily: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -202,6 +205,7 @@ impl Slip {
             editor,
             into: waiting.into,
             folder,
+            daily,
             place,
             waiting,
             waits: None,
@@ -313,14 +317,15 @@ impl Slip {
             };
             desk.update(cx, add).ok().flatten()
         });
-        let root = self.folder.clone();
+        let (root, daily) = (self.folder.clone(), self.daily.clone());
+        let now = dates::now(Formats::get(cx).dates);
         let kept = cx.background_spawn(async move {
             if let Some(path) = on_screen {
                 return Ok(path);
             }
             match into {
                 Into::Note => capture::as_note(&root, &words).map_err(|error| store::why(&error)),
-                Into::Today => capture::to_day(&root, &dates::file_name(), &dates::now(), &words),
+                Into::Today => capture::to_day(&root, &dates::file_name(), &daily, &now, &words),
             }
         });
         cx.spawn_in(window, async move |this, cx| {

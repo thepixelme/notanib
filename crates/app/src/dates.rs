@@ -1,6 +1,7 @@
 //! The day a note was last changed, as the list writes it, and today's date, as
 //! the writer would.
 
+use crate::formats::DateFormat;
 use notanib_core::templates::Now;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,9 +9,9 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// "26 Dec", and the year with it when that isn't this one.
-pub fn day(then: SystemTime, this_year: i64) -> String {
-    written(local(then), this_year)
+/// "Dec 26", and the year with it when that isn't this one.
+pub fn day(then: SystemTime, this_year: i64, format: DateFormat) -> String {
+    written(local(then), this_year, format)
 }
 
 pub fn this_year() -> i64 {
@@ -23,27 +24,68 @@ pub fn file_name() -> String {
     format!("{year:04}-{:02}-{day:02}", month + 1)
 }
 
-/// The date and the time in the writer's language, as their region has them.
+/// The date and the time in the writer's language: the date with the part first
+/// that they chose, and the time as their region has it.
 #[cfg(target_os = "macos")]
-pub fn now() -> Now {
+pub fn now(format: DateFormat) -> Now {
     let now = SystemTime::now();
-    let (date, time) = system::date_and_time(seconds(now), None).unwrap_or_default();
+    let (date, time) = system::date_and_time(seconds(now), format, None).unwrap_or_default();
     if date.is_empty() || time.is_empty() {
-        return plain();
+        return plain(format);
     }
     Now { date, time }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn now() -> Now {
-    plain()
+pub fn now(format: DateFormat) -> Now {
+    plain(format)
 }
 
 /// Without the system to ask.
-fn plain() -> Now {
+fn plain(format: DateFormat) -> Now {
+    let now = SystemTime::now();
     Now {
-        date: file_name(),
-        time: clock(SystemTime::now()),
+        date: whole(local(now), format),
+        time: clock(now),
+    }
+}
+
+/// "Tuesday, December 29, 2026".
+fn whole((year, month, day): Day, format: DateFormat) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    const DAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    // Counted with March as the first month, so that a leap day comes last.
+    const BEFORE: [i64; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let month = month.min(11);
+    let from = if month < 2 { year - 1 } else { year };
+    let days = from + from.div_euclid(4) - from.div_euclid(100) + from.div_euclid(400);
+    let weekday = DAYS[(days + BEFORE[month] + i64::from(day)).rem_euclid(7) as usize];
+    let month = MONTHS[month];
+    match format {
+        DateFormat::Month => format!("{weekday}, {month} {day}, {year}"),
+        DateFormat::Day => format!("{weekday}, {day} {month} {year}"),
+        DateFormat::Year => format!("{year} {month} {day}, {weekday}"),
     }
 }
 
@@ -52,6 +94,7 @@ fn plain() -> Now {
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code)]
 mod system {
+    use super::DateFormat;
     use std::ffi::{c_char, c_double, c_long, c_void};
     use std::ptr::null;
 
@@ -73,6 +116,9 @@ mod system {
             formatter: Ref,
             at: c_double,
         ) -> Ref;
+        /// The pattern stays the formatter's own.
+        fn CFDateFormatterGetFormat(formatter: Ref) -> Ref;
+        fn CFDateFormatterSetFormat(formatter: Ref, pattern: Ref);
         fn CFStringCreateWithBytes(
             allocator: Ref,
             bytes: *const u8,
@@ -108,7 +154,14 @@ mod system {
 
     /// The date with its weekday, and the time without seconds. `language` is
     /// one to use instead of the writer's, as in "vi-VN".
-    pub fn date_and_time(unix: i64, language: Option<&str>) -> Option<(String, String)> {
+    ///
+    /// A language that has the chosen part first keeps its own way to write a
+    /// date. In any other, the parts are put in that order.
+    pub fn date_and_time(
+        unix: i64,
+        format: DateFormat,
+        language: Option<&str>,
+    ) -> Option<(String, String)> {
         let locale = match language {
             Some(name) => named(name)?,
             None => writers()?,
@@ -119,25 +172,57 @@ mod system {
             // result is owned.
             let text = unsafe {
                 let made = Owned::new(CFDateFormatterCreate(null(), locale.0, date, time))?;
+                if date != NONE {
+                    let own = read(CFDateFormatterGetFormat(made.0));
+                    if own.is_none_or(|own| first_of(&own) != Some(format)) {
+                        CFDateFormatterSetFormat(made.0, made_of(pattern(format))?.0);
+                    }
+                }
                 Owned::new(CFDateFormatterCreateStringWithAbsoluteTime(
                     null(),
                     made.0,
                     at,
                 ))?
             };
-            string(&text)
+            read(text.0)
         };
         Some((written(FULL, NONE)?, written(NONE, SHORT)?))
     }
 
-    fn named(name: &str) -> Option<Owned> {
-        // SAFETY: the bytes are UTF-8 and as many as it is told, and are copied.
-        unsafe {
-            let len = name.len() as c_long;
-            let name = CFStringCreateWithBytes(null(), name.as_ptr(), len, UTF8, 0);
-            let name = Owned::new(name)?;
-            Owned::new(CFLocaleCreate(null(), name.0))
+    fn pattern(format: DateFormat) -> &'static str {
+        match format {
+            DateFormat::Month => "EEEE, MMMM d, y",
+            DateFormat::Day => "EEEE, d MMMM y",
+            DateFormat::Year => "y MMMM d, EEEE",
         }
+    }
+
+    /// What a pattern like "EEEE, MMMM d, y" starts with, after the weekday.
+    /// Words of the language stand between apostrophes.
+    fn first_of(pattern: &str) -> Option<DateFormat> {
+        let mut quoted = false;
+        pattern.chars().find_map(|letter| {
+            quoted ^= letter == '\'';
+            match letter {
+                _ if quoted => None,
+                'M' | 'L' => Some(DateFormat::Month),
+                'd' => Some(DateFormat::Day),
+                'y' => Some(DateFormat::Year),
+                _ => None,
+            }
+        })
+    }
+
+    fn made_of(text: &str) -> Option<Owned> {
+        let len = text.len() as c_long;
+        // SAFETY: the bytes are UTF-8 and as many as it is told, and are copied.
+        Owned::new(unsafe { CFStringCreateWithBytes(null(), text.as_ptr(), len, UTF8, 0) })
+    }
+
+    fn named(name: &str) -> Option<Owned> {
+        let name = made_of(name)?;
+        // SAFETY: the name is alive, and what is made is ours.
+        Owned::new(unsafe { CFLocaleCreate(null(), name.0) })
     }
 
     /// The system tells a program without a translation that it is in English.
@@ -166,13 +251,16 @@ mod system {
         }
     }
 
-    fn string(it: &Owned) -> Option<String> {
+    /// The words of a string that is alive while this runs.
+    fn read(it: Ref) -> Option<String> {
+        if it.is_null() {
+            return None;
+        }
         let mut into = [0_u8; 256];
         // SAFETY: it is a string, and no more is written than there is room for,
         // with a nought at the end.
-        let fits = unsafe {
-            CFStringGetCString(it.0, into.as_mut_ptr().cast(), into.len() as c_long, UTF8)
-        };
+        let fits =
+            unsafe { CFStringGetCString(it, into.as_mut_ptr().cast(), into.len() as c_long, UTF8) };
         if fits == 0 {
             return None;
         }
@@ -181,13 +269,24 @@ mod system {
     }
 }
 
-fn written((year, month, day): (i64, usize, u32), this_year: i64) -> String {
+fn written((year, month, day): Day, this_year: i64, format: DateFormat) -> String {
     let month = MONTHS[month.min(11)];
-    if year == this_year {
-        format!("{day} {month}")
-    } else {
-        format!("{day} {month} {year}")
+    let short = match format {
+        DateFormat::Day => format!("{day} {month}"),
+        DateFormat::Month | DateFormat::Year => format!("{month} {day}"),
+    };
+    match format {
+        _ if year == this_year => short,
+        DateFormat::Month => format!("{short}, {year}"),
+        DateFormat::Day => format!("{short} {year}"),
+        DateFormat::Year => format!("{year} {short}"),
     }
+}
+
+/// Today in full, and short with its year.
+pub fn examples(format: DateFormat) -> (String, String) {
+    let today = local(SystemTime::now());
+    (now(format).date, written(today, today.0 - 1, format))
 }
 
 fn seconds(then: SystemTime) -> i64 {
@@ -311,16 +410,23 @@ mod tests {
     #[test]
     fn a_date_is_written_as_its_reader_would() {
         // Noon at Greenwich is the same day nearly everywhere.
-        let date = |language| {
-            system::date_and_time(1_798_545_600, Some(language))
+        use DateFormat::{Day, Month, Year};
+        let date = |language, format| {
+            system::date_and_time(1_798_545_600, format, Some(language))
                 .unwrap()
                 .0
         };
-        assert_eq!(date("en-GB"), "Tuesday, 29 December 2026");
-        assert_eq!(date("en-US"), "Tuesday, December 29, 2026");
-        assert!(date("vi-VN").contains("29 tháng 12"), "{}", date("vi-VN"));
-        assert!(date("ja-JP").contains("12月29日"), "{}", date("ja-JP"));
-        let now = now();
+        for language in ["en-US", "en-GB"] {
+            assert_eq!(date(language, Month), "Tuesday, December 29, 2026");
+            assert_eq!(date(language, Day), "Tuesday, 29 December 2026");
+            assert_eq!(date(language, Year), "2026 December 29, Tuesday");
+        }
+        // A language that has it that way already writes it as it always does.
+        let vi = date("vi-VN", Day);
+        assert!(vi.contains("29 tháng 12"), "{vi}");
+        let ja = date("ja-JP", Year);
+        assert!(ja.contains("2026年12月29日"), "{ja}");
+        let now = now(Month);
         assert!(!now.date.is_empty() && !now.time.is_empty());
     }
 
@@ -333,7 +439,24 @@ mod tests {
 
     #[test]
     fn a_year_is_written_when_it_is_another() {
-        assert_eq!(written((2026, 11, 26), 2026), "26 Dec");
-        assert_eq!(written((2025, 0, 6), 2026), "6 Jan 2025");
+        use DateFormat::{Day, Month, Year};
+        for (format, this, other) in [
+            (Month, "Dec 26", "Jan 6, 2025"),
+            (Day, "26 Dec", "6 Jan 2025"),
+            (Year, "Dec 26", "2025 Jan 6"),
+        ] {
+            assert_eq!(written((2026, 11, 26), 2026, format), this);
+            assert_eq!(written((2025, 0, 6), 2026, format), other);
+        }
+    }
+
+    #[test]
+    fn a_date_without_the_system_has_its_weekday() {
+        let whole = |date| whole(date, DateFormat::Month);
+        assert_eq!(whole((2026, 11, 29)), "Tuesday, December 29, 2026");
+        assert_eq!(whole((2024, 1, 29)), "Thursday, February 29, 2024");
+        assert_eq!(whole((2000, 0, 1)), "Saturday, January 1, 2000");
+        let year_first = super::whole((2026, 11, 29), DateFormat::Year);
+        assert_eq!(year_first, "2026 December 29, Tuesday");
     }
 }

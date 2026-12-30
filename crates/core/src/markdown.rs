@@ -41,6 +41,8 @@ impl Style {
     pub const LOWERED: Self = Self(1 << 15);
     /// The first row of a table.
     pub const COLUMN: Self = Self(1 << 16);
+    /// What is filled in when a note starts from a template.
+    pub const FIELD: Self = Self(1 << 17);
 
     pub fn has(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -122,6 +124,11 @@ impl Cut {
 
     fn sign(range: Range<usize>, show: String, style: Style) -> Self {
         Self::new(range, Role::Sign).showing(show, style)
+    }
+
+    /// What a template has filled in, by the name it goes by.
+    pub(crate) fn field(range: Range<usize>, name: &str) -> Self {
+        Self::sign(range, name.to_owned(), Style::FIELD)
     }
 
     pub(crate) fn showing(self, show: String, style: Style) -> Self {

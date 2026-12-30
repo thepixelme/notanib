@@ -23,7 +23,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Lists the notes in a folder: the newest first, by folder, or just the ones you gave a ribbon. Creates, renames and saves them.
 - Finds any note by its name or a few words it says, with or without accents, a few thousandths of a second after each letter. "dep" finds "đẹp".
 - Opens each note where you left it.
-- Opens today's journal entry with `⌘J`, and starts meetings, projects and [your own templates](docs/TEMPLATES.md) with `⇧⌘N`.
+- Starts a daily note, a meeting, a project or [your own templates](docs/TEMPLATES.md) from the plus over the list, or with `⇧⌘N`.
 - Takes down a thought from any program with `⌃⇧Space` on a Mac, [on a slip of paper](docs/QUICK-CAPTURE.md), and waits in the menu bar when its window is closed.
 - Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
 - Moves notes between folders and to the system's trash, and puts them back.
@@ -63,8 +63,7 @@ It has no telemetry and never uses the network.
 | `Tab`, `⇧Tab` | Move a list item in, out. In a table, next and previous cell |
 | `⌘]`, `⌘[` | Move a list item in, out |
 | `⌘N` | New note |
-| `⇧⌘N` | New note from a template |
-| `⌘J` | Today's journal entry |
+| `⇧⌘N` | Choose a template for a new note |
 | `⌃⇧Space` (Mac) | A slip of paper for a thought, from any program |
 | `⌥⌘\` | Two notes side by side, or one again |
 | `⌥⌘←`, `⌥⌘→` | Write on the left page, the right page |

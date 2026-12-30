@@ -8,6 +8,7 @@
 use super::format_bar::BAR_HEIGHT;
 use super::*;
 use crate::config::{Statistic, Statistics};
+use crate::formats::NumberFormat;
 use gpui::{linear_color_stop, linear_gradient};
 use notanib_core::count::{self, Count};
 use notanib_core::reading::{self, Level};
@@ -99,7 +100,11 @@ impl Found {
 impl Workspace {
     #[cfg(test)]
     pub(super) fn said(&self) -> Option<SharedString> {
-        says(self.settings.writing_statistics, self.statistics.facts?)
+        says(
+            self.settings.writing_statistics,
+            self.statistics.facts?,
+            self.settings.number_format,
+        )
     }
 
     pub(super) fn statistics_shown(&self) -> bool {
@@ -193,7 +198,7 @@ impl Workspace {
         self.keep_statistics(cx);
         let chosen = self.settings.writing_statistics;
         let facts = self.statistics.facts.filter(|_| self.statistics_shown());
-        let line = facts.and_then(|facts| says(chosen, facts));
+        let line = facts.and_then(|facts| says(chosen, facts, self.settings.number_format));
         if line.is_some() && !self.statistics.line.is_there() {
             self.statistics.times += 1;
         }
@@ -244,14 +249,18 @@ impl Workspace {
 
 /// "1,204 words, 6,020 characters, easy to read", as far as it is chosen, and
 /// "12 of 1,204 words" when some of them are selected.
-pub(super) fn says(chosen: Statistics, facts: Facts) -> Option<SharedString> {
+pub(super) fn says(
+    chosen: Statistics,
+    facts: Facts,
+    numbers: NumberFormat,
+) -> Option<SharedString> {
     let some = |of: fn(&Count) -> usize, one: &str| {
         let (all, part) = facts.count?;
         let all = of(&all);
-        let part = part.map(|part| format!("{} of ", number(of(&part))));
+        let part = part.map(|part| format!("{} of ", numbers.write(of(&part))));
         let more = if all == 1 { "" } else { "s" };
         let part = part.unwrap_or_default();
-        Some(format!("{part}{} {one}{more}", number(all)))
+        Some(format!("{part}{} {one}{more}", numbers.write(all)))
     };
     let mut line = String::new();
     for one in Statistic::ALL.into_iter().filter(|one| chosen.has(*one)) {
@@ -269,17 +278,4 @@ pub(super) fn says(chosen: Statistics, facts: Facts) -> Option<SharedString> {
         }
     }
     (!line.is_empty()).then(|| line.into())
-}
-
-/// "12,345".
-fn number(it: usize) -> String {
-    let digits = it.to_string();
-    let mut out = String::new();
-    for (ix, digit) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }

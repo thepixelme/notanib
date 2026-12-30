@@ -1,28 +1,46 @@
-# Journal and templates
+# Templates
 
-Both are ordinary notes in the notes folder. Any program can read and change them.
+A template is what a new note begins with. It is an ordinary Markdown file, so any program can read and change it.
 
-## Today's entry
+## Starting a note
 
-⌘J opens today's entry, from anywhere in the notes. If there isn't one yet, it is made from the *Journal* template and the caret waits in the first empty place.
+- **The plus** over the list opens a menu: *Blank Note*, *Choose a Template…*, up to eight templates by name, and *Manage Templates…*.
+- **⇧⌘N** opens *Choose a Template*, where each is a small sheet that shows what is in it. The arrows go through them in every direction, typing finds one by name, Return starts the note, and Esc closes.
+- ⌘N still starts a blank note at once.
 
-- It is `Journal/2026-12-29.md`: year, month, day, so files sort by date in every program. The date inside is written in the first language of the Mac, the way its region writes it.
-- What is there is never written over. An entry someone made in another program, or in a folder called `journal`, is that day's entry.
+The new note is named after its template, and goes where a new note would.
 
-## Templates
+## The daily note
 
-⇧⌘N starts a note from a template. notanib brings three: Journal, Meeting and Project. The new note is named after its template, and goes where a new note would. Choosing Journal opens today's entry.
+One template is the daily one. The menu and the sheets say which. There is one such note for each day: choosing the template opens today's if it is there, and makes it if it isn't. Journal is the daily one until another is chosen, in **Settings, Templates**.
 
-To make your own, write a note and choose **File, Save as Template**. To change one, choose **File, Edit Template**. A template can have these in it:
+- It is `Journal/2026-12-29.md`: year, month, day, so files sort by date in every program. The date format in Settings doesn't change that, and neither does the template.
+- What is there is never written over. A note someone made in another program, or in a folder called `journal`, is that day's note.
+- *Today's Note* in the menu bar opens the same one, and [Quick Capture](QUICK-CAPTURE.md) adds to it.
+- If the daily template is deleted, the next one takes its place, and a message says so. Renamed, it stays the daily one. With no templates left, the day's note starts with its date, and the next template that is made becomes the daily one.
 
-| In the template | In the note |
-| --- | --- |
-| `{{date}}` | Today's date |
-| `{{time}}` | The time |
-| `{{title}}` | The note's name |
+There used to be a separate command for it, on ⌘J. The owner had it made one of the templates on 2026-12-30.
 
-Obsidian's own templates use the same three. Anything else in braces stays as it is.
+## Making and changing them
 
-Templates are the notes in the `Templates` folder. notanib's three become files there when one is first edited, or beside the first one you save. Until then nothing is put among the notes. Delete all of them and notanib offers its own again.
+**Settings, Templates** has them all, with *Change*, *Duplicate* and *Delete* beside each, and *New template…* under them. Any note can become one, too: **Save as Template**, in File and in the right-click menu.
+
+A template is changed on the page, like a note. The strip over it has its name, *Insert date*, *Duplicate*, *Delete* and the way back to Settings, and so does Esc.
+
+These become words when a note is started. In the formatted view they look like small labels:
+
+| In the file | On the page | In the new note |
+| --- | --- | --- |
+| `{{date}}` | Today's date | The date, as Settings, General has it |
+| `{{time}}` | Time | The time |
+| `{{title}}` | Name of the note | The note's name |
+
+Obsidian's own templates use the same three. Anything else in braces stays as it is. In an ordinary note, **Insert, Date** puts in the date itself.
+
+## Where they are
+
+Templates are the notes in the `Templates` folder. notanib brings three: Journal, Meeting and Project. They become files there when one is first changed, or beside the first one that is made. Until then nothing is put among the notes. Once the folder is there, what is in it is all there is.
 
 They are under *Folders* like any note. They stay out of the Timeline, search, tags and ⌘P, where they would be in the way of what was written. A template with a bookmark is under *Bookmarks*.
+
+Which one is the daily one is `daily-template` in `settings.toml`.

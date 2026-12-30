@@ -271,7 +271,10 @@ impl Region {
                 };
                 if sort_of != Sort::Escaped {
                     self.push(mark, cut.range.clone(), sort_of, inks);
-                    if let Some(atom) = self.atoms.last_mut() {
+                    // One in a template is told apart by the page, not by Markdown.
+                    if cut.style() != crate::markdown::Style::FIELD
+                        && let Some(atom) = self.atoms.last_mut()
+                    {
                         atom.shown = Some(cut.show().to_owned());
                     }
                     continue;
@@ -451,6 +454,7 @@ impl Region {
         let page = Page {
             buffer: &changed,
             marks: &marks,
+            fields: false,
         };
         let lines = changed.line_of(before.len())..count;
         let lines: Vec<_> = lines.map(|number| page.shown(number)).collect();

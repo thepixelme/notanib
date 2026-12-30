@@ -3,8 +3,10 @@
 //! their own lines and comments as they left them.
 
 use crate::fonts;
+use crate::formats::{DateFormat, Formats, NumberFormat};
 use crate::open::Open;
 use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
+use notanib_core::templates::DAY;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -28,6 +30,15 @@ const TEMPLATE: &str = "\
 # What the foot of the page says about a note, any of these: \"words\",
 # \"characters\" and, for notes in English, \"reading-level\".
 # writing-statistics = []
+
+# How dates are written: \"month-first\", \"day-first\" or \"year-first\".
+# date-format = \"month-first\"
+
+# How numbers are written: \"1,234.5\" or \"1.234,5\".
+# number-format = \"1,234.5\"
+
+# The template that daily notes start from.
+# daily-template = \"Journal\"
 ";
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -40,6 +51,10 @@ pub struct Settings {
     pub line_length: f32,
     pub paste: Pasting,
     pub writing_statistics: Statistics,
+    pub date_format: DateFormat,
+    pub number_format: NumberFormat,
+    /// Its name, after the folder it is in inside the one for templates.
+    pub daily_template: String,
 }
 
 /// What the foot of the page says about a note: any of these, or nothing.
@@ -146,6 +161,9 @@ impl Default for Settings {
             line_length: 93.0,
             paste: Pasting::default(),
             writing_statistics: Statistics::default(),
+            date_format: DateFormat::default(),
+            number_format: NumberFormat::default(),
+            daily_template: DAY.into(),
         }
     }
 }
@@ -188,7 +206,14 @@ impl Settings {
         (Self::parse(&text).ok()? == *self).then_some(text)
     }
 
-    fn lines(&self) -> [(&'static str, String); 7] {
+    pub fn formats(&self) -> Formats {
+        Formats {
+            dates: self.date_format,
+            numbers: self.number_format,
+        }
+    }
+
+    fn lines(&self) -> [(&'static str, String); 10] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -198,6 +223,12 @@ impl Settings {
             ("line-length", self.line_length.to_string()),
             ("paste", quoted(&self.paste.key().to_owned())),
             ("writing-statistics", self.writing_statistics.written()),
+            ("date-format", quoted(&self.date_format.key().to_owned())),
+            (
+                "number-format",
+                quoted(&self.number_format.key().to_owned()),
+            ),
+            ("daily-template", quoted(&self.daily_template)),
         ]
     }
 }
@@ -237,8 +268,11 @@ fn renamed(text: &str) -> String {
 # or, for notes in English, \"reading-level\".
 # word-count = \"off\"
 ";
-    let explains = TEMPLATE.rsplit("\n\n").next().unwrap_or_default();
-    let text = text.replace(EXPLAINED, explains);
+    let explains = TEMPLATE
+        .split("\n\n")
+        .find(|part| part.contains("# writing-statistics"));
+    let explains = explains.unwrap_or_default().to_owned() + "\n";
+    let text = text.replace(EXPLAINED, &explains);
     let is_new = text.lines().any(|line| sets(line, NEW));
     let lines = text.split_inclusive('\n').filter_map(|line| {
         if !sets(line, OLD) {
@@ -612,7 +646,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 7);
+        assert_eq!(uncommented.lines().count(), 10);
         Settings::parse(&uncommented).unwrap();
     }
 

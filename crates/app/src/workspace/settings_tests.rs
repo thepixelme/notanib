@@ -134,14 +134,12 @@ async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
     });
     let open = |cx: &mut VisualTestContext| {
         desk.workspace.update_in(cx, |this, window, cx| {
-            this.show_fonts(
+            let options = this.font_options(
                 ["Georgia", "Baskerville", "Zapfino"]
                     .map(str::to_owned)
                     .into(),
-                true,
-                window,
-                cx,
             );
+            this.show_options(options, true, window, cx);
         });
         cx.run_until_parked();
     };
@@ -213,4 +211,62 @@ fn opening_with_the_mac_is_off_until_it_is_asked_for(cx: &mut TestAppContext) {
         desk.workspace
             .read_with(cx, |this, _| this.message.is_some())
     );
+}
+
+/// A button is pressed when the key comes up.
+fn keys(keys: &'static str, cx: &mut VisualTestContext) {
+    for key in keys.split(' ') {
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        super::sidebar_tests::come_to_rest(cx);
+    }
+}
+
+#[gpui::test]
+async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
+    use crate::at_login::AtLogin;
+    use crate::formats::{DateFormat, NumberFormat};
+    let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
+    desk.show("a.md", cx);
+    cx.dispatch_action(OpenSettings);
+    super::sidebar_tests::come_to_rest(cx);
+    let formats = |cx: &mut VisualTestContext| {
+        let settings = now(&desk, cx).0;
+        (settings.date_format, settings.number_format)
+    };
+    assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
+    let login = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |it, _| it.at_login);
+    // Past Done and the five kinds of settings. A switch turns with Space, and back again.
+    for _ in 0..7 {
+        keys("tab", cx);
+    }
+    keys("space", cx);
+    assert_eq!(login(cx), AtLogin::Opens);
+    keys("space", cx);
+    assert_eq!(login(cx), AtLogin::Closed);
+    // A menu opens on what is chosen. Escape shuts only the menu.
+    keys("tab enter down escape", cx);
+    assert!(is_open(&desk, cx));
+    assert_eq!(formats(cx).0, DateFormat::Month);
+    // The keyboard is on its button again.
+    keys("enter down enter", cx);
+    assert_eq!(formats(cx).0, DateFormat::Day);
+    keys("tab space down enter", cx);
+    assert_eq!(formats(cx), (DateFormat::Day, NumberFormat::DotThenComma));
+    let set = cx.update(|_, cx| *cx.global::<crate::formats::Formats>());
+    assert_eq!((set.dates, set.numbers), formats(cx));
+
+    // The way back has both, and leaves the template of the day alone.
+    change(&desk, cx, |settings| {
+        settings.daily_template = "Meeting".into();
+    });
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.turn_back(window, cx));
+    assert_eq!(formats(cx), (DateFormat::Month, NumberFormat::CommaThenDot));
+    assert_eq!(now(&desk, cx).0.daily_template, "Meeting");
 }

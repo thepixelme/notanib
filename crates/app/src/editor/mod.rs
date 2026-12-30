@@ -124,6 +124,7 @@ actions!(
         InsertLine,
         InsertTable,
         InsertFootnote,
+        InsertDate,
         RowAbove,
         RowBelow,
         ColumnBefore,
@@ -308,6 +309,10 @@ pub struct Editor {
     /// What the formatting bar was last told.
     styled: Option<Styles>,
     placeholder: SharedString,
+    /// Notes start from it. What they have filled in goes by its name here.
+    template: bool,
+    /// What it is, over its first line.
+    tip: SharedString,
     label: SharedString,
     scroll: Scroll,
     /// Above the first line, in the last frame.
@@ -443,6 +448,15 @@ impl Editor {
         editor
     }
 
+    /// Without a selection, after the last word.
+    pub fn go_to_end(&mut self) {
+        let end = self.buffer.len();
+        self.selection = Selection {
+            anchor: end,
+            head: end,
+        };
+    }
+
     fn new(buffer: Buffer, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle().tab_stop(true);
         let subscriptions = vec![
@@ -482,6 +496,8 @@ impl Editor {
             style: None,
             styled: None,
             placeholder: SharedString::default(),
+            template: false,
+            tip: SharedString::default(),
             label: SharedString::default(),
             scroll: Scroll::default(),
             top_margin: px(0.),
@@ -528,6 +544,31 @@ impl Editor {
     /// What a screen reader calls it.
     pub fn set_label(&mut self, text: impl Into<SharedString>) {
         self.label = text.into();
+    }
+
+    /// Whether it is a template, and then what a line above it says.
+    pub fn set_template(&mut self, tip: Option<&'static str>, cx: &mut Context<Self>) {
+        let (template, tip) = (tip.is_some(), SharedString::from(tip.unwrap_or_default()));
+        if (self.template, &self.tip) == (template, &tip) {
+            return;
+        }
+        if self.template != template {
+            // Rows may break in other places.
+            self.setting = None;
+        }
+        self.template = template;
+        self.placeholder = if template {
+            "Write what every new note should begin with".into()
+        } else {
+            SharedString::default()
+        };
+        self.label = if template {
+            format!("Template. {tip}").into()
+        } else {
+            "Note".into()
+        };
+        self.tip = tip;
+        cx.notify();
     }
 
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {

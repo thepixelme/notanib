@@ -1,6 +1,7 @@
 //! The menu that a right-click opens where there is something to write in.
 //! `commands` is the whole of what is in it: a new command is one more line
-//! there, and everything under that works for any list.
+//! there, and everything under that works for any list. The menu under the plus
+//! is one of them, with more room for its names.
 
 use super::sidebar::{menu_shadow, stepped};
 use super::*;
@@ -11,17 +12,35 @@ use gpui::{KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Poin
 use notanib_core::format::Block;
 use notanib_core::markdown::Kind;
 
+/// How a menu is built, in points.
+#[derive(Clone, Copy, PartialEq)]
+struct Build {
+    wide: f32,
+    row: f32,
+    /// The room a line between two groups takes.
+    line: f32,
+    /// Around the rows, the border with it.
+    edge: f32,
+}
+
 /// Room for the longest name with its shortcut, which is words on other systems.
-const WIDE: f32 = if cfg!(target_os = "macos") {
-    236.
-} else {
-    290.
+const SMALL: Build = Build {
+    wide: if cfg!(target_os = "macos") {
+        236.
+    } else {
+        290.
+    },
+    row: 28.,
+    line: 9.,
+    edge: 6.,
 };
-const ROW: f32 = 28.;
-/// The room a line between two groups takes.
-const LINE: f32 = 9.;
-/// Around the rows, the border with it.
-const EDGE: f32 = 6.;
+/// The names in it are the writer's own, in the face they write in.
+const LARGE: Build = Build {
+    wide: 290.,
+    row: 36.,
+    line: 11.,
+    edge: 7.,
+};
 /// What a menu keeps from the edges of the window.
 const APART: f32 = 8.;
 /// How much of the menu it belongs to a second one covers.
@@ -33,20 +52,23 @@ const CROSSING: Duration = Duration::from_millis(220);
 
 pub(super) enum Command {
     Do {
-        name: &'static str,
+        name: SharedString,
+        /// What stands at its end, in the place of its shortcut.
+        note: Option<&'static str>,
         action: Box<dyn Action>,
         /// The words have it already. None if it isn't something to have.
         on: Option<bool>,
         off: bool,
     },
     /// A menu of its own.
-    Under(&'static str, Rc<[Command]>),
+    Under(SharedString, Rc<[Command]>),
     Line,
 }
 
-fn command(name: &'static str, action: impl Action) -> Command {
+fn command(name: impl Into<SharedString>, action: impl Action) -> Command {
     Command::Do {
-        name,
+        name: name.into(),
+        note: None,
         action: Box::new(action),
         on: None,
         off: false,
@@ -54,7 +76,7 @@ fn command(name: &'static str, action: impl Action) -> Command {
 }
 
 fn under(name: &'static str, commands: Vec<Command>) -> Command {
-    Command::Under(name, commands.into())
+    Command::Under(name.into(), commands.into())
 }
 
 impl Command {
@@ -77,7 +99,7 @@ impl Command {
         self
     }
 
-    fn name(&self) -> Option<&'static str> {
+    fn name(&self) -> Option<&SharedString> {
         match self {
             Self::Do { name, .. } | Self::Under(name, _) => Some(name),
             Self::Line => None,
@@ -88,11 +110,11 @@ impl Command {
         !matches!(self, Self::Line | Self::Do { off: true, .. })
     }
 
-    fn height(&self) -> f32 {
+    fn height(&self, build: Build) -> f32 {
         if matches!(self, Self::Line) {
-            LINE
+            build.line
         } else {
-            ROW
+            build.row
         }
     }
 }
@@ -122,13 +144,16 @@ struct On {
     pasting: Pasting,
     /// There are two pages.
     two: bool,
+    /// It is a template already.
+    template: bool,
     styles: Styles,
 }
 
 /// Every command, in its place. Lines with nothing on one side of them go.
 fn commands(on: &On) -> Vec<Command> {
-    let block = |name, action: Box<dyn Action>, block| Command::Do {
-        name,
+    let block = |name: &'static str, action: Box<dyn Action>, block| Command::Do {
+        name: name.into(),
+        note: None,
         action,
         on: Some(match block {
             Block::Quote => on.styles.quote,
@@ -181,6 +206,7 @@ fn commands(on: &On) -> Vec<Command> {
                 command("Table", InsertTable),
                 command("Line", InsertLine),
                 command("Footnote", InsertFootnote),
+                command("Date", InsertDate),
             ],
         )
         .only_if(on.note && !on.words),
@@ -199,6 +225,7 @@ fn commands(on: &On) -> Vec<Command> {
             .only_if(written),
         Some(Command::Line),
         command("Open a Note Beside\u{2026}", TwoPages).only_if(on.note && !on.words && !on.two),
+        command("Save as Template", SaveAsTemplate).only_if(on.note && !on.words && !on.template),
     ];
     let mut kept: Vec<Command> = Vec::new();
     for command in all.into_iter().flatten() {
@@ -221,6 +248,7 @@ pub(super) struct ContextMenu {
     /// The keyboard goes back there.
     back: Option<gpui::WeakFocusHandle>,
     commands: Rc<[Command]>,
+    build: Build,
     /// Where the mouse was pressed.
     spot: Point<Pixels>,
     /// The row that the pointer or the keyboard is on.
@@ -232,10 +260,10 @@ pub(super) struct ContextMenu {
 
 impl ContextMenu {
     #[cfg(test)]
-    pub(super) fn names(&self) -> Vec<&'static str> {
+    pub(super) fn names(&self) -> Vec<SharedString> {
         self.commands
             .iter()
-            .map(|it| it.name().unwrap_or("-"))
+            .map(|it| it.name().cloned().unwrap_or("-".into()))
             .collect()
     }
 
@@ -285,12 +313,18 @@ struct Place {
     from: (f32, f32),
 }
 
-fn height(commands: &[Command]) -> f32 {
-    commands.iter().map(Command::height).sum::<f32>() + 2. * EDGE
+fn height(commands: &[Command], build: Build) -> f32 {
+    let rows = commands.iter().map(|it| it.height(build));
+    rows.sum::<f32>() + 2. * build.edge
 }
 
 /// Below and right of the pointer, or on the other side where there is no room.
-fn place(spot: Point<Pixels>, commands: &[Command], view: gpui::Size<Pixels>) -> Place {
+fn place(
+    spot: Point<Pixels>,
+    commands: &[Command],
+    build: Build,
+    view: gpui::Size<Pixels>,
+) -> Place {
     let fit = |at: f32, long: f32, room: f32| {
         if at + long <= room - APART {
             (at, -1.)
@@ -300,8 +334,8 @@ fn place(spot: Point<Pixels>, commands: &[Command], view: gpui::Size<Pixels>) ->
             ((room - APART - long).max(APART), 0.)
         }
     };
-    let (left, _) = fit(spot.x.into(), WIDE, view.width.into());
-    let (top, down) = fit(spot.y.into(), height(commands), view.height.into());
+    let (left, _) = fit(spot.x.into(), build.wide, view.width.into());
+    let (top, down) = fit(spot.y.into(), height(commands, build), view.height.into());
     Place {
         left,
         top,
@@ -317,17 +351,18 @@ fn place_under(
     inside: &[Command],
     view: gpui::Size<Pixels>,
 ) -> Place {
+    let wide = SMALL.wide;
     let (width, tall) = (f32::from(view.width), f32::from(view.height));
-    let (right, left) = (main.left + WIDE - OVER, main.left - WIDE + OVER);
-    let (left, from) = if right + WIDE <= width - APART {
+    let (right, left) = (main.left + wide - OVER, main.left - wide + OVER);
+    let (left, from) = if right + wide <= width - APART {
         (right, -1.)
     } else if left >= APART {
         (left, 1.)
     } else {
-        ((width - APART - WIDE).max(APART), -1.)
+        ((width - APART - wide).max(APART), -1.)
     };
-    let above: f32 = commands[..row].iter().map(Command::height).sum();
-    let lowest = tall - APART - height(inside);
+    let above: f32 = commands[..row].iter().map(|it| it.height(SMALL)).sum();
+    let lowest = tall - APART - height(inside, SMALL);
     Place {
         left,
         top: (main.top + above).min(lowest).max(APART),
@@ -347,6 +382,10 @@ impl Workspace {
         };
         self.tools = None;
         let two = self.state.open.is_two();
+        let template = self
+            .notes_shown()
+            .find(|note| note.editors().any(|it| *it == editor))
+            .is_some_and(|note| self.is_template(&note.path));
         let commands = editor.update(cx, |editor, cx| {
             editor.hold(true, cx);
             let styles = editor.styles();
@@ -357,6 +396,7 @@ impl Workspace {
                 can_find: editor.selected_words().is_some(),
                 pasting: self.settings.paste,
                 two,
+                template,
                 styles,
             })
         });
@@ -380,22 +420,68 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.finish_renaming(window, cx);
-        let of = |name, what| {
+        let of = |name: &'static str, what| {
             let note = note.to_owned();
             command(name, ForNote { note, what })
         };
         let marked = self.state.bookmarks.iter().any(|marked| marked == note);
-        let commands = vec![
+        let mut commands = vec![
             of("Open", What::Open),
             of("Open Beside", What::Beside),
             of("Open in New Tab", What::Tab),
             Command::Line,
             of("Bookmark", What::Bookmark).ticked(marked),
             of("Rename\u{2026}", What::Rename),
-            of("Move to Trash", What::Trash),
         ];
+        if !self.is_template(note) {
+            commands.push(of("Save as Template", What::Template));
+        }
+        commands.push(of("Move to Trash", What::Trash));
         let back = window.focused(cx).map(|focus| focus.downgrade());
         self.open_context_menu(commands, None, back, spot, window, cx);
+    }
+
+    /// What there is to start: a blank note, or one from a template.
+    pub(super) fn show_new_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(plus) = self.plus.get() else { return };
+        if self.folder.is_none() {
+            return self.open_folder(&OpenFolder, window, cx);
+        }
+        self.finish_renaming(window, cx);
+        let by_key = window.last_input_was_keyboard();
+        let mut commands = vec![
+            command("Blank Note", NewNote),
+            command("Choose a Template\u{2026}", NewFromTemplate),
+            Command::Line,
+        ];
+        let daily = self.daily_sheet();
+        // Any more are a step away, where they can be seen.
+        const MOST: usize = 8;
+        for (ix, sheet) in self.sheets.iter().enumerate().take(MOST) {
+            let template = sheet.template.clone();
+            let mut one = command(template.name.clone(), StartFrom { template });
+            if let Command::Do { note, .. } = &mut one {
+                *note = Some(if daily == Some(ix) { "Daily note" } else { "" });
+            }
+            commands.push(one);
+        }
+        if !self.sheets.is_empty() {
+            commands.push(Command::Line);
+        }
+        commands.push(command("Manage Templates\u{2026}", EditTemplate));
+        let back = window.focused(cx).map(|focus| focus.downgrade());
+        let spot = plus.bottom_left() + gpui::point(px(-4.), px(4.));
+        self.open_context_menu(commands, None, back, spot, window, cx);
+        if let Some(menu) = &mut self.context.now {
+            menu.build = LARGE;
+            menu.at = by_key.then_some(0);
+        }
+    }
+
+    /// The menu under the plus is open.
+    pub(super) fn new_menu_is_open(&self) -> bool {
+        let menu = self.context.now.as_ref();
+        menu.is_some_and(|menu| menu.build == LARGE)
     }
 
     fn open_context_menu(
@@ -416,6 +502,7 @@ impl Workspace {
             editor,
             back,
             commands: commands.into(),
+            build: SMALL,
             spot,
             at: None,
             open: None,
@@ -437,6 +524,7 @@ impl Workspace {
             What::Beside => self.open_at(note, Spot::Beside, true, window, cx),
             What::Tab => self.open_at(note, Spot::Tab, true, window, cx),
             What::Bookmark => self.mark(note.clone(), cx),
+            What::Template => self.save_note_as_template(note.clone(), cx),
             What::Rename => self.start_renaming(note.clone(), window, cx),
             What::Trash => self.throw(note, window, cx),
         }
@@ -545,7 +633,8 @@ impl Workspace {
         let count = commands.len();
         let after = at.map_or(0, |at| at + 1);
         let starts = |row: &usize| {
-            let name = commands[*row].name().unwrap_or("").to_lowercase();
+            let name = commands[*row].name().map(|name| name.to_lowercase());
+            let name = name.unwrap_or_default();
             commands[*row].can_be_chosen() && name.starts_with(&typed)
         };
         let next = (after..after + count).map(|row| row % count).find(starts);
@@ -685,12 +774,13 @@ impl Workspace {
                 continue;
             };
             let panel = Panel {
-                id,
+                id: id.into(),
                 commands: Rc::clone(&menu.commands),
+                build: menu.build,
                 inside: false,
                 at: menu.at.or(menu.open),
                 open: menu.open,
-                place: place(menu.spot, &menu.commands, view),
+                place: place(menu.spot, &menu.commands, menu.build, view),
                 part,
                 live,
             };
@@ -700,9 +790,10 @@ impl Workspace {
             let Some(inside) = menu.under(row).cloned() else {
                 continue;
             };
-            let main = place(menu.spot, &menu.commands, view);
+            let main = place(menu.spot, &menu.commands, menu.build, view);
             let panel = Panel {
-                id: menu.commands[row].name().unwrap_or(""),
+                id: menu.commands[row].name().cloned().unwrap_or_default(),
+                build: menu.build,
                 place: place_under(main, &menu.commands, row, &inside, view),
                 commands: inside,
                 inside: true,
@@ -745,8 +836,9 @@ impl Workspace {
 
 /// One menu as it is drawn.
 struct Panel {
-    id: &'static str,
+    id: SharedString,
     commands: Rc<[Command]>,
+    build: Build,
     /// It belongs to a row of another.
     inside: bool,
     at: Option<usize>,
@@ -760,6 +852,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
     let Panel {
         id,
         commands,
+        build,
         inside,
         at,
         open,
@@ -767,13 +860,14 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         part,
         live,
     } = panel;
+    let large = build == LARGE;
     let ticks = |command: &Command| matches!(command, Command::Do { on: Some(_), .. });
     let ticks = commands.iter().any(ticks);
     let count = commands.iter().filter(|it| it.name().is_some()).count();
     let mut number = 0;
     let rows = commands.iter().enumerate().map(|(row, command)| {
-        let Some(name) = command.name() else {
-            let line = div().my(px((LINE - 1.) / 2.)).mx(px(8.)).h(px(1.));
+        let Some(name) = command.name().cloned() else {
+            let line = div().my(px((build.line - 1.) / 2.)).mx(px(8.)).h(px(1.));
             return line.bg(theme.line).into_any_element();
         };
         number += 1;
@@ -783,6 +877,9 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         };
         let held = at == Some(row) && !off;
         let keys = match command {
+            Command::Do {
+                note: Some(note), ..
+            } => (*note).to_owned(),
             Command::Do { action, .. } => match action.as_any().downcast_ref::<ForNote>() {
                 Some(ForNote { what, .. }) => what.keys().to_owned(),
                 None => shortcuts::hint(&**action, cx),
@@ -791,9 +888,13 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         };
         let (all, all_up) = (Rc::clone(&commands), Rc::clone(&commands));
         div()
-            .id(name)
+            .id((name.clone(), row))
             .role(Role::MenuItem)
-            .aria_label(name)
+            .aria_label(if large && !keys.is_empty() {
+                format!("{name}, {keys}").into()
+            } else {
+                name.clone()
+            })
             .aria_position_in_set(number)
             .aria_size_of_set(count)
             .when_some(on, |el, on| el.aria_toggled(on.into()))
@@ -802,7 +903,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             .relative()
             .flex()
             .items_center()
-            .h(px(ROW))
+            .h(px(build.row))
             .px(px(10.))
             .rounded(px(6.))
             .child(glow(theme.selection, 6., 0.).only(held))
@@ -811,10 +912,14 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
                 let on = on == Some(true);
                 el.child(tick.when(on, |el| el.child(icon(&icons::CHECK, theme.ink))))
             })
-            .child(div().flex_1().child(name))
+            .child(div().flex_1().min_w_0().truncate().child(name))
             .when(!keys.is_empty(), |el| {
                 let color = if off { theme.faint } else { theme.soft };
-                el.child(div().flex_none().text_color(color).child(keys))
+                let keys = div().flex_none().text_color(color).child(keys);
+                el.child(keys.when(large, |el| {
+                    let el = el.pl(px(24.)).text_size(px(13.));
+                    el.font_family(crate::fonts::INTERFACE)
+                }))
             })
             .when(more, |el| el.child(icon(&icons::RIGHT, theme.soft)))
             .when(off, |el| el.text_color(theme.faint))
@@ -844,18 +949,26 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
     // It opens a little way out of what it comes from.
     let step = 6. * (1. - part);
     let el = div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Menu)
-        .aria_label(if inside { id } else { "Commands" })
+        .aria_label(match (inside, large) {
+            (true, _) => id,
+            (_, true) => "Start a note".into(),
+            _ => "Commands".into(),
+        })
         .occlude()
         .absolute()
         .left(px(place.left + place.from.0 * step))
         .top(px(place.top + place.from.1 * step))
-        .w(px(WIDE))
+        .w(px(build.wide))
         .when(part < 1., |el| el.opacity(solid(part, live)))
         .flex()
         .flex_col()
-        .p(px(EDGE - 1.))
+        .p(px(build.edge - 1.))
+        .when(large, |el| {
+            let el = el.font(Typography::get(cx).text);
+            el.text_size(px(16.)).line_height(px(24.))
+        })
         .bg(theme.paper)
         .border_1()
         .border_color(theme.edge.unwrap_or(theme.line))

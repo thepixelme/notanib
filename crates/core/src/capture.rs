@@ -1,5 +1,5 @@
 //! A thought jotted down from anywhere: a note of its own, or a few more words
-//! at the end of today's entry.
+//! at the end of today's note.
 
 use crate::note::NoteFile;
 use crate::store;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// How long a title is at most, in characters. A file name holds 255 bytes.
 const LONGEST: usize = 60;
-/// How often another program may change today's entry while words are added.
+/// How often another program may change today's note while words are added.
 const TRIES: usize = 5;
 
 /// Makes a note of a thought at the top of the folder, named after its first
@@ -20,10 +20,18 @@ pub fn as_note(root: &Path, words: &str) -> io::Result<PathBuf> {
     store::create_with(root, &title(words), |_| text.clone())
 }
 
-/// Adds a thought to the entry for a day, given as "2026-12-29", and makes the
-/// entry if there is none. The error is in words for the writer.
-pub fn to_day(root: &Path, day: &str, now: &Now, words: &str) -> Result<PathBuf, String> {
-    let (path, _) = templates::open_day(root, day, now).map_err(|error| error.to_string())?;
+/// Adds a thought to the note for a day, given as "2026-12-29", and makes that
+/// from the `chosen` template if there is none. The error is in words for the
+/// writer.
+pub fn to_day(
+    root: &Path,
+    day: &str,
+    chosen: &str,
+    now: &Now,
+    words: &str,
+) -> Result<PathBuf, String> {
+    let (path, _) =
+        templates::open_day(root, day, chosen, now).map_err(|error| error.to_string())?;
     let mut trouble = String::new();
     for _ in 0..TRIES {
         let mut file = NoteFile::open(&path).map_err(|error| error.to_string())?;
@@ -172,12 +180,12 @@ mod tests {
     #[test]
     fn words_go_to_the_end_of_the_day() {
         let dir = tempfile::tempdir().unwrap();
-        let path = to_day(dir.path(), "2026-12-29", &now(), "one").unwrap();
+        let path = to_day(dir.path(), "2026-12-29", templates::DAY, &now(), "one").unwrap();
         let made = fs::read_to_string(&path).unwrap();
         assert!(made.starts_with("# 29 December 2026"), "{made}");
         assert!(made.ends_with("\n\n*4:40 PM* one\n"), "{made}");
         assert_eq!(
-            to_day(dir.path(), "2026-12-29", &now(), "two\n").unwrap(),
+            to_day(dir.path(), "2026-12-29", templates::DAY, &now(), "two\n").unwrap(),
             path
         );
         let with_both = fs::read_to_string(&path).unwrap();

@@ -293,7 +293,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
-It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are four parts, in the owner's order (2026-12-30): **General**, **Appearance**, **Editing** and **Shortcuts**. It opens on the first.
+It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are five parts, in the owner's order (2026-12-30): **General**, **Appearance**, **Editing**, **Templates** and **Shortcuts**. It opens on the first.
 
 - **Theme.** Each is a small window in its own colours over its name, light or dark as the window is.
 - **Light and dark.** Light, System or Dark. System is in the middle, as it can be either (the owner, 2026-12-30). It is the default and follows the computer. The other two hold for notanib alone. The choice is in `state.toml`.
@@ -303,10 +303,13 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 - **A few lines below, set as a note is**, so a change is seen where it is made. The screen's own words stay in Source Serif 4, so no font can hide the way back.
 - **Shortcuts** is the list of all shortcuts and the place to change them, in one. The search has the keyboard, and ↑ and ↓ go through the commands, so it works like the panel of commands. Two columns where there is room. A changed one is in the accent. Under a command that waits for keys is what can be done, each with its own key. Whoever changes a shortcut never needs the file.
 - **Default Pasting**, in Editing. *Paste as Plain Text* is the default: only the words. *Paste and Match Style* keeps headings, bold, lists and links, in the note's own fonts and colours. One line under it shows what was copied and what comes into the note. It is kept low, because more settings will stand under it. It is what ⌘V, Edit and the right-click menu do, and both menus offer the other one.
-- **Writing Statistics**, in Editing: Words, Characters and Reading level, each with a box to tick. Any of them can be chosen together (the owner, 2026-12-30). None is the default.
-- **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). On, then Off. Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
+- **Writing Statistics**, in Editing: Words, Characters and Reading level, each with a switch of its own. Any of them can be chosen together (the owner, 2026-12-30). None is the default.
+- **Open when your Mac starts**, the first thing in General, which is for the app and not for notes (the owner, 2026-12-29). Off is the default. The Mac itself keeps this and lists it under Login Items, so notanib asks it each time. If it was switched off there, the row says so and opens that page.
 - **Use the original settings** appears at the foot of the left side once something differs. It then offers Undo. The order of the tabs isn't touched by it.
-- **A choice between a few things, with or without a sign,** lies in a tray, where a slip in the accent slides under the chosen one, and its word is in the colour of the paper. A slip of paper there was too hard to tell from the tray (the owner, 2026-12-30). Things of which several can be chosen have boxes, filled with the accent when ticked. In Appearance, a choice between plain words has the accent line.
+- **Date format and number format**, in General (the owner, 2026-12-30). Month, day or year first, and 1,234.5 or 1.234,5. The American way is the default. An example is under each. They hold wherever the app writes a date or a number itself, and never change what is already in a note.
+- **Templates** has the sheet the daily note starts with, and under it a list of all of them to change, duplicate or delete. [How they work](TEMPLATES.md).
+- **Quiet cards** (the owner, 2026-12-30, from mock-ups after Linear's settings). Rows lie on a card a little lighter than the page, with a hairline round it and between them. What is yes or no is a switch with the word *On* or *Off* beside it, so it never has to be guessed from the colour. A choice between a few things is a small button that says what is chosen and opens a menu, with a tick at the chosen one. It opens upwards where there is no room below. The filled slips and boxes from before are gone.
+- **From the keyboard:** Tab goes from one to the next, Space or Return turns a switch or opens a menu, ↑ and ↓ go through it, and Esc shuts only the menu.
 - In a window under 900 the left side is 200 wide, not 270. Under 640 it becomes a line above the page, without its signs in the smallest windows, and controls without room go under their names.
 - The font for code isn't here. It means nothing to most people, and it is still in the file.
 
@@ -407,11 +410,15 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | Where a dragged note will land | The mark comes and goes, and slides from place to place | 100 ms |
 | The other page, folded or given room | Closes to its strip, or opens from it | 200 ms |
 | Settings | The page gives way and the settings rise a little. The top row's signs change with it | 250 ms |
-| General, Appearance, Editing, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
-| Light and dark, tabs, pasting, opening with the Mac | The slip slides under the chosen one, and the words change colour with it | 200 ms |
-| A box that is ticked | It fills with the accent as the tick comes | 200 ms |
+| General, Appearance, Editing, Templates, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
+| A switch | Its knob slides and the ground goes over to the accent, while *On* and *Off* fade into each other | 120 ms |
+| A menu in Settings | Comes a few points out of its button. What the button says fades over to the new choice, and so does the example beside it | 130 and 160 ms |
+| Choose a Template | Comes down like the panel ⌘P opens. The ring goes to the next sheet | 140 and 120 ms |
+| The menu under the plus | As the right-click menu. The plus stays lit while it is open | 130 ms |
+| The strip over a template | Uncovered from the top row, and the page makes room | 180 ms |
+| The template the day starts with | The ring moves to its sheet, and its name in the heading fades over | 200 and 160 ms |
 | Theme, light and dark | Every colour in the window goes over to the new one, and the ring moves to its card | 240 ms |
-| Text size, space between lines, line length | The text grows or closes up, and the line under the chosen word slides | 200 ms |
+| Text size, space between lines, line length | The text grows or closes up | 200 ms |
 | Font | The old words fade and the new ones come | 120 ms |
 | Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |

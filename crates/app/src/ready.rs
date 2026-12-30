@@ -3,7 +3,7 @@
 //!
 //! Nothing here runs until the system says that a key or the menu was pressed.
 
-use crate::config::{Paths, State};
+use crate::config::{Paths, Settings, State};
 use crate::open_desk;
 use crate::shortcuts::Shortcuts;
 use crate::workspace::{NewThought, OpenFolder, OpenSettings, OpenToday, Workspace, slip};
@@ -50,14 +50,16 @@ pub fn think(cx: &mut App) {
     // Not in the middle of what the window is doing.
     cx.defer(|cx| {
         let desk = desk(cx).and_then(|desk| desk.update(cx, |desk, _, _| desk.for_slip()).ok());
-        let (paths, folder, formatted) = desk.unwrap_or_else(|| {
+        let (paths, folder, formatted, settings) = desk.unwrap_or_else(|| {
             let paths = cx.try_global::<Paths>().cloned();
             let paths = paths.unwrap_or_else(Paths::find);
             let state = State::load(&paths);
-            (paths, state.folder, !state.source)
+            let settings = Settings::load(&paths).unwrap_or_default();
+            cx.set_global(settings.formats());
+            (paths, state.folder, !state.source, settings)
         });
         match folder.filter(|folder| folder.is_dir()) {
-            Some(folder) => slip::hang(&paths, folder, formatted, cx),
+            Some(folder) => slip::hang(&paths, folder, formatted, settings.daily_template, cx),
             None => have_it(Box::new(OpenFolder), cx),
         }
     });

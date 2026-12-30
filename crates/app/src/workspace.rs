@@ -4,10 +4,12 @@
 use crate::config::{Appearance, Pasting, Paths, Place, Settings, Shown, State, Typography, View};
 use crate::ease::{self, There, solid, swap, turned, unfold, unless};
 use crate::editor::{Editor, EditorEvent, Page, Scroll};
+use crate::formats::Formats;
 use crate::glow::glow;
 use crate::keys;
 use crate::motion;
 use crate::open::{Open, Spot};
+use crate::sheets::Sheet;
 use crate::shortcuts;
 use crate::theme::{Theme, blend};
 use crate::themes::Themes;
@@ -23,6 +25,7 @@ use notanib_core::fold::Query;
 use notanib_core::library::{Ahead, Library};
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
+use notanib_core::templates::Template;
 use notanib_core::{Rope, Selection, recovery, watch};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -37,6 +40,7 @@ mod context_menu;
 mod format_bar;
 mod keys_page;
 mod moves;
+mod options;
 mod organise;
 mod pages;
 mod pictures;
@@ -45,6 +49,7 @@ mod settings;
 mod sidebar;
 pub mod slip;
 mod statistics;
+mod strip;
 mod tabs;
 mod templates;
 mod title_bar;
@@ -74,12 +79,12 @@ actions!(
         ZoomReset,
         OpenSettings,
         CloseSettings,
-        NextFont,
-        PreviousFont,
-        NextFonts,
-        PreviousFonts,
-        ChooseFont,
-        CloseFonts,
+        NextOption,
+        PreviousOption,
+        NextOptions,
+        PreviousOptions,
+        ChooseOption,
+        CloseOptions,
         InstallTheme,
         ShowThemes,
         ConfirmName,
@@ -168,7 +173,15 @@ pub enum What {
     Tab,
     Bookmark,
     Rename,
+    Template,
     Trash,
+}
+
+/// To start a note from a template.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = notanib, no_json)]
+pub struct StartFrom {
+    pub template: Template,
 }
 
 #[derive(Action, Clone, PartialEq)]
@@ -265,6 +278,8 @@ enum About {
     Theme,
     Shortcuts,
     Trash,
+    /// A template that was just made, which can be opened.
+    Template,
     Other,
 }
 
@@ -374,6 +389,21 @@ pub struct Workspace {
     menu_shut: Option<gpui::Point<gpui::Pixels>>,
     search: Option<sidebar::Search>,
     search_field: Entity<Editor>,
+    /// What notes can start from, as it is seen, in the order it is shown.
+    sheets: Vec<Sheet>,
+    /// There is a folder for them, so none of ours are shown.
+    has_templates: bool,
+    reading_sheets: Option<Task<()>>,
+    /// The template that was just made.
+    made: Option<PathBuf>,
+    /// The strips over templates on the pages.
+    strips: [strip::Strip; 2],
+    /// The name of the template that comes on screen is to be typed next.
+    name_next: bool,
+    /// The template that was opened to be changed, and the note before it.
+    before_template: Option<(PathBuf, Option<PathBuf>)>,
+    /// Where the plus is.
+    plus: ease::Mark,
     /// The view the pointer is on.
     warm_view: Option<View>,
     /// And the one of the settings' choices.
@@ -561,6 +591,14 @@ impl Workspace {
             words: String::new(),
             trashed: None,
             offer: None,
+            sheets: Vec::new(),
+            has_templates: false,
+            reading_sheets: None,
+            made: None,
+            strips: Default::default(),
+            name_next: false,
+            before_template: None,
+            plus: ease::Mark::default(),
             note: None,
             other: None,
             behind: false,
@@ -625,8 +663,10 @@ impl Workspace {
     }
 
     /// What a slip of paper has to know.
-    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool) {
-        (self.paths.clone(), self.folder.clone(), !self.state.source)
+    pub fn for_slip(&self) -> (Paths, Option<PathBuf>, bool, Settings) {
+        let folder = self.folder.clone();
+        let formatted = !self.state.source;
+        (self.paths.clone(), folder, formatted, self.settings.clone())
     }
 
     /// Says something went wrong. While the note is in trouble its own notice is
@@ -695,18 +735,25 @@ impl Workspace {
         {
             self.scans += 1;
         }
-        let scan = cx.background_spawn(async move { store::scan(&folder) });
+        let scan = cx.background_spawn(async move {
+            let has_templates = notanib_core::templates::has_folder(&folder);
+            (store::scan(&folder), has_templates)
+        });
         self.scanning = Some(cx.spawn(async move |this, cx| {
-            let notes = scan.await;
+            let (notes, has_templates) = scan.await;
             this.update(cx, |this, cx| {
                 match notes {
                     Ok(notes) => {
                         let over = this.over(About::Folder);
-                        if notes == this.notes && !over {
+                        let same = has_templates == this.has_templates;
+                        let same = same && this.reading_sheets.is_some();
+                        if notes == this.notes && !over && same {
                             return;
                         }
                         let first = this.notes.is_empty();
                         this.notes = notes;
+                        this.has_templates = has_templates;
+                        this.read_sheets(cx);
                         this.sort();
                         this.relist();
                         let open = this.current().and_then(|path| this.row_of(path));
@@ -1507,6 +1554,7 @@ impl Workspace {
                             }
                             this.relist();
                         }
+                        this.template_renamed(&path, &renamed, window, cx);
                         let state = &mut this.state;
                         let on_pages = state.page_places.iter_mut().flatten();
                         for place in state.places.iter_mut().chain(on_pages) {
@@ -1537,10 +1585,16 @@ impl Workspace {
     }
 
     fn confirm_name(&mut self, _: &ConfirmName, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave_template_name(true, window, cx) {
+            return;
+        }
         self.finish_renaming(window, cx);
     }
 
     fn cancel_name(&mut self, _: &CancelName, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave_template_name(false, window, cx) {
+            return;
+        }
         self.renaming = None;
         self.focus_note(window, cx);
         cx.notify();
@@ -1589,8 +1643,10 @@ impl Workspace {
                 self.close_find_bar(window, cx);
             } else if self.search.is_some() && self.list_shown() {
                 self.close_search(window, cx);
-            } else {
+            } else if self.quiet {
                 self.set_quiet(false, cx);
+            } else if self.is_changing_template() {
+                return self.back_to_templates(window, cx);
             }
         }
         self.on_folder = None;
@@ -1654,18 +1710,23 @@ impl Workspace {
         cx.set_menus(keys::menus(&self.themes, &self.state, self.settings.paste));
     }
 
-    /// What Paste does, for every page there is.
-    fn set_pasting(&self, cx: &mut Context<Self>) {
+    /// What Paste does and how dates and numbers are written, for every page and
+    /// window there is.
+    fn set_ways(&self, cx: &mut Context<Self>) {
         if Pasting::get(cx) != self.settings.paste {
             cx.set_global(self.settings.paste);
             self.set_menus(cx);
+        }
+        let formats = self.settings.formats();
+        if Formats::get(cx) != formats {
+            cx.set_global(formats);
         }
     }
 
     fn set_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let to = Typography::new(&self.settings, self.state.zoom, cx.text_system());
         self.set_to(to, window, cx);
-        self.set_pasting(cx);
+        self.set_ways(cx);
         cx.notify();
     }
 
@@ -2101,6 +2162,7 @@ impl Workspace {
             (notice, _) => (notice, Vec::new()),
         };
         news.extend(find.into_iter().chain(link).map(|el| (at, el)));
+        news.splice(0..0, self.template_strips(theme, window, cx));
         let pages = self.draw_columns(whole, news, theme, window, cx);
         // Gone before the settings come, as they share a place.
         let strength = (1. - now.screen * 2.2).clamp(0., 1.);
@@ -2137,6 +2199,9 @@ impl Workspace {
             .on_action(cx.listener(Self::new_note))
             .on_action(cx.listener(Self::open_today))
             .on_action(cx.listener(Self::new_from_template))
+            .on_action(cx.listener(|this, asked: &StartFrom, window, cx| {
+                this.start_from(&asked.template, window, cx);
+            }))
             .on_action(cx.listener(Self::save_as_template))
             .on_action(cx.listener(Self::edit_template))
             .on_action(cx.listener(Self::save_now))
@@ -2308,7 +2373,9 @@ impl Workspace {
                 (message, kept) => {
                     let from = match kept {
                         [path] => format!("\u{201c}{}\u{201d}", store::title(path)),
-                        paths => format!("{} notes", paths.len()),
+                        paths => {
+                            format!("{} notes", self.settings.number_format.write(paths.len()))
+                        }
                     };
                     // Nothing else there is to say may stand in front of this.
                     let kept = format!("Unsaved writing from {from} was kept.");
@@ -2354,6 +2421,14 @@ impl Workspace {
                     cx.notify();
                 }),
             ],
+            None if self.can_put_back() && self.threw_template() => {
+                &[("undo", "Undo", |this, window, cx| {
+                    this.put_back(&PutBack, window, cx);
+                })]
+            }
+            None if self.made.is_some() && matches!(self.message, Some((About::Template, _))) => {
+                &[("open-made", "Open", Self::open_made)]
+            }
             None if self.can_put_back() && matches!(self.message, Some((About::Trash, _))) => {
                 &[("put-back", "Put it back", |this, window, cx| {
                     this.put_back(&PutBack, window, cx);

@@ -59,6 +59,9 @@ pub(super) struct Trashed {
     was: PathBuf,
     /// It had a bookmark.
     marked: bool,
+    /// It was a template, and the daily one if this says which that was.
+    template: bool,
+    daily: Option<String>,
 }
 
 impl Workspace {
@@ -473,7 +476,10 @@ impl Workspace {
         }
         let back = !matches!(
             event,
-            FinderEvent::Note(..) | FinderEvent::Move(_) | FinderEvent::Template(..)
+            FinderEvent::Note(..)
+                | FinderEvent::Move(_)
+                | FinderEvent::Template(_)
+                | FinderEvent::Manage
         );
         let spot = self.finder.as_ref().map_or(Spot::Here, |open| open.spot);
         self.picked = !back && self.is_picking();
@@ -512,8 +518,11 @@ impl Workspace {
             FinderEvent::Do(command) => self.carry_out(command, window, cx),
             FinderEvent::Theme(id) if self.screen.is_some() => self.pick_theme(id, window, cx),
             FinderEvent::Theme(id) => self.use_theme(id, window, cx),
-            FinderEvent::Template(template, true) => self.change_template(template, window, cx),
-            FinderEvent::Template(template, false) => self.start_from(template, window, cx),
+            FinderEvent::Template(template) => self.start_from(template, window, cx),
+            FinderEvent::Manage => {
+                self.focus_note(window, cx);
+                self.edit_template(&EditTemplate, window, cx);
+            }
             FinderEvent::Preview(_) | FinderEvent::Closed => {}
         }
     }
@@ -808,24 +817,22 @@ impl Workspace {
         self.notes.retain(|entry| entry.path != was);
         self.relist();
         let title = store::title(&was);
-        self.message = Some((
-            About::Trash,
-            format!("\u{201c}{title}\u{201d} is in the trash.").into(),
-        ));
+        let template = self.is_template(&was);
+        let (says, daily) = if template {
+            self.template_thrown(&was, window, cx)
+        } else {
+            (format!("\u{201c}{title}\u{201d} is in the trash."), None)
+        };
+        self.message = Some((About::Trash, says.into()));
         let marked = self.unmark(&was);
         self.trashed = now.map(|now| Trashed {
             now,
             was: was.clone(),
             marked,
+            template,
+            daily,
         });
-        self.offer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(OFFER_FOR).await;
-            this.update(cx, |this, cx| {
-                this.over(About::Trash);
-                cx.notify();
-            })
-            .ok();
-        }));
+        self.offer_for_a_while(About::Trash, cx);
         let Some(file) = file else {
             // It may have come on screen meanwhile, and says so then.
             self.state.open.close_unseen(&was);
@@ -849,7 +856,15 @@ impl Workspace {
             .find(|note| Arc::ptr_eq(&note.file, file))
             .is_some_and(|note| note.editor.focus_handle(cx).is_focused(window));
         // Another tab comes first, and then the list.
-        if there == Some(true) && !self.drop_note(&was, on_page, window, cx) {
+        let gone = there == Some(true) && !self.drop_note(&was, on_page, window, cx);
+        if gone && template {
+            // Back to the note before it, and no other.
+            let before = self.before_template.take().and_then(|(_, before)| before);
+            match before.filter(|note| self.notes.iter().any(|entry| entry.path == *note)) {
+                Some(path) => self.go_to(&path, on_page, window, cx),
+                None => window.focus(&self.focus, cx),
+            }
+        } else if gone {
             let next = next.min(self.listed.len().saturating_sub(1));
             match self.listed.get(next).map(|ix| self.notes[*ix].path.clone()) {
                 Some(path) => self.go_to(&path, on_page, window, cx),
@@ -860,24 +875,43 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A message with something to do about it goes by itself.
+    pub(super) fn offer_for_a_while(&mut self, about: About, cx: &mut Context<Self>) {
+        self.offer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(OFFER_FOR).await;
+            this.update(cx, |this, cx| {
+                this.over(about);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Trashed { now, was, marked }) = self.trashed.take() else {
+        let Some(mut trashed) = self.trashed.take() else {
             return;
         };
+        let (now, was) = (trashed.now.clone(), trashed.was.clone());
         let work = cx.background_spawn(async move {
             let result = store::put_back(&now, &was);
-            (result, now, was)
+            (result, was)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (result, now, was) = work.await;
+            let (result, was) = work.await;
             this.update_in(cx, |this, window, cx| {
                 this.over(About::Trash);
                 match result {
                     Ok(()) => {
-                        if marked && !this.state.bookmarks.contains(&was) {
+                        if trashed.marked && !this.state.bookmarks.contains(&was) {
                             this.state.bookmarks.push(was.clone());
                         }
-                        this.open_note(&was, window, cx);
+                        if let Some(daily) = trashed.daily.take() {
+                            this.set_daily(&daily, window, cx);
+                        }
+                        // A template is managed, not written in.
+                        if !trashed.template {
+                            this.open_note(&was, window, cx);
+                        }
                         this.scan(cx);
                     }
                     Err(error) => {
@@ -885,7 +919,7 @@ impl Workspace {
                             "Couldn't put it back: {}. It is still in the trash",
                             store::why(&error)
                         ));
-                        this.trashed = Some(Trashed { now, was, marked });
+                        this.trashed = Some(trashed);
                     }
                 }
                 cx.notify();
@@ -897,6 +931,12 @@ impl Workspace {
 
     pub(super) fn can_put_back(&self) -> bool {
         self.trashed.is_some()
+    }
+
+    /// What was just moved to the trash was a template, and it still says so.
+    pub(super) fn threw_template(&self) -> bool {
+        let told = matches!(self.message, Some((About::Trash, _)));
+        told && self.trashed.as_ref().is_some_and(|it| it.template)
     }
 }
 

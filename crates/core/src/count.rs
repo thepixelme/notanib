@@ -53,6 +53,7 @@ pub fn count(text: Rope, part: Option<Range<usize>>) -> (Count, Option<Count>) {
     let page = Page {
         buffer: &buffer,
         marks: &marks,
+        fields: false,
     };
     let counted = |range: Range<usize>| {
         let mut all = Count::default();

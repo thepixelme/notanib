@@ -16,6 +16,7 @@ use gpui::{
 };
 use notanib_core::formatted::{Gone, Hidden, LineKind, LineView, Mark};
 use notanib_core::markdown;
+use notanib_core::templates;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -276,6 +277,9 @@ impl EditorElement {
     }
 }
 
+/// How tall the line that a template has over it is.
+const TIP_HEIGHT: Pixels = px(22.);
+
 pub struct Prepaint {
     frame: Rc<Frame>,
     hitbox: Hitbox,
@@ -283,6 +287,10 @@ pub struct Prepaint {
     selection: Vec<Bounds<Pixels>>,
     /// Words with a colour behind them.
     lit: Vec<Bounds<Pixels>>,
+    /// What a template has filled in.
+    fields: Vec<Bounds<Pixels>>,
+    /// What it says over the first line.
+    tip: Option<gpui::ShapedLine>,
     /// The caret, or the selection, is at this picture.
     chosen: Option<usize>,
     /// Words that were looked for, and whether they are the selected ones.
@@ -395,6 +403,8 @@ impl Element for EditorElement {
             editor.parts.end_frame();
             editor.read_pictures(window, cx);
             let lit = lit_bounds(editor, &frame);
+            let fields = field_bounds(editor, &frame);
+            let tip = (!editor.tip.is_empty()).then(|| shaper.tip(&editor.tip, window));
             let chosen = editor
                 .is_formatted()
                 .then(|| editor.buffer.line_of(editor.selection.head));
@@ -412,6 +422,8 @@ impl Element for EditorElement {
                 frame,
                 selection,
                 lit,
+                fields,
+                tip,
                 chosen,
                 found,
                 caret,
@@ -487,6 +499,9 @@ impl Element for EditorElement {
                 }
             }
             paint_grids(frame, theme, window);
+            for bounds in &prepaint.fields {
+                window.paint_quad(fill(*bounds, theme.selection).corner_radii(px(6.)));
+            }
             for bounds in &prepaint.lit {
                 window.paint_quad(fill(*bounds, theme.accent.opacity(0.18)).corner_radii(px(3.)));
             }
@@ -514,6 +529,13 @@ impl Element for EditorElement {
                     line.origin.y = line.bottom() - height;
                     line.size.height = height;
                     window.paint_quad(fill(line, theme.accent));
+                }
+            }
+            if let Some((tip, (top, _))) = prepaint.tip.as_ref().zip(frame.lines.first()) {
+                // The first line may be scrolled away, and then so is this.
+                if frame.lines[0].1.number == 0 {
+                    let origin = point(frame.left, *top - TIP_HEIGHT - px(8.));
+                    let _ = tip.paint(origin, TIP_HEIGHT, gpui::TextAlign::Left, None, window, cx);
                 }
             }
             if let Some(line) = &prepaint.placeholder {
@@ -876,6 +898,15 @@ fn top_margin(quiet: f32) -> Pixels {
     TOP_MARGIN + (QUIET_TOP_MARGIN - TOP_MARGIN) * quiet
 }
 
+/// A line above the words needs a place of its own.
+fn tip_room(editor: &Editor) -> Pixels {
+    if editor.tip.is_empty() {
+        px(0.)
+    } else {
+        TIP_HEIGHT
+    }
+}
+
 impl Page {
     /// `quiet` is a window with nothing but the page.
     pub fn new(typography: &Typography, view: Size<Pixels>, quiet: bool, window: &Window) -> Self {
@@ -936,7 +967,7 @@ impl Shaper {
                     page.width,
                     page.character,
                     typography.line_height,
-                    top_margin(editor.air_now),
+                    top_margin(editor.air_now) + tip_room(editor),
                 )
             }
             Mode::Field => {
@@ -1473,6 +1504,13 @@ impl Shaper {
         Some(self.shape(0, 0, text.clone(), &[run], plain, window))
     }
 
+    fn tip(&self, text: &SharedString, window: &Window) -> gpui::ShapedLine {
+        let mut run = self.run(text.len(), markdown::Style::PLAIN, self.theme.soft);
+        run.font.style = FontStyle::Italic;
+        let text_system = window.text_system();
+        text_system.shape_line(text.clone(), px(15.), &[run], None)
+    }
+
     fn run(&self, len: usize, style: markdown::Style, color: Hsla) -> TextRun {
         use markdown::Style as S;
         let mut font = if style.has(S::CODE) {
@@ -1520,7 +1558,7 @@ impl Shaper {
         use markdown::Style as S;
         if style.has(S::SYNTAX) {
             self.theme.faint
-        } else if style.has(S::LINK) {
+        } else if style.has(S::LINK) || style.has(S::FIELD) {
             self.theme.accent
         } else if style.has(S::CODE) || style.has(S::QUOTE) {
             self.theme.soft
@@ -1805,6 +1843,32 @@ fn underline(
         at = end;
     }
     out
+}
+
+/// The ground behind what a template has filled in.
+fn field_bounds(editor: &Editor, frame: &Frame) -> Vec<Bounds<Pixels>> {
+    if !editor.template {
+        return Vec::new();
+    }
+    let lines = frame.lines.iter().map(|(_, line)| line);
+    let lines = lines.filter(|line| line.formatted.is_some());
+    let fields = lines.flat_map(|line| {
+        let text = editor.buffer.slice(line.start..line.end());
+        let fields = templates::fields(&text).into_iter();
+        fields.map(|(range, _)| line.start + range.start..line.start + range.end)
+    });
+    let bounds = fields.flat_map(|range| bounds_of(&range, frame));
+    let bounds = bounds.map(|mut bounds| {
+        let inset = (bounds.size.height - frame.caret_height * 1.3) / 2.;
+        let inset = inset.max(px(0.));
+        bounds.origin.y += inset;
+        bounds.size.height -= inset * 2.;
+        // A little past its letters, over the spaces at its sides.
+        bounds.origin.x -= px(4.);
+        bounds.size.width += px(8.);
+        bounds
+    });
+    bounds.collect()
 }
 
 /// The ground behind highlighted words.

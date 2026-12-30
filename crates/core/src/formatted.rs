@@ -11,6 +11,7 @@
 use crate::buffer::Buffer;
 use crate::fold::Query;
 use crate::markdown::{self, BoxKind, Cell, Cut, Highlights, Role, Style};
+use crate::templates::fields;
 use crop::Rope;
 use std::ops::Range;
 
@@ -267,6 +268,8 @@ impl Hidden {
 pub struct Page<'a> {
     pub buffer: &'a Buffer,
     pub marks: &'a Highlights,
+    /// It is a template, so what is filled in later goes by its name.
+    pub fields: bool,
 }
 
 impl Page<'_> {
@@ -347,6 +350,7 @@ impl Page<'_> {
             view.lead.end = first;
             view.cuts = cuts.0;
             view.cells = cuts.1;
+            self.add_fields(&mut view, text);
             return view;
         }
         if block {
@@ -444,7 +448,29 @@ impl Page<'_> {
         {
             view.cuts.push(Cut::new(cut, Role::Alone));
         }
+        self.add_fields(&mut view, text);
         view
+    }
+
+    /// Among the marks, what a template will have filled in.
+    fn add_fields(&self, view: &mut LineView, text: &str) {
+        if !self.fields {
+            return;
+        }
+        let start = view.range.start;
+        for (range, field) in fields(text) {
+            let range = start + range.start..start + range.end;
+            let at = view
+                .cuts
+                .partition_point(|cut| cut.range.end <= range.start);
+            let clear = view
+                .cuts
+                .get(at)
+                .is_none_or(|cut| range.end <= cut.range.start);
+            if clear && range.start >= view.lead.end {
+                view.cuts.insert(at, Cut::field(range, field.name()));
+            }
+        }
     }
 
     /// What a line is, if it is one of those that aren't told from their own
@@ -866,6 +892,7 @@ pub fn marks_in(text: &str) -> Vec<Gone> {
     let page = Page {
         buffer: &buffer,
         marks: &marks,
+        fields: false,
     };
     (0..buffer.line_count())
         .flat_map(|number| page.line(number).hidden().collect::<Vec<_>>())
@@ -907,20 +934,22 @@ fn closing_hashes(text: &str, start: usize) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buffer::Selection;
     use crate::markdown::highlight;
     use proptest::prelude::*;
 
-    struct Note(Buffer, Highlights);
+    struct Note(Buffer, Highlights, bool);
 
     impl Note {
         fn new(text: &str) -> Self {
-            Self(Buffer::new(Rope::from(text)), highlight(text))
+            Self(Buffer::new(Rope::from(text)), highlight(text), false)
         }
 
         fn page(&self) -> Page<'_> {
             Page {
                 buffer: &self.0,
                 marks: &self.1,
+                fields: self.2,
             }
         }
 
@@ -1067,6 +1096,31 @@ mod tests {
 
         let text = "a\\\nb  \nc\\";
         assert_eq!(shown(text), ["a", "b  ", "c\\"]);
+    }
+
+    #[test]
+    fn what_a_template_fills_in_is_one_place() {
+        let mut note = Note::new("# {{date}}\n\nOn **{{ Date }}** at {{time}}.");
+        assert_eq!(note.shown()[0], "{{date}}");
+        note.2 = true;
+        let shown = note.shown();
+        assert_eq!(shown[0], "Today\u{2019}s date");
+        assert_eq!(shown[2], "On Today\u{2019}s date at Time.");
+        assert_eq!(&note.stops()[..3], [2, 10, 11]);
+        let page = note.page();
+        assert_eq!((page.next(2), page.previous(10)), (10, 2));
+        // Writing beside one leaves it as it is, and so does a style over it.
+        let change = page.write(10..10, "x", None);
+        assert_eq!(change.text, "x");
+        let all = Selection {
+            anchor: 2,
+            head: 10,
+        };
+        let change = page.toggle(all, markdown::Kind::Emphasis).unwrap();
+        assert!(
+            change.text.contains("*{{date}}*") || change.text == "*",
+            "{change:?}"
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@ use super::tests::Desk;
 use super::*;
 use crate::config::Statistic::{self, Characters, ReadingLevel, Words};
 use crate::config::Statistics;
+use crate::formats::NumberFormat;
 use gpui::{TestAppContext, VisualTestContext};
 use notanib_core::count::Count;
 use notanib_core::reading::Level;
@@ -38,7 +39,9 @@ fn numbers_are_easy_to_read() {
             level: Some(Some(Level::Easy)),
         };
         let chosen = Statistics::from(chosen.to_vec());
-        says(chosen, facts).unwrap().to_string()
+        says(chosen, facts, NumberFormat::default())
+            .unwrap()
+            .to_string()
     };
     assert_eq!(said(&[Words], some(1, 4), None), "1 word");
     assert_eq!(said(&[Words], some(0, 0), None), "0 words");

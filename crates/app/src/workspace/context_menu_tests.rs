@@ -60,7 +60,7 @@ fn is_open(desk: &Desk, cx: &mut VisualTestContext) -> bool {
 }
 
 /// The names in the menu, a line as a dash.
-fn names(desk: &Desk, cx: &mut VisualTestContext) -> Vec<&'static str> {
+fn names(desk: &Desk, cx: &mut VisualTestContext) -> Vec<SharedString> {
     desk.workspace.read_with(cx, |this, _| {
         let menu = this.context.now.as_ref().expect("a menu");
         menu.names()
@@ -107,7 +107,7 @@ fn a_word_is_selected_and_has_the_menu_of_words(cx: &mut TestAppContext) {
     });
     assert_eq!(cx.update(|_, cx| Pasting::get(cx)), Pasting::MatchStyle);
     right_click(at, cx);
-    assert!(names(&desk, cx).contains(&"Paste as Plain Text"));
+    assert!(names(&desk, cx).contains(&"Paste as Plain Text".into()));
 }
 
 #[gpui::test]
@@ -123,6 +123,7 @@ fn an_empty_place_has_its_own_menu(cx: &mut TestAppContext) {
         "Insert",
         "-",
         "Open a Note Beside\u{2026}",
+        "Save as Template",
     ];
     assert_eq!(names(&desk, cx), others);
     // A press beside it only closes it.
@@ -209,7 +210,7 @@ fn a_table_has_no_paragraphs(cx: &mut TestAppContext) {
         this.show_context_menu(&asked, window, cx);
     });
     let names = names(&desk, cx);
-    assert!(names.contains(&"Format") && !names.contains(&"Paragraph"));
+    assert!(names.contains(&"Format".into()) && !names.contains(&"Paragraph".into()));
 }
 
 #[gpui::test]
@@ -232,8 +233,8 @@ fn a_field_has_a_small_menu_and_stays_open(cx: &mut TestAppContext) {
     come_to_rest(cx);
     assert!(is_open(&desk, cx) && searching(cx));
     let names = names(&desk, cx);
-    assert!(names.contains(&"Paste") && !names.contains(&"Format"));
-    assert!(!names.contains(&"Paste and Match Style"));
+    assert!(names.contains(&"Paste".into()) && !names.contains(&"Format".into()));
+    assert!(!names.contains(&"Paste and Match Style".into()));
     keys("escape", cx);
     assert!(!is_open(&desk, cx) && searching(cx));
     cx.simulate_input("x");
@@ -265,7 +266,7 @@ fn it_moves_and_then_nothing_is_drawn(cx: &mut TestAppContext) {
     let at = point(px(700.), px(700.));
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     moves("it opens", cx);
-    keys("up up", cx);
+    keys("up up up", cx);
     moves("a row", cx);
     keys("right", cx);
     moves("the second menu", cx);
