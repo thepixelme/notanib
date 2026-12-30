@@ -88,6 +88,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Few new shortcuts** (the owner, 2026-12-30). They collide with other programs and frustrate people. Only what is used most gets a default, after looking at Zed and VS Code. Replace is the only new one of the six. Everything else is a command without keys, in the menus and the palette, that Settings can give some.
 - **Settings are under the list of notes, not in the top row** (the owner, 2026-12-30), as the right corner had too many signs. The left corner arranges the window, the right one is about the note.
 - **krilla writes the PDFs, for now** (the owner, 2026-12-30), and it must be easy to switch. Only one module may name its types. Typst isn't approved.
+- **The licence is GPL-3.0-or-later, not MIT** (the owner, 2026-12-30). A licence that forbids selling isn't open source, and being open source mattered more. Only our own commits were there, so nobody else had to agree.
 
 ## Learned the hard way
 

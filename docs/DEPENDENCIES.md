@@ -33,7 +33,9 @@ GPUI brings most of the few hundred crates in the tree. That is the largest cost
 
 ## Licences
 
-notanib is MIT. Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. A third, `cbindgen`, is used only while building. No crate is available only under the GPL. CI checks this, known security problems and where crates come from with `cargo-deny`, by the rules in `deny.toml`, for macOS only so far.
+notanib is GPL-3.0-or-later since 2026-12-30 (before that, MIT). What it is made of keeps its own licence, and all of it may be part of such an app: that was checked for every crate on macOS, Windows and Linux, the three fonts (SIL Open Font License), and the icon, signs and themes, which are our own. A crate that is only under GPL-2.0, or under Apache-1.1 or a licence with a limit on use, can't come in.
+
+Everything it links to is permissive, apart from two small MPL-2.0 crates: `option-ext`, and `dwrote` on Windows. MPL-2.0 covers changes to their own files, and we make none. Neither says that it can't be combined with the GPL. A third, `cbindgen`, is used only while building. CI checks this, known security problems and where crates come from with `cargo-deny`, by the rules in `deny.toml`, for macOS only so far.
 
 Downloads must include the notices of what they contain, GPUI's Apache-2.0 licence among them. **The bundle script doesn't do that yet**, so don't hand out its builds. It is in [the roadmap](ROADMAP.md#phase-9-public-beta).
 

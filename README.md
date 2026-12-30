@@ -128,4 +128,6 @@ Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from you
 
 ## Licence
 
-[MIT](LICENSE). GPUI is Apache-2.0; see [Dependencies](docs/DEPENDENCIES.md#licences).
+Copyright © 2026 the notanib contributors. Free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version. Whoever passes on a changed notanib has to share its source under the same licence. It comes with no warranty.
+
+The fonts and components keep their own licences. GPUI is Apache-2.0; see [Dependencies](docs/DEPENDENCIES.md#licences).

@@ -25,4 +25,4 @@ NOTANIB_HOME=/tmp/notanib cargo run -- path/to/sample/notes
 
 If it could affect speed, measure before and after ([how](docs/PERFORMANCE.md)). A new dependency needs a reason and an entry in [DEPENDENCIES](docs/DEPENDENCIES.md).
 
-Don't bring in code, designs or assets from other editors. Contributions are under the [MIT licence](LICENSE).
+Don't bring in code, designs or assets from other editors. Contributions are under [GPL-3.0-or-later](LICENSE), as notanib is.
