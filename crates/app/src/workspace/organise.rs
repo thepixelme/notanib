@@ -89,6 +89,7 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 this.library = library.clone();
                 this.library_read = true;
+                this.outline.stale = true;
                 this.relist();
                 let filtered = this.state.view == View::Timeline && this.search.is_none();
                 if filtered && this.listed.is_empty() && this.state.shown != Shown::All {

@@ -330,9 +330,7 @@ impl Workspace {
     }
 
     fn bar_room(&self, window: &Window) -> f32 {
-        // A list that lies over the page lies over the bar too.
-        let beside = !self.narrow && self.folder.is_some() && self.list_shown();
-        f32::from(window.viewport_size().width) - if beside { self.width } else { 0. }
+        self.room_for_pages(window)
     }
 
     /// The tools the bar has no room for, with the group each is in.

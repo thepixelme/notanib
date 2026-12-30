@@ -211,7 +211,7 @@ The window has three parts: a row at the top, the list and the page. Thin lines 
 
 | | |
 | --- | --- |
-| Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. The button for the list beside the window's own, the open book for a second page, the gear for Settings, *Aa* and Focus at the right |
+| Top row | 50 high, and empty in the middle: nothing there takes attention, and the window is moved by it. Left arranges the window: the button for the list, the open book for a second page, and the gear for Settings, only while the list is hidden. Right is about the note: outline and backlinks, *Aa* and Focus |
 | List | 324 wide until its edge is dragged, under a head of 108 with search, a new note and the three views as index tabs. With side tabs they are a strip of 36 at its left |
 | Page | The text starts 72 from the list in a window of 1200, and nearer in a narrow one |
 | Ribbon | Hangs from the top row, 24 wide and 72 long, 18 from the list |
@@ -291,7 +291,7 @@ A new note goes into the highlighted folder, or the open note's, when Folders is
 
 ### Settings
 
-Added 2026-12-28, after the owner tried Phase 6. A gear stands left of *Aa*, where it moves nothing in the pictures, and goes with the rest in Focus. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
+Added 2026-12-28, after the owner tried Phase 6. *Settings*, with a gear, is a row of 50 under the notes, whatever the list shows (the owner, 2026-12-30: too many buttons at the top right). While the list is hidden the gear is in the top row, after the open book. It, ⌘, and the menu open one screen in place of the list and the page. Done or Esc goes back.
 
 It is laid out like a page of contents, as the notes are (the owner, 2026-12-29, from mock-ups). What there are settings for is on the left, on the list's ground, with a stroke of the accent beside the chosen one. The settings are on a page beside it, each a row with its name on the left and what it is set with on the right. There are six parts, in the owner's order (2026-12-30), with the newest before the last: **General**, **Appearance**, **Editing**, **Templates**, **Version History** and **Shortcuts**. It opens on the first.
 
@@ -317,7 +317,7 @@ It is laid out like a page of contents, as the notes are (the owner, 2026-12-29,
 
 ### Where the app differs from the pictures
 
-- There is a gear in the top row. The pictures had Settings in the menu only.
+- There is a row for Settings under the notes. The pictures had Settings in the menu only.
 - The ribbon is 24 wide, not 16, and hangs 23 from the list, not 24 (the owner, 2026-12-29).
 - There is no wordmark in the top row (the owner, 2026-12-29). It did nothing there but take up space and attention.
 - Focus has a sign in place of the words *Exit Focus* (the owner, 2026-12-29).
@@ -382,6 +382,16 @@ A card over whatever is on screen, 640 wide and 14% down (the owner, 2026-12-30,
 - **Save** is filled with the ribbon's colour, darkened until white is clear on it, and faint until there is something to save. *Close* is a quiet word at the left.
 - **In the menu bar**, the nib alone, with a slit wide enough to see at that size. In a ribbon it couldn't be made out (the owner, 2026-12-30). The system colours it.
 
+### Outline and backlinks
+
+*Right panel*, chosen by the owner on 2026-12-30. 290 wide, on the list's ground, with a line on its left.
+
+- **The headings**, each under its own one step further in. The one being read has the stroke: the heading over the caret, or after scrolling away from it, the last one that came within 150 of the top. They are read again when nothing was typed for 0.18 seconds.
+- **The backlinks**: the notes with a link here, one entry each, with the sentence around the first link in it and the link's words in ink.
+- A press on a heading goes there, 40 from the top, with the caret at its end. A press on a backlink opens its note, and with ⌘ beside this one.
+- **Room.** It stands beside the pages if each keeps 440. Otherwise it lies over them, with a shadow. With two notes open the list of notes makes room for it, and bringing the list back closes it. In a narrow window only one of the two is open, and choosing something closes it. It is remembered, but the app doesn't open with it over the page. Focus and Version History don't have it.
+- **Keyboard.** *Outline and Backlinks* is in the View menu and the command palette, and comes without keys. It opens it with the keyboard on the current heading. ↑ and ↓ move, Return goes there, ⌘Return opens a backlink beside, Esc is back in the writing. The same command again closes it.
+
 ### What moves
 
 Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
@@ -431,6 +441,10 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | A question before deleting | Rises a little, as what is behind it dims | 140 ms |
 | Menus, and the panel ⌘P opens | Come down a few points, or up from the formatting bar, and cover what is under them early | 130 and 140 ms |
 | The right-click menu, and the menus beside it | Come a few points out of where they belong. One fades as the next comes | 130 ms |
+| The outline and backlinks | Slide in from the right edge, and the page makes room. With two notes open the list goes as they come | 200 ms |
+| The gear in the top row | Comes up 5 points as the list goes, and leaves as it returns | 160 ms |
+| The heading being read | Its stroke grows out of its middle, and its words go over to the ink | 200 ms |
+| Going to a heading | The page glides there, from no further than a page and a half away. The heading's tint fades | 260 ms and 1.8 s |
 | The Find and link bars | Uncovered from the top row, and the page makes room | 180 ms |
 | Messages, search results, an empty list or page | Fade, and what is below makes room | 180 ms |
 | Writing statistics | They fade at the first key, and are back, counted again, once nothing was typed for 0.9 seconds. They ride on the formatting bar | 180 ms |

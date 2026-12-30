@@ -83,14 +83,15 @@ pub fn bind(cx: &mut App) {
     ready::follow_shortcuts(cx);
 }
 
-/// In a Quick Note and in the list, where few commands mean anything. A
+/// In a Quick Note, in the list and in the outline, where few commands mean anything. A
 /// command may have the same keys everywhere else.
-fn in_small_places() -> [KeyBinding; 13] {
+fn in_small_places() -> [KeyBinding; 14] {
     const SLIP: Option<&str> = Some("Slip");
     const WORDS: Option<&str> = Some("Slip > Editor");
     const BY_RETURN: Option<&str> = Some("SavedByReturn > Editor");
     [
         KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("List")),
+        KeyBinding::new(main_key!("enter"), OpenRowBeside, Some("Outline")),
         KeyBinding::new("escape", CloseSlip, SLIP),
         KeyBinding::new(main_key!("w"), CloseSlip, SLIP),
         KeyBinding::new(main_key!("enter"), KeepQuickNote, SLIP),
@@ -128,6 +129,7 @@ pub fn fixed() -> Vec<KeyBinding> {
     const OPTIONS: Option<&str> = Some("Options");
     const VERSIONS: Option<&str> = Some("Versions");
     const QUESTION: Option<&str> = Some("Question");
+    const OUTLINE: Option<&str> = Some("Outline");
     const CARD: Option<&str> = Some("LinkCard");
     let mut all = vec![
         KeyBinding::new("up", PreviousNote, VERSIONS),
@@ -137,6 +139,13 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("home", FirstNote, VERSIONS),
         KeyBinding::new("end", LastNote, VERSIONS),
         KeyBinding::new("enter", ReadVersion, VERSIONS),
+        KeyBinding::new("up", PreviousNote, OUTLINE),
+        KeyBinding::new("down", NextNote, OUTLINE),
+        KeyBinding::new("pageup", PreviousNotes, OUTLINE),
+        KeyBinding::new("pagedown", NextNotes, OUTLINE),
+        KeyBinding::new("home", FirstNote, OUTLINE),
+        KeyBinding::new("end", LastNote, OUTLINE),
+        KeyBinding::new("enter", OpenRow, OUTLINE),
         KeyBinding::new("escape", CloseCard, CARD),
         KeyBinding::new("escape", AnswerNo, QUESTION),
         KeyBinding::new("tab", NextAnswer, QUESTION),
@@ -474,6 +483,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Show or Hide Notes", ToggleSidebar),
             MenuItem::action("Reset Sidebar Width", ResetSidebar),
+            MenuItem::action("Outline and Backlinks", ToggleOutline).checked(state.outline),
             MenuItem::action("Go to Notes", GoToList),
             MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Find a Note\u{2026}", FindNote),

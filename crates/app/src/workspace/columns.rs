@@ -440,9 +440,7 @@ impl Workspace {
     }
 
     fn room(&self, window: &Window) -> f32 {
-        let whole = f32::from(window.viewport_size().width);
-        let beside = !self.narrow && self.folder.is_some() && self.list_shown();
-        whole - if beside { self.width } else { 0. }
+        self.room_for_pages(window)
     }
 
     /// Sends the pages to where they belong by now.

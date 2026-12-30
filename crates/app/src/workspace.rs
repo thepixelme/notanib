@@ -52,6 +52,7 @@ mod moves;
 mod options;
 mod order;
 mod organise;
+mod outline;
 mod pages;
 mod pictures;
 mod question;
@@ -94,6 +95,7 @@ actions!(
         FocusNext,
         FocusPrevious,
         ToggleSidebar,
+        ToggleOutline,
         ResetSidebar,
         ZoomIn,
         ZoomOut,
@@ -503,6 +505,9 @@ pub struct Workspace {
     narrow: bool,
     /// The writer asked for the list anyway.
     list_over: bool,
+    outline: outline::Outline,
+    /// The way to the settings in the top row, while the list isn't there.
+    gears: There<()>,
     /// Something to say that isn't about saving the open note.
     message: Option<(About, SharedString)>,
     /// The settings screen, while it is open.
@@ -679,6 +684,8 @@ impl Workspace {
             renaming: None,
             narrow: false,
             list_over: false,
+            outline: outline::Outline::new(cx),
+            gears: There::default(),
             message,
             screen: None,
             kept: Vec::new(),
@@ -1528,6 +1535,7 @@ impl Workspace {
             self.set_quiet(false, cx);
             if !self.narrow {
                 self.state.sidebar_hidden = false;
+                self.state.outline &= !self.list_gives_way();
             }
             self.start_renaming(path, window, cx);
         }
@@ -2154,6 +2162,7 @@ impl Render for Workspace {
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
         self.keep_context_menu(window, cx);
         self.follow_links(window, cx);
+        self.keep_outline(window, cx);
         self.now = self.set_moving(window, cx);
         self.set_columns(window, cx);
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
@@ -2193,7 +2202,7 @@ impl Render for Workspace {
         let links = self.draw_links(theme, window, cx);
         let context = self.context_menu(theme, window, cx);
         let question = self.question(theme, window, cx);
-        el.child(self.title_bar(theme, cx))
+        el.child(self.title_bar(theme, window, cx))
             .child(
                 div()
                     .relative()
@@ -2271,6 +2280,8 @@ impl Workspace {
         let edge = (self.folder.is_some() && self.list_shown()).then(|| self.edge(out, cx));
         let (bar, menu) = self.format_bar(theme, window, cx).unzip();
         let whole = if self.narrow { whole } else { whole - out };
+        let whole = whole - window.pixel_snap(px(outline::WIDE * now.outline_room));
+        let outline = self.draw_outline(theme, window, cx);
         let count = self.statistics_at_foot(f32::from(whole), theme, window, cx);
         let at = self.state.open.at();
         let (over, mut news) = match (notice, side) {
@@ -2303,6 +2314,12 @@ impl Workspace {
                     .children(count)
                     .children(menu.flatten()),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .w(window.pixel_snap(px(outline::WIDE * now.outline_room))),
+            )
+            .children(outline)
             .children(list_over)
             .children(edge);
         unless(self.screen.is_none(), el)
@@ -2321,6 +2338,7 @@ impl Workspace {
             }))
             .on_action(cx.listener(Self::remove_link))
             .on_action(cx.listener(Self::go_back))
+            .on_action(cx.listener(Self::toggle_outline))
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::new_note))
             .on_action(cx.listener(Self::new_from_template))
@@ -2454,13 +2472,16 @@ impl Workspace {
     }
 
     fn list_shown(&self) -> bool {
-        if self.quiet {
-            false
-        } else if self.narrow {
+        !self.quiet && self.list_is_out()
+    }
+
+    /// The same, whether or not Focus has taken it away for now.
+    fn list_is_out(&self) -> bool {
+        if self.narrow {
             // A name is changed in the list.
             self.list_over || self.renaming.is_some()
         } else {
-            !self.state.sidebar_hidden
+            !self.state.sidebar_hidden && !self.list_gives_way()
         }
     }
 
@@ -2817,6 +2838,8 @@ mod keys_tests;
 #[cfg(test)]
 #[path = "workspace/links_tests.rs"]
 mod links_tests;
+#[cfg(test)]
+mod outline_tests;
 #[cfg(test)]
 mod settings_tests;
 

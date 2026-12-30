@@ -3,7 +3,7 @@
 
 use super::found::FoundPast;
 use super::rows::{Face, Passing, Sign, moved, stroke};
-use super::title_bar::{press, tip};
+use super::title_bar::{press, tip, tip_for};
 use super::*;
 use crate::config::View;
 use crate::dates;
@@ -20,6 +20,7 @@ pub(super) const LEFT: f32 = 22.67;
 pub(super) const RIGHT: f32 = 23.;
 pub(super) const ROW: f32 = 53.;
 const BRANCH: f32 = 39.;
+const SETTINGS_ROW: f32 = 50.;
 /// How much further in what is in a folder starts.
 const STEP: f32 = 16.;
 /// More notes than anyone reads through. Another word finds it sooner.
@@ -40,7 +41,7 @@ pub(super) struct Search {
     /// Return was pressed before the search was over.
     open_when_found: bool,
     /// The list was away, or the writer in Focus, and will be again.
-    before: (bool, bool, bool),
+    before: (bool, bool, bool, bool),
 }
 
 type Hit = (PathBuf, Option<Range<usize>>);
@@ -204,7 +205,10 @@ impl Workspace {
         self.set_quiet(false, cx);
         if self.narrow {
             self.list_over = true;
+            // Both would lie over the page.
+            self.state.outline = false;
         } else {
+            self.state.outline &= !self.list_gives_way();
             self.state.sidebar_hidden = false;
         }
     }
@@ -444,8 +448,9 @@ impl Workspace {
         (field, follows)
     }
 
-    pub(super) fn layout(&self) -> (bool, bool, bool) {
-        (self.state.sidebar_hidden, self.list_over, self.quiet)
+    pub(super) fn layout(&self) -> (bool, bool, bool, bool) {
+        let hidden = self.state.sidebar_hidden;
+        (hidden, self.list_over, self.quiet, self.state.outline)
     }
 
     fn start_search(&mut self, cx: &mut Context<Self>) {
@@ -599,9 +604,10 @@ impl Workspace {
         let Some(search) = self.drop_search(cx) else {
             return;
         };
-        let (hidden, over, quiet) = search.before;
+        let (hidden, over, quiet, outline) = search.before;
         self.state.sidebar_hidden = hidden;
         self.list_over = over;
+        self.state.outline = outline;
         self.set_quiet(quiet, cx);
         self.relist();
         if let Some(path) = self.current() {
@@ -658,7 +664,8 @@ impl Workspace {
             .left(px(14. * (1. - turned)))
             .flex()
             .flex_col()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .when(turned < 1., |el| el.opacity(turned))
             .children(inside)
             .children(down);
@@ -679,7 +686,36 @@ impl Workspace {
             .text_color(theme.ink)
             .overflow_hidden()
             .child(inside)
+            .child(Self::settings_row(theme, cx))
             .into_any_element()
+    }
+
+    /// Under the notes, whatever the list shows.
+    fn settings_row(theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(SETTINGS_ROW))
+            .pl(px(11.))
+            .border_t_1()
+            .border_color(theme.line)
+            .text_size(px(16.))
+            .line_height(px(24.))
+            .child(
+                press("settings-row", "Settings", theme)
+                    .h(px(33.))
+                    .pl(px(11.))
+                    .pr(px(13.))
+                    .gap(px(9.))
+                    .text_color(theme.soft)
+                    .tooltip(tip_for("Settings", OpenSettings, theme))
+                    .child(icon(&icons::SETTINGS, theme.soft))
+                    .child("Settings")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings(&OpenSettings, window, cx);
+                    })),
+            )
     }
 
     /// The search, and a sign for a new note.

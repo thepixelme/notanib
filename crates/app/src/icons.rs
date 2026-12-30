@@ -34,6 +34,7 @@ icon!(SEARCH, 16 x 16, "1.2", r#"<circle cx="6.5" cy="6.5" r="5.9"/><path d="M10
 // Two arrows that meet, as systems have it for leaving the full screen.
 icon!(LEAVE, 16 x 16, "1.2", r#"<path d="M0.9 0.9l5.6 5.6M6.5 2.2v4.3H2.2M15.1 15.1L9.5 9.5M9.5 13.8V9.5h4.3"/>"#);
 icon!(BOOK, 18 x 16, "1.15", r#"<path d="M9 2.700v12M9 2.700C7 1.500 4 1.500 1.500 2.200v12c2.500-.7 5.500-.7 7.500.500 2-1.200 5-1.200 7.500-.500v-12C14 1.500 11 1.500 9 2.700z"/>"#);
+icon!(OUTLINE, 18 x 14, "1.2", r#"<path d="M4.500 1.600h12.700M8 7h9.200M8 12.400h9.200M1.200 1.600h.01M4.500 7h.01M4.500 12.400h.01"/>"#);
 icon!(PLUS, 14 x 14, "1.2", r#"<path d="M7 0.6v12.8M0.6 7h12.8"/>"#);
 icon!(CROSS, 10 x 10, "1.1", r#"<path d="M0.6 0.6l8.8 8.8M9.4 0.6l-8.8 8.8"/>"#);
 icon!(CHECK, 14 x 10, "1.2", r#"<path d="M0.7 5.4l4.3 3.9L13.3 0.7"/>"#);

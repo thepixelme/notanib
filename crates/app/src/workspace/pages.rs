@@ -602,6 +602,8 @@ impl Workspace {
                     this.follow_link(editor, link, *beside, false, window, cx);
                 }
                 EditorEvent::Scrolled => this.close_card(cx),
+                EditorEvent::Reading if this.outline_shown() => cx.notify(),
+                EditorEvent::Reading => {}
             },
         );
         // The keyboard may come to it without the mouse.

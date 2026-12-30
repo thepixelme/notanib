@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::motion::{self, Moving};
+use gpui::Pixels;
 
 /// How much of the note shows in the first frame after it was chosen. From
 /// nothing, going through notes quickly would be a row of blank pages.
@@ -11,6 +12,12 @@ const FAINT: f32 = 0.25;
 pub(super) struct Moves {
     /// Out from the binding: 0 is away, 1 all there.
     list: Moving,
+    /// The outline, from the window's right edge.
+    outline: Moving,
+    /// How much of its width it has from the page. Over it, none.
+    outline_room: Moving,
+    /// The window's width in the last frame.
+    whole: Pixels,
     /// The list's width, where 1 is ours.
     width: Moving,
     /// Into Focus.
@@ -56,6 +63,8 @@ struct Before {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Now {
     pub list: f32,
+    pub outline: f32,
+    pub outline_room: f32,
     pub width: f32,
     pub quiet: f32,
     pub page: f32,
@@ -72,6 +81,9 @@ impl Default for Moves {
     fn default() -> Self {
         Self {
             list: Moving::at(0.),
+            outline: Moving::at(0.),
+            outline_room: Moving::at(0.),
+            whole: px(0.),
             width: Moving::at(1.),
             quiet: Moving::at(0.),
             page: Moving::at(1.),
@@ -104,6 +116,15 @@ impl Moves {
         }
     }
 
+    /// Before the first frame of all.
+    pub fn not_begun(&self) -> bool {
+        self.before.is_none()
+    }
+
+    pub fn outline_gone(&self) -> bool {
+        self.outline.goal() == 0. && !self.outline.is_moving()
+    }
+
     /// The page on the left is the one on the right from now on.
     pub fn swap_sides(&mut self) {
         self.ribbon.swap(0, 1);
@@ -119,6 +140,9 @@ impl Workspace {
     /// Sends everything to where it belongs by now.
     pub(super) fn set_moving(&mut self, window: &Window, cx: &App) -> Now {
         let list = part(self.folder.is_some() && self.list_shown());
+        let outline = part(self.outline_shown());
+        let outline_room = part(self.outline_shown() && !self.outline_over(window));
+        let whole = window.viewport_size().width;
         let bar = part(self.bar_wanted(cx));
         // In Focus the place is kept, so that the bar neither moves the page nor
         // covers a word when it comes.
@@ -153,6 +177,8 @@ impl Workspace {
             // The window opens with everything in its place.
             None => {
                 moves.list.jump(list);
+                moves.outline.jump(outline);
+                moves.outline_room.jump(outline_room);
                 moves.quiet.jump(quiet);
                 for (moving, ribbon) in moves.ribbon.iter_mut().zip(ribbon) {
                     moving.jump(ribbon);
@@ -180,6 +206,13 @@ impl Workspace {
                     motion::LIST
                 };
                 moves.list.go(list, feel, cx);
+                moves.outline.go(outline, feel, cx);
+                if moves.whole != whole {
+                    // The same, when it no longer has the room, or has it again.
+                    moves.outline_room.jump(outline_room);
+                } else {
+                    moves.outline_room.go(outline_room, feel, cx);
+                }
                 moves.quiet.go(quiet, motion::FOCUS, cx);
                 moves.bar.go(bar, motion::PANEL, cx);
                 let feel = if with_focus {
@@ -206,8 +239,11 @@ impl Workspace {
         let screen = part(self.screen.is_some());
         moves.screen.go(screen, motion::SCREEN, cx);
         moves.before = Some(now);
+        moves.whole = whole;
         Now {
             list: moves.list.now(window, cx),
+            outline: moves.outline.now(window, cx),
+            outline_room: moves.outline_room.now(window, cx),
             width: if moves.width.is_moving() {
                 moves.width.now(window, cx) * SIDEBAR_WIDTH
             } else {

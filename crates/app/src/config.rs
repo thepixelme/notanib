@@ -596,6 +596,8 @@ pub struct State {
     /// How much of the room for two pages the left one has. None is half.
     pub page_share: Option<f32>,
     pub sidebar_hidden: bool,
+    /// The outline and backlinks, on the right of the page.
+    pub outline: bool,
     /// None is ours.
     pub sidebar_width: Option<f32>,
     /// The last choice between Markdown and the words as they are meant to

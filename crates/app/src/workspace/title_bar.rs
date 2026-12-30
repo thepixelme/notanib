@@ -31,8 +31,9 @@ const REACH_UNDER_TAIL: f32 = 12.;
 
 impl Workspace {
     pub(super) fn title_bar(
-        &self,
+        &mut self,
         theme: Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let settings = self.screen.is_some();
@@ -47,6 +48,9 @@ impl Workspace {
         let done = (self.now.screen * 2. - 1.).clamp(0., 1.);
         let (loud, way_out) = (not_quiet.min(under), way_out.min(under));
         let quiet = self.quiet;
+        // Without the list, the way to the settings that is under it is up here.
+        let gear = (!open || !self.list_is_out()).then_some(());
+        let gear = self.gears.follow(gear, motion::SEARCH, window, cx);
         div()
             .id("title-bar")
             .relative()
@@ -72,21 +76,49 @@ impl Workspace {
                     window.start_window_move();
                 }
             })
-            .child(div().when(open && loud > 0., |el| {
-                let says = if self.list_shown() {
-                    "Hide the notes"
-                } else {
-                    "Show the notes"
-                };
-                let el = el.opacity(loud);
-                let button = press("sidebar-button", says, theme)
-                    .tooltip(tip_for(says, ToggleSidebar, theme))
-                    .child(icon(&icons::SIDEBAR, theme.ink))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_sidebar(&ToggleSidebar, window, cx);
-                    }));
-                el.child(unless(!settings, button))
-            }))
+            .child(unless(
+                !settings,
+                div()
+                    .id("places")
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .opacity(loud)
+                    .when(open && loud > 0., |el| {
+                        let says = if self.list_shown() {
+                            "Hide the notes"
+                        } else {
+                            "Show the notes"
+                        };
+                        el.child(
+                            press("sidebar-button", says, theme)
+                                .tooltip(tip_for(says, ToggleSidebar, theme))
+                                .child(icon(&icons::SIDEBAR, theme.ink))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_sidebar(&ToggleSidebar, window, cx);
+                                })),
+                        )
+                    })
+                    .when(self.note.is_some() && loud > 0., |el| {
+                        el.child(self.pages_button(theme, cx))
+                    })
+                    .when(loud > 0., |el| {
+                        el.children(gear.map(|((), part, live)| {
+                            let gear = press("settings-button", "Settings", theme)
+                                .tooltip(tip_for("Settings", OpenSettings, theme))
+                                .child(icon(&icons::SETTINGS, theme.ink))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_settings(&OpenSettings, window, cx);
+                                }));
+                            let gear = div()
+                                .relative()
+                                .top(px(5. * (1. - part)))
+                                .when(part < 1., |el| el.opacity(solid(part, live)))
+                                .child(gear);
+                            unless(live, gear)
+                        }))
+                    }),
+            ))
             .child(unless(
                 !settings,
                 div()
@@ -96,17 +128,7 @@ impl Workspace {
                     .gap(px(3.))
                     .opacity(loud)
                     .when(self.note.is_some() && loud > 0., |el| {
-                        el.child(self.pages_button(theme, cx))
-                    })
-                    .when(loud > 0., |el| {
-                        el.child(
-                            press("settings-button", "Settings", theme)
-                                .tooltip(tip_for("Settings", OpenSettings, theme))
-                                .child(icon(&icons::SETTINGS, theme.ink))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_settings(&OpenSettings, window, cx);
-                                })),
-                        )
+                        el.child(self.outline_button(theme, cx))
                     })
                     .when(open && loud > 0., |el| {
                         el.child(
@@ -326,10 +348,14 @@ impl Workspace {
         if self.drop_search(cx).is_some() {
             self.relist();
         }
-        if self.quiet {
+        if self.quiet || self.list_gives_way() {
             self.bring_list(cx);
         } else if self.narrow {
-            self.list_over = !self.list_over;
+            if self.list_over {
+                self.list_over = false;
+            } else {
+                self.bring_list(cx);
+            }
         } else {
             self.state.sidebar_hidden = !self.state.sidebar_hidden;
         }

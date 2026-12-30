@@ -349,6 +349,7 @@ impl Element for EditorElement {
     ) -> Prepaint {
         let mut prepaint = self.editor.update(cx, |editor, cx| {
             editor.follow_landed(window, cx);
+            editor.follow_flash(window, cx);
             editor.air_now = editor.air.now(window, cx);
             editor.follow_tick(window, cx);
             editor.follow_pictures(window, cx);
@@ -419,6 +420,10 @@ impl Element for EditorElement {
             editor.read_pictures(window, cx);
             let lit = lit_bounds(editor, &frame);
             let (tinted, landed) = tinted_bounds(editor, &frame);
+            let landed = match &editor.flash {
+                Some(flash) => (words_bounds(&flash.range, &frame), flash.now),
+                None => landed,
+            };
             let fields = field_bounds(editor, &frame);
             let tip = (!editor.tip.is_empty()).then(|| shaper.tip(&editor.tip, window));
             let links = editor.links_on(&frame);
@@ -439,6 +444,7 @@ impl Element for EditorElement {
                 .then(|| editor.buffer.line_of(editor.selection.head))
                 .filter(|_| !editor.is_past());
             *editor.frame.borrow_mut() = Some(frame.clone());
+            editor.tell_reading(cx);
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
             let boxes = frame
                 .boxes()

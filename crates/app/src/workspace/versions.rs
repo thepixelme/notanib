@@ -108,7 +108,7 @@ pub(super) struct Versions {
     reading: Option<Task<()>>,
     making: Option<Task<()>>,
     /// The list was away, and will be again.
-    before: (bool, bool, bool),
+    before: (bool, bool, bool, bool),
 }
 
 /// What Undo takes back.
@@ -256,9 +256,10 @@ impl Workspace {
         let Some(versions) = self.drop_versions(window, cx) else {
             return;
         };
-        let (hidden, over, quiet) = versions.before;
+        let (hidden, over, quiet, outline) = versions.before;
         self.state.sidebar_hidden = hidden;
         self.list_over = over;
+        self.state.outline = outline;
         self.set_quiet(quiet, cx);
         if self.search.is_some() {
             window.focus(&self.search_field.focus_handle(cx), cx);

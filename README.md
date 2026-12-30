@@ -27,6 +27,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Starts a blank note, or one from [a template](docs/TEMPLATES.md): a journal page, a meeting, a project or your own. An empty note can still take a template.
 - Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` on a Mac, and waits in the menu bar when its window is closed.
 - Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
+- Shows the outline of a note on the right, and under it the notes that link to it. Press a heading to go there.
 - Keeps what notes used to say in [Version History](docs/HISTORY.md), on your own computer. Compare a version with the note, and bring back one paragraph or all of it.
 - [Links notes to each other](docs/LINKS.md): type `[[` and choose one. The links follow when a note is renamed or moved.
 - Moves notes between folders and to the system's trash, and puts them back.
@@ -108,7 +109,7 @@ A right-click in the text opens a menu for what is under the pointer: cut, copy 
 
 Pasting brings in only the words. *Paste and Match Style*, in that menu and in Edit, keeps headings, bold, lists and links too, in your note's own fonts. Settings can make that the usual way.
 
-The gear at the top of the window opens Settings. *General* can open notanib when your Mac starts, which it doesn't until you ask. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and what the foot of the page shows of its writing statistics: how many words, how many characters, how hard it is to read (in English), or any of these together. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
+Settings are under your notes, and at the top of the window while the notes are hidden. *General* can open notanib when your Mac starts, which it doesn't until you ask. *Appearance* has the theme, light or dark or as your computer is, where the tabs of the list are, the font, the size of the text, the space between lines and how long a line gets. *Editing* has what Paste does, and what the foot of the page shows of its writing statistics: how many words, how many characters, how hard it is to read (in English), or any of these together. *Shortcuts* lists every shortcut. To change one, press its command and then the new keys. If another command has them, it says so first. They are in [a file you can share](docs/SHORTCUTS.md). Every change shows at once, and one press brings back the original settings. Someone who wants to can [make a theme](docs/THEMES.md), or keep the settings [by hand in a text file](docs/ARCHITECTURE.md#where-things-are-kept).
 
 ## Build it
 

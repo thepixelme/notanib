@@ -32,5 +32,6 @@ A note that is open is changed through its editor, so it is one step for ⌘Z th
 - **A pointer that rests on a link** for 0.42 seconds shows a card: the note's name, how it begins, *Open* and *Open Beside*. It goes when the pointer leaves it, when the page scrolls or when anything is typed.
 - **A link to nothing** shows a card at once when it is pressed. It can create the note, link another one, or remove the link and keep its words. If the note was just moved to the trash, it can be put back.
 - **From the keyboard:** *Open Link*, *Open Link Beside* and *Go Back* are in the menus and the command palette. They come without keys, and can be given some. *Go Back* returns through the last 50 notes that a link was followed from.
+- **What links here** is in the panel on the right, under the outline. [How it works](DESIGN.md#outline-and-backlinks).
 
 **Known limit:** only the note that was moved to the trash last, since the app was opened, is known to be there. Of any other the card says that it no longer exists.

@@ -152,6 +152,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("next-tab", "Next Tab", "", Notes, Note, NextTab, ["main+shift+]"]),
         command!("previous-tab", "Previous Tab", "", Notes, Note, PreviousTab, ["main+shift+["]),
         command!("toggle-sidebar", "Toggle Sidebar", "show or hide notes list", Notes, Folder, ToggleSidebar, ["main+\\"]),
+        command!("outline", "Outline and Backlinks", "headings contents links here panel", Notes, Note, ToggleOutline, []),
         command!("toggle-formatting-bar", "Toggle Formatting Bar", "show or hide tools", Notes, Folder, ToggleFormatBar, ["main+shift+b"]),
         command!("toggle-markdown", "Toggle Markdown", "show source plain text", Notes, Folder, ToggleSource, ["main+/"]),
         command!("show-timeline", "Show Timeline", "view tab dates", Notes, Folder, ShowTimeline, ["main+2"]),

@@ -14,6 +14,7 @@ mod links;
 mod part;
 mod past;
 mod picture;
+mod reading;
 #[cfg(test)]
 mod tests;
 
@@ -179,6 +180,8 @@ pub enum EditorEvent {
     },
     /// The page moved under the pointer.
     Scrolled,
+    /// Scrolling came to another line.
+    Reading,
 }
 
 /// The top of the view: a line, and how far down that line the view starts.
@@ -366,7 +369,6 @@ pub struct Editor {
     /// The note's version after a kill. Another right after adds to it.
     killed: Option<u64>,
     finding: Option<find::Find>,
-    /// It is an earlier version, which nobody writes in.
     /// The notes that links lead to.
     around: Option<Around>,
     /// The link under the pointer, the one something is open about, and the one
@@ -376,6 +378,13 @@ pub struct Editor {
     pressed_link: Option<NoteLink>,
     /// How strong the line is under each.
     lines: Few<Range<usize>>,
+    /// Where the caret was when the page was last scrolled away from it.
+    scrolled_from: Option<usize>,
+    /// What was being read in the last frame.
+    reading: usize,
+    glide: Option<reading::Glide>,
+    flash: Option<reading::Flash>,
+    /// It is an earlier version, which nobody writes in.
     past: Option<past::Past>,
     frame: Rc<RefCell<Option<Rc<Frame>>>>,
     focus: FocusHandle,
@@ -547,6 +556,10 @@ impl Editor {
             marked_link: None,
             pressed_link: None,
             lines: Few::default(),
+            scrolled_from: None,
+            reading: 0,
+            glide: None,
+            flash: None,
             past: None,
             frame: Rc::default(),
             focus,
@@ -1492,6 +1505,8 @@ impl Editor {
 
     fn scroll_to(&mut self, line: usize, offset: Pixels, cx: &mut Context<Self>) {
         self.scroll = Scroll { line, offset };
+        self.scrolled_from = Some(self.selection.head);
+        self.glide = None;
         self.reveal = None;
         self.hold = None;
         self.show_scrollbar(cx);
@@ -1581,6 +1596,7 @@ impl Editor {
         }
         self.top_margin = top_margin;
         self.hold_still(shaper, window);
+        self.glide_on(shaper, view, top_margin, &height, window, cx);
         let is_led = led.is_some();
         self.scroll = self.settle(led.unwrap_or(self.scroll), top_margin, &height);
 

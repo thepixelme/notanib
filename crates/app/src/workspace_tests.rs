@@ -805,11 +805,16 @@ fn the_keyboard_reaches_the_list_and_comes_back(cx: &mut TestAppContext) {
     // wouldn't turn words into code behind the writer's back.
     cx.dispatch_action(ToggleSource);
     cx.simulate_keystrokes("ctrl-shift-tab");
+    // Settings, under the notes.
+    assert_eq!(keyboard(&desk, cx), "new");
+    cx.simulate_keystrokes("shift-tab");
     assert_eq!(keyboard(&desk, cx), "list");
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(keyboard(&desk, cx), "new");
     cx.simulate_keystrokes("tab");
     assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard(&desk, cx), "new");
     cx.simulate_keystrokes("tab");
     assert_eq!(keyboard(&desk, cx), "page");
     cx.simulate_keystrokes("shift-tab tab");
