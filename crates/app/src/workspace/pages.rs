@@ -571,6 +571,7 @@ impl Workspace {
         // Its pictures are beside it.
         let folder = path.parent().map(Path::to_owned);
         editor.set_folder(folder, self.folder.clone(), cx);
+        editor.set_around(self.around(path), cx);
     }
 
     fn follow(
@@ -579,18 +580,30 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> [Subscription; 2] {
-        let edits = cx.subscribe(editor, |this, editor, event, cx| match event {
-            EditorEvent::Edited => {
-                this.on_editor(&editor, |this| {
-                    this.show_all();
-                    this.schedule_save(cx);
-                });
-            }
-            EditorEvent::Found | EditorEvent::Styled => cx.notify(),
-            EditorEvent::Pictures(pictures) => {
-                this.take_pictures(pictures.clone(), &editor, cx);
-            }
-        });
+        let edits = cx.subscribe_in(
+            editor,
+            window,
+            |this, editor, event, window, cx| match event {
+                EditorEvent::Edited => {
+                    this.on_editor(editor, |this| {
+                        this.show_all();
+                        this.schedule_save(cx);
+                    });
+                    this.ask_for_link(editor, window, cx);
+                }
+                EditorEvent::Found | EditorEvent::Styled => cx.notify(),
+                EditorEvent::Pictures(pictures) => {
+                    this.take_pictures(pictures.clone(), editor, cx);
+                }
+                EditorEvent::Pointed(link) => {
+                    this.link_pointed(editor, link.as_ref(), window, cx);
+                }
+                EditorEvent::Follow { link, beside } => {
+                    this.follow_link(editor, link, *beside, false, window, cx);
+                }
+                EditorEvent::Scrolled => this.close_card(cx),
+            },
+        );
         // The keyboard may come to it without the mouse.
         let id = editor.entity_id();
         let turns = cx.on_focus(&editor.focus_handle(cx), window, move |this, window, cx| {

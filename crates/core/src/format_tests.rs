@@ -485,3 +485,18 @@ fn a_sign_goes_whole() {
     assert_eq!(Desk::new("a <b>b|</b>").backspace().shown(), "a |");
     assert_eq!(typed("<u>a|</u> b", "c"), "<u>ac|</u> b");
 }
+
+#[test]
+fn a_selection_can_start_inside_a_long_mark() {
+    let text = "- **[[b|c]]\n\n| a | b |\n|---|--:|\n| c | d |";
+    let at = text.find("b|c").unwrap();
+    let mut desk = Desk::new(&format!("|{text}"));
+    desk.selection = Selection {
+        anchor: at,
+        head: at + 7,
+    };
+    let change = desk.page().new_line(desk.selection);
+    desk.make(change);
+    desk.buffer.undo();
+    assert_eq!(desk.buffer.rope().to_string(), text);
+}

@@ -120,6 +120,10 @@ impl<T: PartialEq> Few<T> {
         });
     }
 
+    pub fn each(&self) -> impl Iterator<Item = (&T, f32)> {
+        self.0.iter().map(|(it, _, part)| (it, *part))
+    }
+
     /// How much of it that one has.
     pub fn part(&self, is: impl Fn(&T) -> bool) -> f32 {
         let one = self.0.iter().find(|(it, ..)| is(it));

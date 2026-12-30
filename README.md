@@ -28,6 +28,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` on a Mac, and waits in the menu bar when its window is closed.
 - Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
 - Keeps what notes used to say in [Version History](docs/HISTORY.md), on your own computer. Compare a version with the note, and bring back one paragraph or all of it.
+- [Links notes to each other](docs/LINKS.md): type `[[` and choose one. The links follow when a note is renamed or moved.
 - Moves notes between folders and to the system's trash, and puts them back.
 - Hides everything but the page when you press `⇧⌘E`. `Esc` brings it back.
 - Shows one folder, or one `#tag` written in the text, when you ask for it.

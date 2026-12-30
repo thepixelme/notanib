@@ -30,6 +30,10 @@ pub enum Needs {
     Table,
     /// A note that was just moved to the trash.
     Trashed,
+    /// The caret is at one.
+    Link,
+    /// A link was followed.
+    Back,
 }
 
 pub struct Command {
@@ -182,6 +186,9 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
         command!("find-next", "Find Next", "search", Notes, Note, FindNext, []),
         command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, []),
+        command!("open-link", "Open Link", "go to follow note web address", Notes, Link, OpenLink, []),
+        command!("open-link-beside", "Open Link Beside", "go to follow note two pages", Notes, Link, OpenLinkBeside, []),
+        command!("go-back", "Go Back", "previous note link return", Notes, Back, GoBack, []),
         command!("find-selected-words", "Find Selected Words", "search selection", Notes, Words, FindSelection, ["main+e"]),
     ]),
     ("Edit", &[

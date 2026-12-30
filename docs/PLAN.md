@@ -171,7 +171,8 @@ What can be seen of each is drawn as options first, and the owner picks.
 - [x] **Search through time.** [What is found](HISTORY.md#search-through-time), and [how fast](PERFORMANCE.md#what-the-six-features-cost). Previous versions are below the current notes, in one list, chosen by the owner on 2026-12-30. Looked at off screen, in light and dark
 - [ ] **Find and replace.** One at a time, or all with one undo, in both views. [How it works](EDITOR.md#replacing). Tested, also with marks put together at random. Nothing shows it yet
 - [ ] **An outline of the note.** The headings are read. Nothing shows them yet
-- [ ] **Links between notes, and what links here.** [How they work](LINKS.md). Reading them, finding what links to a note, and writing them anew after a move are done and tested. The app doesn't use it yet
+- [x] **Links between notes.** [How they work and what they look like](LINKS.md), chosen by the owner on 2026-12-30. Tests cover the list, pressing, the card, going back, links to nothing, and renaming with its undo. Looked at off screen, in light, dark and a narrow window
+- [ ] **What links here.** Finding it is done and tested. Nothing shows it yet
 - [ ] **Export to PDF.** [Compared](PDF.md). With krilla, approved by the owner on 2026-12-30. One page style, *As written*, and the choices beside the pages
 
 ## Final product testing

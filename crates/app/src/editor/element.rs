@@ -285,6 +285,11 @@ pub struct Prepaint {
     frame: Rc<Frame>,
     hitbox: Hitbox,
     boxes: Vec<Hitbox>,
+    /// Under the links to notes that aren't there.
+    gone: Vec<Bounds<Pixels>>,
+    /// Under the link that the pointer is on, how strong, and whether it is one
+    /// of those.
+    strong: Vec<(Bounds<Pixels>, f32, bool)>,
     selection: Vec<Bounds<Pixels>>,
     /// Words with a colour behind them.
     lit: Vec<Bounds<Pixels>>,
@@ -350,6 +355,8 @@ impl Element for EditorElement {
             let bar = editor.scrollbar_shown || editor.grab.is_some();
             editor.bar.go(if bar { 1. } else { 0. }, motion::HOVER, cx);
             editor.bar_now = editor.bar.now(window, cx);
+            let strong = editor.strong_link();
+            editor.lines.follow(strong, motion::HOVER, window, cx);
             let shaper = Shaper::new(editor, bounds.size, window, cx);
             let view = bounds.size.height;
             editor.place_scroll(&shaper, view, window, cx);
@@ -414,6 +421,19 @@ impl Element for EditorElement {
             let (tinted, landed) = tinted_bounds(editor, &frame);
             let fields = field_bounds(editor, &frame);
             let tip = (!editor.tip.is_empty()).then(|| shaper.tip(&editor.tip, window));
+            let links = editor.links_on(&frame);
+            let foot = shaper.foot(window);
+            let gone = links.iter().filter(|(_, gone)| *gone);
+            let gone = gone.flat_map(|(words, _)| lines_under(words, &frame, foot));
+            let gone = gone.collect();
+            let strong = editor.lines.each().flat_map(|(words, part)| {
+                let gone = links.iter().any(|(it, gone)| it == words && *gone);
+                let lines = lines_under(words, &frame, foot).into_iter();
+                lines.map(move |line| (line, part, gone))
+            });
+            let strong = strong.collect();
+            let words = links.iter().flat_map(|(words, _)| bounds_of(words, &frame));
+            let words: Vec<_> = words.collect();
             let chosen = editor
                 .is_formatted()
                 .then(|| editor.buffer.line_of(editor.selection.head))
@@ -425,10 +445,16 @@ impl Element for EditorElement {
                 .map(|(bounds, _)| {
                     window.insert_hitbox(bounds.dilate(px(5.)), HitboxBehavior::Normal)
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            let links = words
+                .into_iter()
+                .map(|bounds| window.insert_hitbox(bounds, HitboxBehavior::Normal));
+            let boxes = boxes.into_iter().chain(links).collect();
             Prepaint {
                 hitbox,
                 boxes,
+                gone,
+                strong,
                 frame,
                 selection,
                 lit,
@@ -585,6 +611,16 @@ impl Element for EditorElement {
                 }
                 paint_line(line, point(frame.left, *top), frame, window, cx);
             }
+            for line in &prepaint.gone {
+                paint_dashes(*line, theme.soft.opacity(0.6), window);
+            }
+            for (line, part, gone) in &prepaint.strong {
+                if *gone {
+                    paint_dashes(*line, theme.soft.opacity(*part), window);
+                } else {
+                    window.paint_quad(fill(*line, theme.accent.opacity(*part)));
+                }
+            }
             if let Some(caret) = prepaint.caret {
                 let color = if note { theme.accent } else { theme.ink };
                 window.paint_quad(fill(caret, color).corner_radii(px(1.)));
@@ -633,6 +669,21 @@ impl EditorElement {
             };
             places.into_iter().map(offer).collect()
         })
+    }
+}
+
+/// GPUI's own lines under words are solid or wavy.
+fn paint_dashes(line: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    const DASH: Pixels = px(4.);
+    const GAP: Pixels = px(3.);
+    let mut x = line.left();
+    while x < line.right() {
+        let dash = Bounds::from_corners(
+            point(x, line.top()),
+            point((x + DASH).min(line.right()), line.bottom()),
+        );
+        window.paint_quad(fill(dash, color));
+        x += DASH + GAP;
     }
 }
 
@@ -892,6 +943,7 @@ impl EditorElement {
     fn listen(&self, hitbox: Hitbox, window: &mut Window) {
         let editor = self.editor.clone();
         let over = hitbox.clone();
+        let above = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !over.is_hovered(window) {
                 return;
@@ -918,6 +970,13 @@ impl EditorElement {
                 });
             }
         });
+        let editor = self.editor.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble {
+                let at = above.is_hovered(window).then_some(event.position);
+                editor.update(cx, |editor, cx| editor.point(at, cx));
+            }
+        });
         // These listen even when nothing is being dragged. A quick click is
         // over before the next frame, and its end must not go unheard.
         let editor = self.editor.clone();
@@ -935,12 +994,15 @@ impl EditorElement {
             }
         });
         let editor = self.editor.clone();
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Capture
                 && event.button == MouseButton::Left
                 && editor.read(cx).is_held()
             {
-                editor.update(cx, |editor, cx| editor.let_go(cx));
+                editor.update(cx, |editor, cx| {
+                    editor.let_go_of_link(window, cx);
+                    editor.let_go(cx);
+                });
             }
         });
     }
@@ -1697,6 +1759,13 @@ impl Shaper {
         }
     }
 
+    /// How far below its line ordinary text reaches.
+    fn foot(&self, window: &Window) -> Pixels {
+        let text = window.text_system();
+        let font = text.resolve_font(&self.typography.text);
+        text.descent(font, self.typography.size).abs()
+    }
+
     fn runs(&self, editor: &Editor, line: Range<usize>) -> Vec<TextRun> {
         self.runs_of(editor, line, |part, style| {
             self.run(part.len(), style, self.color(style))
@@ -1713,9 +1782,17 @@ impl Shaper {
         let mut runs = Vec::new();
         let mut at = line.start;
         let mut push = |range: Range<usize>, style: markdown::Style| {
-            if !range.is_empty() {
-                runs.push(run(range, style));
+            if range.is_empty() {
+                return;
             }
+            let links = style.has(markdown::Style::LINK) && !style.has(markdown::Style::SYNTAX);
+            let gone = links && editor.is_gone(range.start);
+            let mut run = run(range, style);
+            if gone {
+                run.color = self.theme.soft;
+                run.underline = None;
+            }
+            runs.push(run);
         };
         for span in editor.highlights.in_range(line.clone()) {
             // Spans moved along with an edit can end inside a character until
@@ -2043,6 +2120,30 @@ fn found_bounds(editor: &Editor, frame: &Frame) -> Vec<(Vec<Bounds<Pixels>>, boo
         .take_while(|place| place.start < last.end())
         .map(|place| (bounds_of(place, frame), *place == selected))
         .collect()
+}
+
+/// Where a line goes under each row of some words, as GPUI draws its own.
+/// `foot` is how far below its line ordinary text reaches.
+fn lines_under(words: &Range<usize>, frame: &Frame, foot: Pixels) -> Vec<Bounds<Pixels>> {
+    let mut out = Vec::new();
+    for (top, line) in &frame.lines {
+        if words.start > line.end() || words.end < line.start || line.height() <= px(0.) {
+            continue;
+        }
+        let scale = line.setting.scale;
+        let baseline = line.row_height / 2. + frame.rise * scale;
+        for row in 0..line.rows.len() {
+            let span = line.span_in_row(words, row);
+            if let Some(span) = span.filter(|span| span.end > span.start) {
+                let y = *top + line.top_of(row) + baseline + foot * scale * 0.618;
+                out.push(Bounds::new(
+                    point(frame.left + span.start, y),
+                    size(span.end - span.start, px(1.)),
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// Where a stretch of text is on screen.

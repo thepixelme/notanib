@@ -213,3 +213,76 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn tells_a_note_that_is_gone_from_what_never_was_one() {
+    let names = names(&["/n/Oslo.md", "/n/Trips/Plan.md"]);
+    let from = Path::new("/n/Trips/x.md");
+    let goes = |to: &str, form| match names.goes(from, to, form) {
+        Goes::Note(note) => note.to_string_lossy().into_owned(),
+        Goes::Gone { name, path } => match path {
+            Some(path) => format!("{name}, {}", path.display()),
+            None => format!("{name}, outside"),
+        },
+        Goes::Elsewhere => "elsewhere".to_owned(),
+    };
+    let markdown = |to: &str| goes(to, Form::Markdown);
+    assert_eq!(markdown("../Oslo.md#Food"), "/n/Oslo.md");
+    assert_eq!(markdown("Old%20plan.md"), "Old plan, /n/Trips/Old plan.md");
+    assert_eq!(markdown("/a.md"), "a, /n/a.md");
+    assert_eq!(markdown("../../../etc/a.md"), "a, outside");
+    assert_eq!(markdown(".hidden/a.md"), "a, outside");
+    for to in [
+        "https://a.example/b.md",
+        "mailto:a@b.md",
+        "#part",
+        "a.pdf",
+        "a",
+        "",
+    ] {
+        assert_eq!(markdown(to), "elsewhere", "{to}");
+    }
+    let brackets = |to: &str| goes(to, Form::Brackets);
+    assert_eq!(brackets("oslo"), "/n/Oslo.md");
+    assert_eq!(brackets("Rome#Food"), "Rome, /n/Trips/Rome.md");
+    assert_eq!(brackets("A/Rome"), "Rome, /n/A/Rome.md");
+    assert_eq!(brackets("Mr. Lee"), "Mr. Lee, /n/Trips/Mr. Lee.md");
+    assert_eq!(brackets("v1.2"), "v1.2, /n/Trips/v1.2.md");
+    assert_eq!(brackets("pen.png"), "elsewhere");
+    let called = |note: &str| names.in_brackets(from, Path::new(note));
+    assert_eq!(called("/n/Oslo.md").as_deref(), Some("Oslo"));
+    assert_eq!(called("/n/a#b.md"), None);
+}
+
+#[test]
+fn names_can_follow_a_note_without_reading_them_all_again() {
+    let before = names(&["/n/a.md", "/n/T/b.md"]);
+    let after = before.moved(Path::new("/n/T/b.md"), Path::new("/n/c.md"));
+    let anew = names(&["/n/a.md", "/n/c.md"]);
+    for to in ["a", "b", "c", "T/b"] {
+        let goes = |names: &Names| names.goes(Path::new("/n/x.md"), to, Form::Brackets);
+        assert_eq!(goes(&after), goes(&anew), "{to}");
+    }
+    assert_eq!(after.with(Path::new("/n/a.md")).titles, after.titles);
+}
+
+#[test]
+fn a_link_that_is_written_says_and_goes_where_it_should() {
+    for title in [
+        "Plan",
+        "a_b *c* [d]",
+        "50% `x` \\ <b> & ~~e~~",
+        "Đường #1 (2)",
+        "a|b",
+    ] {
+        let note = format!("/n/T/{title}.md");
+        let text = link_to(Path::new("/n/a/x.md"), Path::new(&note), title);
+        let marks = crate::markdown::highlight(&text);
+        let names = names(&[&note]);
+        let found = links(&text);
+        assert_eq!(found.len(), 1, "{text}");
+        let goes = names.note(Path::new("/n/a/x.md"), &found[0]);
+        assert_eq!(goes, Some(Path::new(&note)), "{text}");
+        assert_eq!(marks.pairs.len(), 1, "{text}");
+    }
+}

@@ -11,6 +11,7 @@ pub mod diff;
 pub mod fold;
 pub mod format;
 pub mod formatted;
+pub mod glimpse;
 pub mod history;
 pub mod html;
 mod insert;

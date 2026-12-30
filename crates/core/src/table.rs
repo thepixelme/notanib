@@ -226,6 +226,11 @@ impl Page<'_> {
             }
             None => (range.start, text.to_owned()),
         };
+        // It may have started inside a mark that goes.
+        let around = gone
+            .iter()
+            .find(|gone| gone.start < at && at < gone.end && gone.start < range.start);
+        let at = around.map_or(at, |gone| gone.start);
         gone.sort_by_key(|gone| (gone.start, gone.end));
         let mut edits = Edits::new(self);
         let mut written = false;

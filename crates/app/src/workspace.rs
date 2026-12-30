@@ -27,6 +27,7 @@ use notanib_core::fold::Query;
 use notanib_core::history::{Totals, Why};
 use notanib_core::keeper::{Keep, Keeper};
 use notanib_core::library::{Ahead, Library};
+use notanib_core::links::Names;
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::past::Past;
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
@@ -46,6 +47,7 @@ mod format_bar;
 mod found;
 mod keeping;
 mod keys_page;
+mod links;
 mod moves;
 mod options;
 mod order;
@@ -124,6 +126,11 @@ actions!(
         FindSelection,
         CloseFind,
         ShowFolderOrTag,
+        OpenLink,
+        OpenLinkBeside,
+        RemoveLink,
+        GoBack,
+        CloseCard,
         MoveNote,
         QuickNote,
         KeepQuickNote,
@@ -306,6 +313,8 @@ enum About {
     Template,
     /// Something came back from Version History, or was deleted there.
     Restored,
+    /// The links in other notes followed a note.
+    Links,
     Other,
 }
 
@@ -409,6 +418,7 @@ pub struct Workspace {
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
     context: context_menu::ContextMenus,
+    links: links::Links,
     /// Version History, while it is open, and what stays of it.
     versions: Option<versions::Versions>,
     shelf: versions::Shelf,
@@ -604,6 +614,7 @@ impl Workspace {
             menu_shut: None,
             tools: None,
             context: context_menu::ContextMenus::default(),
+            links: links::Links::default(),
             versions: None,
             shelf: versions::Shelf::new(cx),
             questions: question::Questions::new(cx),
@@ -789,17 +800,26 @@ impl Workspace {
             self.scans += 1;
         }
         let keeper = self.keeper.clone();
+        let known = self.links.names().cloned();
         let scan = cx.background_spawn(async move {
             let has_templates = notanib_core::templates::has_folder(&folder);
             let notes = store::scan(&folder);
+            let mut names = known;
             if let Ok(notes) = &notes {
                 keeper.listed(&folder, notes);
+                let now = Names::new(&folder, notes.iter().map(|it| it.path.as_path()));
+                if names.as_deref() != Some(&now) {
+                    names = Some(Arc::new(now));
+                }
             }
-            (notes, has_templates)
+            (notes, has_templates, names)
         });
         self.scanning = Some(cx.spawn(async move |this, cx| {
-            let (notes, has_templates) = scan.await;
+            let (notes, has_templates, names) = scan.await;
             this.update(cx, |this, cx| {
+                if let Some(names) = names {
+                    this.set_names(names, cx);
+                }
                 match notes {
                     Ok(notes) => {
                         let over = this.over(About::Folder);
@@ -851,6 +871,7 @@ impl Workspace {
             Self::when_put_away(&this, cx, |this, window, cx| {
                 this.close_all(cx);
                 this.notes.clear();
+                this.links = links::Links::default();
                 this.library = Library::default();
                 this.library_read = false;
                 this.past = Past::default();
@@ -949,9 +970,14 @@ impl Workspace {
             // Its pictures are beside it.
             let folder = note.path.parent().map(Path::to_owned);
             let root = self.folder.clone();
+            let around = self.around(&note.path);
             for editor in note.editors() {
                 let (folder, root) = (folder.clone(), root.clone());
-                editor.update(cx, |editor, cx| editor.set_folder(folder, root, cx));
+                let around = around.clone();
+                editor.update(cx, |editor, cx| {
+                    editor.set_folder(folder, root, cx);
+                    editor.set_around(around, cx);
+                });
             }
         }
         if !self.behind {
@@ -1633,6 +1659,7 @@ impl Workspace {
                             }
                         }
                         this.versions_moved(&path, &renamed);
+                        let moved = (path.clone(), renamed.clone());
                         this.state.open.renamed(&path, &renamed);
                         for strip in &mut this.columns.strips {
                             strip.renamed(&path, &renamed);
@@ -1644,6 +1671,7 @@ impl Workspace {
                             });
                         }
                         this.remember();
+                        this.links_follow(&moved.0, &moved.1, window, cx);
                         this.scan(cx);
                     }
                     Err(error) => this.say(error),
@@ -2125,6 +2153,7 @@ impl Render for Workspace {
         self.follow_versions(window, cx);
         self.keep_focus(notice.as_ref().map(|it| it.text.clone()), window, cx);
         self.keep_context_menu(window, cx);
+        self.follow_links(window, cx);
         self.now = self.set_moving(window, cx);
         self.set_columns(window, cx);
         let notice = self.notices.follow(notice, motion::NOTICE, window, cx);
@@ -2161,6 +2190,7 @@ impl Render for Workspace {
         let over = self.finder.as_ref().filter(|_| !self.is_picking());
         let finder = over.map(|open| open.finder.clone());
         let finder = self.finders.follow(finder, motion::PANEL, window, cx);
+        let links = self.draw_links(theme, window, cx);
         let context = self.context_menu(theme, window, cx);
         let question = self.question(theme, window, cx);
         el.child(self.title_bar(theme, cx))
@@ -2183,6 +2213,7 @@ impl Render for Workspace {
                     .child(finder);
                 unless(live, el)
             }))
+            .children(links)
             .children(context)
             .children(question)
     }
@@ -2281,7 +2312,16 @@ impl Workspace {
         el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        el.on_action(cx.listener(Self::open_folder))
+        Self::ask_keys(el, cx)
+            .on_action(
+                cx.listener(|this, _: &OpenLink, window, cx| this.follow_here(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &OpenLinkBeside, window, cx| {
+                this.follow_here(true, window, cx)
+            }))
+            .on_action(cx.listener(Self::remove_link))
+            .on_action(cx.listener(Self::go_back))
+            .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::new_note))
             .on_action(cx.listener(Self::new_from_template))
             .on_action(cx.listener(|this, asked: &StartFrom, window, cx| {
@@ -2519,6 +2559,9 @@ impl Workspace {
             }
             None if self.made.is_some() && matches!(self.message, Some((About::Template, _))) => {
                 &[("open-made", "Open", Self::open_made)]
+            }
+            None if self.can_undo_links() && matches!(self.message, Some((About::Links, _))) => {
+                &[("undo", "Undo", Self::undo_links)]
             }
             None if self.can_undo_restoring()
                 && matches!(self.message, Some((About::Restored, _))) =>
@@ -2771,6 +2814,9 @@ mod organise_tests;
 
 #[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+#[path = "workspace/links_tests.rs"]
+mod links_tests;
 #[cfg(test)]
 mod settings_tests;
 

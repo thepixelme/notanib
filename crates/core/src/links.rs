@@ -4,9 +4,9 @@
 //! the note it is in, so any other program can follow it. It also understands
 //! the `[[Note]]` that some programs write, and leaves it in that form.
 
-use crate::markdown::{front_matter, options};
+use crate::markdown::{bracketed, front_matter, options};
 use crate::store::{is_note, title};
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
@@ -42,7 +42,7 @@ pub fn links(text: &str) -> Vec<Link> {
     }
     let from = front_matter(text);
     let body = &text[from..];
-    let parser = Parser::new_ext(body, options() | Options::ENABLE_WIKILINKS);
+    let parser = Parser::new_ext(body, options());
     let mut found = Vec::new();
     for (_, definition) in parser.reference_definitions().iter() {
         let span = definition.span.clone();
@@ -53,7 +53,30 @@ pub fn links(text: &str) -> Vec<Link> {
     }
     // The links it is inside of, and where the words of each have ended so far.
     let mut open: Vec<(Range<usize>, LinkType, String, usize)> = Vec::new();
+    // Words that belong together, for the parser hands them out in pieces.
+    let mut run = 0..0;
+    let mut in_code = false;
+    let in_brackets = |run: &Range<usize>, found: &mut Vec<Link>| {
+        let all = bracketed(body, run.clone()).into_iter();
+        found.extend(all.filter_map(|it| {
+            let to = &body[it.name.clone()];
+            link(it.range, Form::Brackets, to, Some(it.name), false)
+        }));
+    };
     for (event, range) in parser.into_offset_iter() {
+        match &event {
+            Event::Text(_) if open.is_empty() && !in_code => {
+                if range.start == run.end {
+                    run.end = range.end;
+                } else {
+                    in_brackets(&run, &mut found);
+                    run = range.clone();
+                }
+            }
+            Event::Start(Tag::CodeBlock(_)) => in_code = true,
+            Event::End(TagEnd::CodeBlock) => in_code = false,
+            _ => {}
+        }
         match event {
             Event::Start(
                 Tag::Link {
@@ -81,15 +104,6 @@ pub fn links(text: &str) -> Vec<Link> {
                         let written = at.and_then(|at| destination(body, at, &to));
                         (Form::Markdown, written)
                     }
-                    LinkType::WikiLink { .. } => {
-                        let start = body[range.clone()]
-                            .find("[[")
-                            .map(|at| range.start + at + 2);
-                        let written = start
-                            .map(|at| at..at + to.len())
-                            .filter(|it| body.get(it.clone()) == Some(to.as_str()));
-                        (Form::Brackets, written)
-                    }
                     LinkType::Autolink | LinkType::Email => continue,
                     _ => (Form::Markdown, None),
                 };
@@ -105,6 +119,7 @@ pub fn links(text: &str) -> Vec<Link> {
             }
         }
     }
+    in_brackets(&run, &mut found);
     found.sort_by_key(|link| (link.range.start, link.range.end));
     for link in &mut found {
         link.range = link.range.start + from..link.range.end + from;
@@ -287,8 +302,48 @@ fn tidy(path: &Path) -> PathBuf {
     out
 }
 
+/// Letters that would mean something in the words of a link.
+fn escaped(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for c in words.chars() {
+        if matches!(
+            c,
+            '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '~' | '&' | '|' | '='
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A link from the note `from` to another, as Markdown.
+pub fn link_to(from: &Path, note: &Path, words: &str) -> String {
+    link_around(from, note, &escaped(words))
+}
+
+/// The same around words that are Markdown already.
+pub fn link_around(from: &Path, note: &Path, words: &str) -> String {
+    let folder = from.parent().unwrap_or(Path::new(""));
+    format!("[{words}]({})", address(folder, note))
+}
+
+/// Where a link leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Goes {
+    Note(PathBuf),
+    /// To a note that isn't there: what it is called, and where it would be, if
+    /// that is a place in the notes.
+    Gone {
+        name: String,
+        path: Option<PathBuf>,
+    },
+    /// To the web, to another kind of file, or nowhere.
+    Elsewhere,
+}
+
 /// The notes there are, by what links call them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Names {
     root: PathBuf,
     /// Capitals don't count, as they don't on most disks.
@@ -316,6 +371,32 @@ impl Names {
             same.sort_by_key(|path| (path.components().count(), path.clone()));
         }
         names
+    }
+
+    /// The same with one more.
+    #[must_use]
+    pub fn with(&self, note: &Path) -> Self {
+        let mut names = self.clone();
+        let known = names.paths.insert(key(note), note.to_owned());
+        if known.is_none() {
+            let same = names.titles.entry(title(note).to_lowercase());
+            let same = same.or_default();
+            same.push(note.to_owned());
+            same.sort_by_key(|path| (path.components().count(), path.clone()));
+        }
+        names
+    }
+
+    /// The same once a note is at another place.
+    #[must_use]
+    pub fn moved(&self, from: &Path, to: &Path) -> Self {
+        let mut names = self.clone();
+        names.paths.remove(&key(from));
+        if let Some(same) = names.titles.get_mut(&title(from).to_lowercase()) {
+            same.retain(|path| path != from);
+        }
+        names.titles.retain(|_, same| !same.is_empty());
+        names.with(to)
     }
 
     fn at(&self, path: &Path) -> Option<&PathBuf> {
@@ -360,6 +441,61 @@ impl Names {
             }
         };
         found.map(PathBuf::as_path)
+    }
+
+    /// Where a link with this address leads, from the note it is in.
+    pub fn goes(&self, from: &Path, address: &str, form: Form) -> Goes {
+        // A file can say anything, so an address can too.
+        let Some(link) = link(0..0, form, address, None, false) else {
+            return Goes::Elsewhere;
+        };
+        if let Some(note) = self.note(from, &link) {
+            return Goes::Note(note.to_owned());
+        }
+        let to = Path::new(&link.to);
+        let other_file = !is_note(to)
+            && match form {
+                // Without an ending it may be a folder.
+                Form::Markdown => true,
+                Form::Brackets => to.extension().is_some_and(|ending| {
+                    let ending = ending.as_encoded_bytes();
+                    (2..=5).contains(&ending.len())
+                        && ending.iter().all(u8::is_ascii_alphanumeric)
+                        && ending.iter().any(u8::is_ascii_alphabetic)
+                }),
+            };
+        if other_file || link.to.ends_with('/') {
+            return Goes::Elsewhere;
+        }
+        let folder = match form {
+            Form::Brackets if link.to.contains('/') => &self.root,
+            _ if link.to.starts_with('/') => &self.root,
+            _ => from.parent().unwrap_or(&self.root),
+        };
+        let mut path = tidy(&folder.join(link.to.trim_start_matches('/')));
+        if !is_note(&path) {
+            path.as_mut_os_string().push(".md");
+        }
+        let inside = path.strip_prefix(&self.root).is_ok_and(|path| {
+            let mut parts = path.components().map(|part| part.as_os_str());
+            parts.all(|part| !part.as_encoded_bytes().starts_with(b"."))
+        });
+        Goes::Gone {
+            name: title(&path),
+            path: inside.then_some(path),
+        }
+    }
+
+    /// What a link in brackets calls a note, if it can.
+    pub fn in_brackets(&self, from: &Path, note: &Path) -> Option<String> {
+        let name = note.with_extension("");
+        let short = name.file_name()?.to_string_lossy().into_owned();
+        let goes = |to: &str| self.goes(from, to, Form::Brackets) == Goes::Note(note.to_owned());
+        let whole = name.strip_prefix(&self.root).unwrap_or(&name);
+        let whole = whole.to_string_lossy().into_owned();
+        [short, whole]
+            .into_iter()
+            .find(|name| !name.contains(['[', ']', '|', '#', '^']) && goes(name))
     }
 
     fn titled(&self, name: &str) -> Option<&PathBuf> {

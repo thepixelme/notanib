@@ -10,6 +10,7 @@ use crate::editor::*;
 use crate::icons::{self, icon};
 use gpui::{KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, deferred};
 use notanib_core::format::Block;
+use notanib_core::links::Goes;
 use notanib_core::markdown::Kind;
 
 /// How a menu is built, in points.
@@ -144,6 +145,8 @@ struct On {
     /// It is a template already.
     template: bool,
     styles: Styles,
+    /// It is a link, and one to a note.
+    link: Option<bool>,
 }
 
 /// Every command, in its place. Lines with nothing on one side of them go.
@@ -161,6 +164,11 @@ fn commands(on: &On) -> Vec<Command> {
     let has = |kind| on.styles.kinds.contains(&kind);
     let written = on.note && on.words;
     let all = [
+        command("Open", OpenLink).only_if(on.link.is_some()),
+        command("Open Beside", OpenLinkBeside).only_if(on.link == Some(true)),
+        Some(Command::Line),
+        command("Remove Link", RemoveLink).only_if(on.link.is_some()),
+        Some(Command::Line),
         command("Cut", Cut).only_if(on.words),
         command("Copy", Copy).only_if(on.words),
         command("Paste", Paste).only_if(true),
@@ -397,6 +405,9 @@ impl Workspace {
                 two,
                 template,
                 styles,
+                link: editor
+                    .link_here()
+                    .map(|link| editor.goes(&link) != Goes::Elsewhere),
             })
         });
         let back = editor.focus_handle(cx).downgrade();

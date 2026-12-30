@@ -56,7 +56,7 @@ pub(super) struct OpenFinder {
 /// A note in the trash, and where it was.
 pub(super) struct Trashed {
     now: PathBuf,
-    was: PathBuf,
+    pub(super) was: PathBuf,
     /// It had a bookmark.
     marked: bool,
     template: bool,
@@ -318,6 +318,10 @@ impl Workspace {
     ) {
         let shortcuts = Shortcuts::get(cx);
         let styles = self.note.as_ref().map(|note| note.editor.read(cx).styles());
+        let link = self
+            .note
+            .as_ref()
+            .is_some_and(|note| note.editor.read(cx).is_at_link());
         let can = |command: &&Command| match command.needs {
             Needs::Nothing => command.id != "settings" || self.screen.is_none(),
             Needs::Folder => self.folder.is_some(),
@@ -325,6 +329,8 @@ impl Workspace {
             Needs::Words => styles.as_ref().is_some_and(|styles| styles.selected),
             Needs::Table => styles.as_ref().is_some_and(|styles| styles.table),
             Needs::Trashed => self.trashed.is_some(),
+            Needs::Link => link,
+            Needs::Back => self.can_go_back(),
         };
         let offer = |command: &'static Command| Offer {
             command,
@@ -487,22 +493,16 @@ impl Workspace {
         let spot = self.finder.as_ref().map_or(Spot::Here, |open| open.spot);
         self.picked = !back && self.is_picking();
         self.close_finder(back, window, cx);
+        let chosen = match event {
+            FinderEvent::Note(path, _) => Some(path.as_path()),
+            _ => None,
+        };
+        if self.chosen_for_link(chosen, cx) {
+            return;
+        }
         match event {
             FinderEvent::Note(path, found) => {
-                if self.drop_search(cx).is_some() {
-                    self.relist();
-                }
-                if self.place_in_list(path).is_none() {
-                    match self.state.view {
-                        View::Timeline => self.show_only(Shown::All, cx),
-                        View::Folders => {
-                            self.open_folders_to(&self.folder_of(path).unwrap_or_default());
-                            self.relist();
-                        }
-                        View::Bookmarks => {}
-                    }
-                }
-                self.scroll_to(path, ScrollStrategy::Nearest);
+                self.show_in_list(path, cx);
                 self.finish_renaming(window, cx);
                 self.open_at(path, spot, true, window, cx);
                 if let Some((words, place)) = found {
@@ -528,6 +528,24 @@ impl Workspace {
             }
             FinderEvent::Preview(_) | FinderEvent::Closed => {}
         }
+    }
+
+    /// Has the list show a note that is about to be opened.
+    pub(super) fn show_in_list(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.drop_search(cx).is_some() {
+            self.relist();
+        }
+        if self.place_in_list(path).is_none() {
+            match self.state.view {
+                View::Timeline => self.show_only(Shown::All, cx),
+                View::Folders => {
+                    self.open_folders_to(&self.folder_of(path).unwrap_or_default());
+                    self.relist();
+                }
+                View::Bookmarks => {}
+            }
+        }
+        self.scroll_to(path, ScrollStrategy::Nearest);
     }
 
     pub(super) fn go_to_place(&mut self, place: &Range<usize>, cx: &mut Context<Self>) {
@@ -900,6 +918,11 @@ impl Workspace {
     }
 
     pub(super) fn put_back(&mut self, _: &PutBack, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_back(true, window, cx);
+    }
+
+    /// `open` is whether to go to it.
+    pub(super) fn bring_back(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(trashed) = self.trashed.take() else {
             return;
         };
@@ -922,7 +945,7 @@ impl Workspace {
                             this.state.bookmarks.push(was.clone());
                         }
                         // A template is managed, not written in.
-                        if !trashed.template {
+                        if open && !trashed.template {
                             this.open_note(&was, window, cx);
                         }
                         this.scan(cx);

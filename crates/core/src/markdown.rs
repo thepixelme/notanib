@@ -378,6 +378,54 @@ pub fn front_matter(text: &str) -> usize {
     0
 }
 
+/// `[[Note]]` or `[[Note|other words]]`, as some programs write a link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Bracketed {
+    pub range: Range<usize>,
+    pub name: Range<usize>,
+    pub words: Range<usize>,
+}
+
+/// The links in brackets in a run of words. The parser can find them too, but
+/// what it says of odd ones is wrong, and it changes how other links are read.
+pub(crate) fn bracketed(text: &str, run: Range<usize>) -> Vec<Bracketed> {
+    let mut found = Vec::new();
+    let mut at = run.start;
+    while let Some(open) = text[at..run.end].find("[[") {
+        let start = at + open;
+        // The last two of several.
+        let more = text[start + 2..run.end].bytes().take_while(|b| *b == b'[');
+        let start = start + more.count();
+        let name = start + 2;
+        at = name;
+        let rest = &text[name..run.end];
+        let Some(end) = rest.find(['[', ']', '\n', '\r']) else {
+            continue;
+        };
+        if !rest[end..].starts_with("]]") {
+            continue;
+        }
+        let end = name + end;
+        let escaped = start == run.start && text[..start].ends_with('\\');
+        let bar = text[name..end].find('|').map(|bar| name + bar);
+        let words = match bar {
+            Some(bar) if !text[bar + 1..end].trim().is_empty() => bar + 1..end,
+            _ => name..bar.unwrap_or(end),
+        };
+        let name = name..bar.unwrap_or(end);
+        if escaped || text[name.clone()].trim().is_empty() {
+            continue;
+        }
+        at = end + 2;
+        found.push(Bracketed {
+            range: start..end + 2,
+            name,
+            words,
+        });
+    }
+    found
+}
+
 /// The addresses people write as they are: of the web and of mail.
 fn addresses(text: &str) -> Vec<Address> {
     let mut found: Vec<Address> = Vec::new();
@@ -1075,18 +1123,46 @@ impl Painter<'_> {
         let Some((range, style)) = self.waiting.take() else {
             return;
         };
-        if !style.has(Style::CODE) && !style.has(Style::LINK) {
-            for address in addresses(&self.text[range.clone()]) {
-                let place = range.start + address.range.start..range.start + address.range.end;
-                if place.start > range.start {
-                    self.leaf(range.start..place.start, style);
-                }
-                self.leaf(place.clone(), style.with(Style::LINK));
-                self.found.addresses.push(Address {
-                    range: place,
-                    to: address.to,
-                });
+        if style.has(Style::CODE) || style.has(Style::LINK) {
+            return self.leaf(range, style);
+        }
+        let mut at = range.start;
+        for link in bracketed(self.text, range.clone()) {
+            // This one is a picture, or part of the page of another program.
+            if self.text[..link.range.start].ends_with('!') {
+                continue;
             }
+            self.plain(at..link.range.start, style);
+            at = link.range.end;
+            self.found.pairs.push(Pair {
+                kind: Kind::Link,
+                open: link.range.start..link.words.start,
+                close: link.words.end..link.range.end,
+                address: self.text[link.name].trim().to_owned(),
+            });
+            let style = style.with(Style::LINK);
+            self.syntax_until(link.words.start, style);
+            self.leaf(link.words, style);
+            self.syntax_until(at, style);
+        }
+        self.plain(at..range.end, style);
+    }
+
+    /// Words with none of those, but maybe with addresses.
+    fn plain(&mut self, range: Range<usize>, style: Style) {
+        if range.is_empty() {
+            return;
+        }
+        for address in addresses(&self.text[range.clone()]) {
+            let place = range.start + address.range.start..range.start + address.range.end;
+            if place.start > range.start {
+                self.leaf(range.start..place.start, style);
+            }
+            self.leaf(place.clone(), style.with(Style::LINK));
+            self.found.addresses.push(Address {
+                range: place,
+                to: address.to,
+            });
         }
         self.leaf(range, style);
     }
@@ -1370,7 +1446,7 @@ impl Highlights {
 pub(crate) fn any_note() -> impl proptest::prelude::Strategy<Value = String> {
     "([a-c ế]|[a-c ế]|\\*\\*|\\*|`|~~|\\[a\\]\\(b\\)|\\\\|\\\\\\*|\n|\r\n|\n- |\n  - |\n1\\. |\n- \\[ \\] |\n> |\n# |\n```\n|\n\n---\n|\
 \n---|\n===\n|  |\\|| \\| |\n\n\\| a \\| b \\|\n\\|---\\|--:\\|\n\\| c \\| |\n\n!\\[a\\]\\(b\\.png\\)\n|!\\[\\]\\(c\\)|&amp;|&copy;|<b>|</b>|<br>|<!-- a -->|\
-\\[\\^1\\]|\n\n\\[\\^1\\]: |\\[a\\]\\[\\]|\\[b\\]\\[a\\]|\n\n\\[a\\]: b\n|\n\n> \\[!TIP\\]\n> |https://a\\.b|a@b\\.co){0,24}"
+\\[\\^1\\]|\n\n\\[\\^1\\]: |\\[a\\]\\[\\]|\\[b\\]\\[a\\]|\n\n\\[a\\]: b\n|\n\n> \\[!TIP\\]\n> |https://a\\.b|a@b\\.co|\\[\\[a\\]\\]|\\[\\[b\\|c\\]\\]|\\[\\[){0,24}"
 }
 
 #[cfg(test)]
@@ -1384,6 +1460,36 @@ mod tests {
             .into_iter()
             .map(|s| (&text[s.range], s.style))
             .collect()
+    }
+
+    #[test]
+    fn a_name_in_brackets_is_a_link() {
+        let pairs = |text: &str| -> Vec<(String, String)> {
+            let pairs = highlight(text).pairs.into_iter();
+            let links = pairs.filter(|pair| pair.kind == Kind::Link);
+            let words = |pair: &Pair| text[pair.open.end..pair.close.start].to_owned();
+            links.map(|pair| (words(&pair), pair.address)).collect()
+        };
+        let one = |words: &str, to: &str| vec![(words.to_owned(), to.to_owned())];
+        assert_eq!(pairs("see [[Oslo]]."), one("Oslo", "Oslo"));
+        assert_eq!(
+            pairs("[[Trips/Oslo#Food|the trip]]"),
+            one("the trip", "Trips/Oslo#Food")
+        );
+        assert_eq!(pairs("**[[a]]** x"), one("a", "a"));
+        assert_eq!(pairs("[[[[a]]"), one("a", "a"));
+        assert_eq!(pairs("[[a]](b)"), one("[a]", "b"));
+        for text in [
+            "`[[a]]`",
+            "\\[[a]]",
+            "[[a\nb]]",
+            "[[ ]]",
+            "[[a]",
+            "![[a.png]]",
+            "[[a",
+        ] {
+            assert_eq!(pairs(text), [], "{text}");
+        }
     }
 
     #[test]

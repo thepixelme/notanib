@@ -10,6 +10,7 @@ mod format;
 mod formatted_tests;
 mod input;
 mod layout;
+mod links;
 mod part;
 mod past;
 mod picture;
@@ -17,6 +18,7 @@ mod picture;
 mod tests;
 
 use crate::config::{Pasting, Typography};
+use crate::ease::Few;
 use crate::motion::{self, Moving};
 use crate::theme::Theme;
 use crate::workspace::ShowContextMenu;
@@ -30,6 +32,8 @@ use gpui::{
     px, size,
 };
 use layout::Line;
+pub use links::Around;
+use notanib_core::format::NoteLink;
 use notanib_core::markdown::{self, Highlights, Kind};
 use notanib_core::{Buffer, Edit, Merge, Rope, Selection};
 pub use past::{Offers, Pair};
@@ -166,6 +170,15 @@ pub enum EditorEvent {
     Styled,
     /// These were pasted or dropped, and need a place to stay.
     Pictures(Vec<PictureSource>),
+    /// The pointer came onto a link to a note, or left it.
+    Pointed(Option<NoteLink>),
+    /// A link to a note was pressed.
+    Follow {
+        link: NoteLink,
+        beside: bool,
+    },
+    /// The page moved under the pointer.
+    Scrolled,
 }
 
 /// The top of the view: a line, and how far down that line the view starts.
@@ -354,6 +367,15 @@ pub struct Editor {
     killed: Option<u64>,
     finding: Option<find::Find>,
     /// It is an earlier version, which nobody writes in.
+    /// The notes that links lead to.
+    around: Option<Around>,
+    /// The link under the pointer, the one something is open about, and the one
+    /// the button went down on.
+    pointed: Option<NoteLink>,
+    marked_link: Option<Range<usize>>,
+    pressed_link: Option<NoteLink>,
+    /// How strong the line is under each.
+    lines: Few<Range<usize>>,
     past: Option<past::Past>,
     frame: Rc<RefCell<Option<Rc<Frame>>>>,
     focus: FocusHandle,
@@ -520,6 +542,11 @@ impl Editor {
             setting: None,
             killed: None,
             finding: None,
+            around: None,
+            pointed: None,
+            marked_link: None,
+            pressed_link: None,
+            lines: Few::default(),
             past: None,
             frame: Rc::default(),
             focus,
@@ -683,6 +710,11 @@ impl Editor {
         self.upstream = false;
         // What was under the mouse has moved.
         self.drag = None;
+        self.pressed_link = None;
+        self.marked_link = None;
+        if self.pointed.take().is_some() {
+            cx.emit(EditorEvent::Pointed(None));
+        }
         self.hold = None;
         self.style = None;
         let before = (self.highlights.rules.len(), self.highlights.tables.len());
@@ -1204,6 +1236,13 @@ impl Editor {
         {
             return cx.open_url(&address);
         }
+        let link = self.note_link_at(&frame, event.position);
+        if event.modifiers.secondary(cx)
+            && let Some(link) = link.clone()
+        {
+            return cx.emit(EditorEvent::Follow { link, beside: true });
+        }
+        self.pressed_link = link.filter(|_| self.is_formatted() && !event.modifiers.shift);
         if event.modifiers.secondary(cx)
             && let Some(to) = self.other_end(&frame, event.position)
         {
@@ -1420,6 +1459,9 @@ impl Editor {
     /// A wheel or a trackpad moved. GPUI doesn't tell fingers from the coasting
     /// after them, but coasting is what comes once they have let go.
     fn swiped(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        if self.pointed.take().is_some() || self.marked_link.is_some() {
+            cx.emit(EditorEvent::Scrolled);
+        }
         match event.touch_phase {
             TouchPhase::Started => self.swipe = Swipe::Free,
             TouchPhase::Ended | TouchPhase::Cancelled => self.swipe = Swipe::Coasting,

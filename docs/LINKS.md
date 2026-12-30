@@ -1,6 +1,6 @@
 # Links between notes
 
-Asked for by the owner on 2026-12-30. What it looks like is chosen separately. This is how links are read, written and kept right.
+Asked for by the owner on 2026-12-30. How links look, are read, written and kept right.
 
 ## In the file
 
@@ -20,4 +20,17 @@ The links to it are written anew, and so are its own links and pictures if it go
 - the text from before goes into the note's [versions](HISTORY.md);
 - all of it can be taken back at once. A note that says something else by then keeps what it says.
 
-**Not connected yet.** The app doesn't do any of this until how it says so is chosen. A note that is open has to be changed through its editor, not its file. A note moved by another program isn't followed.
+A note that is open is changed through its editor, so it is one step for ⌘Z there and is saved as usual. The app says *Updated links in 3 notes.* with *Undo* beside it, and says so when a note couldn't be updated. A note moved by another program isn't followed.
+
+## What it looks like
+
+*Underline*, chosen by the owner on 2026-12-30.
+
+- **A link to a note looks like any link.** Its line gets stronger under the pointer. If its note is gone, the words are soft and the line is dashed.
+- **`[[` opens a list of notes** at the caret, below it, or above it where there is no room. Typing narrows it, ↑ and ↓ move, Return or Tab chooses, Esc leaves what is typed as it is. The last row makes a new note, beside this one, unless a note has exactly that name. Choosing writes the link and a space after it, as one step. The list doesn't come in code.
+- **A press opens the note**, and with ⌘ it opens beside this one. A note that is already open there is only gone to. Where Markdown is on, a press puts the caret there, as text should, and ⌘ is needed.
+- **A pointer that rests on a link** for 0.42 seconds shows a card: the note's name, how it begins, *Open* and *Open Beside*. It goes when the pointer leaves it, when the page scrolls or when anything is typed.
+- **A link to nothing** shows a card at once when it is pressed. It can create the note, link another one, or remove the link and keep its words. If the note was just moved to the trash, it can be put back.
+- **From the keyboard:** *Open Link*, *Open Link Beside* and *Go Back* are in the menus and the command palette. They come without keys, and can be given some. *Go Back* returns through the last 50 notes that a link was followed from.
+
+**Known limit:** only the note that was moved to the trash last, since the app was opened, is known to be there. Of any other the card says that it no longer exists.

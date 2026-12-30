@@ -563,6 +563,11 @@ fn rename_after_checking(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+/// Whether a new note can have this title.
+pub fn can_be_called(title: &str) -> bool {
+    check_title(title).is_ok()
+}
+
 fn check_title(title: &str) -> Result<(), &'static str> {
     if title.is_empty() {
         return Err("a note needs a name");

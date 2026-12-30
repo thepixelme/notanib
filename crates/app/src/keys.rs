@@ -128,6 +128,7 @@ pub fn fixed() -> Vec<KeyBinding> {
     const OPTIONS: Option<&str> = Some("Options");
     const VERSIONS: Option<&str> = Some("Versions");
     const QUESTION: Option<&str> = Some("Question");
+    const CARD: Option<&str> = Some("LinkCard");
     let mut all = vec![
         KeyBinding::new("up", PreviousNote, VERSIONS),
         KeyBinding::new("down", NextNote, VERSIONS),
@@ -136,6 +137,7 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("home", FirstNote, VERSIONS),
         KeyBinding::new("end", LastNote, VERSIONS),
         KeyBinding::new("enter", ReadVersion, VERSIONS),
+        KeyBinding::new("escape", CloseCard, CARD),
         KeyBinding::new("escape", AnswerNo, QUESTION),
         KeyBinding::new("tab", NextAnswer, QUESTION),
         KeyBinding::new("shift-tab", NextAnswer, QUESTION),
@@ -396,6 +398,9 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
+            MenuItem::action("Open Link", OpenLink),
+            MenuItem::action("Open Link Beside", OpenLinkBeside),
+            MenuItem::separator(),
             MenuItem::action("Find in Note\u{2026}", Find),
             MenuItem::action("Find Next", FindNext),
             MenuItem::action("Find Previous", FindPrevious),
@@ -481,6 +486,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
             MenuItem::separator(),
+            MenuItem::action("Go Back", GoBack),
             MenuItem::action("Previous Note", PreviousNote),
             MenuItem::action("Next Note", NextNote),
             MenuItem::separator(),

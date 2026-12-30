@@ -16,7 +16,9 @@ impl Desk {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("notes")).unwrap();
         for (name, text) in files {
-            fs::write(dir.path().join("notes").join(name), text).unwrap();
+            let path = dir.path().join("notes").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
         }
         Self::reopen(dir, cx)
     }

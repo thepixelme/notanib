@@ -416,6 +416,8 @@ Since 2026-12-29, from the owner's list. Times are until 1% of the way is left.
 | General, Appearance, Editing, Templates, Version History, Shortcuts | The stroke slides to the word. The old settings fade with a short step, and the new ones come in | 200 and 120 ms |
 | A switch | Its knob slides and the ground goes over to the accent, while *On* and *Off* fade into each other | 120 ms |
 | A menu in Settings | Comes a few points out of its button. What the button says fades over to the new choice, and so does the example beside it | 130 and 160 ms |
+| The list of notes after `[[`, and the card at a link | Come a few points out of where they belong. The list grows and closes up as it is narrowed | 130 ms |
+| The line under a link | Gets stronger under the pointer | 100 ms |
 | Choose a Template | Comes down like the panel ⌘P opens. The ring goes to the next sheet | 140 and 120 ms |
 | The menu under the plus | As the right-click menu. The plus stays lit while it is open | 130 ms |
 | The strip over a template | Uncovered from the top row, and the page makes room | 180 ms |

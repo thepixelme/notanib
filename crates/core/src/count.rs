@@ -67,7 +67,7 @@ pub fn count(text: Rope, part: Option<Range<usize>>) -> (Count, Option<Count>) {
 }
 
 /// What is shown of the part of a line that is in `range`.
-fn line(page: &Page, number: usize, range: &Range<usize>) -> String {
+pub(crate) fn line(page: &Page, number: usize, range: &Range<usize>) -> String {
     let view = page.line(number);
     let mut out = String::new();
     if view.is_whole() {

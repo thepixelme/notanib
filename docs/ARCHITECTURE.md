@@ -35,6 +35,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `past` | Search through time: the passages that are no longer in their notes |
 | `links` | [Links between notes](LINKS.md): reading them, where they go, and what a move changes |
 | `relink` | Writing links anew in other notes' files, and taking that back |
+| `glimpse` | How a note begins, and the sentence a link is in |
 | `replace` | Replacing what was found, once or everywhere, in either view |
 | `outline` | The headings of a note |
 | `compare` | Two texts side by side, paragraph by paragraph, and where one paragraph goes back |
@@ -52,6 +53,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/found` | What a search found: the notes, and below them what notes used to say |
+| `workspace/links` | [Links](LINKS.md#what-it-looks-like): the list after `[[`, the card, opening and going back, and what a rename changes |
 | `workspace/versions` | [Version History](HISTORY.md#what-it-looks-like): its list, the version on the page, restoring and deleting |
 | `workspace/keeping` | Version History in Settings |
 | `workspace/question` | The question before something that can't be undone |

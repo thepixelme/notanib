@@ -11,6 +11,7 @@
 
 use crate::buffer::Selection;
 use crate::formatted::{LineKind, LineView, Mark, Page, marker};
+use crate::links::Form;
 use crate::markdown::{BoxKind, Kind, Role, highlight};
 use crate::{Buffer, Rope};
 use std::ops::Range;
@@ -514,6 +515,16 @@ fn is_mark(c: char) -> bool {
     )
 }
 
+/// A link in the text, which may go to another note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteLink {
+    /// All of it.
+    pub range: Range<usize>,
+    pub words: Range<usize>,
+    pub address: String,
+    pub form: Form,
+}
+
 impl Page<'_> {
     /// The pairs with a part of them in `range`, in the order of the text.
     pub(crate) fn pairs_over(&self, range: Range<usize>) -> Vec<usize> {
@@ -1010,6 +1021,27 @@ impl Page<'_> {
                 (address.range.start <= range.start && range.end <= address.range.end)
                     .then(|| (address.range.clone(), address.to.as_str()))
             })
+    }
+
+    /// The links with marks around them in a part of the text.
+    pub fn links_over(&self, range: Range<usize>) -> Vec<NoteLink> {
+        let pairs = self.pairs_over(range).into_iter();
+        let link = |ix: usize| {
+            let pair = &self.marks.pairs[ix];
+            let brackets = pair.open.len() > 1
+                && self.buffer.slice(pair.open.start..pair.open.start + 2) == "[[";
+            (pair.kind == Kind::Link).then(|| NoteLink {
+                range: pair.open.start..pair.close.end,
+                words: pair.open.end..pair.close.start,
+                address: pair.address.clone(),
+                form: if brackets {
+                    Form::Brackets
+                } else {
+                    Form::Markdown
+                },
+            })
+        };
+        pairs.filter_map(link).collect()
     }
 
     fn restyle(&self, selection: Selection, ink: Ink, on: Option<bool>) -> Option<Change> {
