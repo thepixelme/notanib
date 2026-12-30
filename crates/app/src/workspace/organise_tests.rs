@@ -262,6 +262,13 @@ async fn a_note_goes_to_the_trash_and_comes_back(cx: &mut TestAppContext) {
     assert_eq!(desk.open_name(cx).unwrap(), "notanib test a.md");
     // With the last words written before it went.
     assert_eq!(desk.read("notanib test a.md"), "old new");
+    // And with its versions.
+    let kept = desk.workspace.read_with(cx, |this, _| {
+        this.keeper.ask(|history| history.all().to_vec())
+    });
+    let kept = kept.recv().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].state, notanib_core::history::State::Here);
 }
 
 #[gpui::test]

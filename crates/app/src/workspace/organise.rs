@@ -744,7 +744,14 @@ impl Workspace {
         let file = self.notes_shown().find(|note| note.path == path);
         let Some(file) = file.map(|note| note.file.clone()) else {
             let path = path.to_owned();
-            let thrown = cx.background_spawn(async move { (trash::throw_away(&path), path) });
+            let keeper = self.keeper.clone();
+            let thrown = cx.background_spawn(async move {
+                let thrown = trash::throw_away(&path);
+                if thrown.is_ok() {
+                    keeper.trashed(&path);
+                }
+                (thrown, path)
+            });
             cx.spawn_in(window, async move |this, cx| {
                 let (thrown, was) = thrown.await;
                 this.update_in(cx, |this, window, cx| match thrown {
@@ -756,6 +763,7 @@ impl Workspace {
             .detach();
             return;
         };
+        let keeper = self.keeper.clone();
         cx.spawn_in(window, async move |this, cx| {
             if !Self::put_away(&this, &file, cx).await {
                 return;
@@ -783,7 +791,9 @@ impl Workspace {
                 // Held to the end, so a save can't come between.
                 async move {
                     let file = lock(&file);
-                    trash::throw_away(file.path()).map(|now| (now, file.path().to_owned()))
+                    let now = trash::throw_away(file.path())?;
+                    keeper.trashed(file.path());
+                    Ok::<_, std::io::Error>((now, file.path().to_owned()))
                 }
             });
             let thrown = thrown.await;
@@ -889,8 +899,12 @@ impl Workspace {
             return;
         };
         let (now, was) = (trashed.now.clone(), trashed.was.clone());
+        let keeper = self.keeper.clone();
         let work = cx.background_spawn(async move {
             let result = store::put_back(&now, &was);
+            if result.is_ok() {
+                keeper.put_back(&was);
+            }
             (result, was)
         });
         cx.spawn_in(window, async move |this, cx| {

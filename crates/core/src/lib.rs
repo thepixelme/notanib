@@ -6,11 +6,14 @@
 pub mod buffer;
 pub mod case;
 pub mod count;
+pub mod diff;
 pub mod fold;
 pub mod format;
 pub mod formatted;
+pub mod history;
 pub mod html;
 mod insert;
+pub mod keeper;
 pub mod library;
 pub mod markdown;
 pub mod motion;

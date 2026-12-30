@@ -30,6 +30,9 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `quick_note` | What was jotted down in a Quick Note, as a note |
 | `trash` | The system's trash |
 | `recovery` | Copies of notes that could not be saved |
+| `history` | [What notes used to say](HISTORY.md): the files, and deleting from them |
+| `keeper` | When a note becomes a version. It has a thread of its own, and every call to it returns at once |
+| `diff` | What differs between two texts, by paragraph and by word |
 | `watch` | Telling us the folder changed |
 
 ## App
@@ -109,7 +112,7 @@ On a conflict the writer chooses: keep mine, use the file (which can be undone),
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `settings.toml`, `shortcuts.toml`, `themes/` | `~/Library/Application Support/notanib` | `%APPDATA%\notanib` | `~/.config/notanib` |
-| `state.toml`, `quick-note.toml`, `recovery/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
+| `state.toml`, `quick-note.toml`, `recovery/`, `history/` | the same folder | `%LOCALAPPDATA%\notanib` | `~/.local/share/notanib` |
 
 The chosen theme, whether it is light, dark or as the system is, the list's view, the style and order of its tabs, the order of the templates, its open folders, the bookmarks, and which notes are open side by side are in `state.toml`, since `settings.toml` is only about type and pasting.
 

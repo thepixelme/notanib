@@ -1,6 +1,7 @@
 //! An open note's file: what the app last saw on disk, and whether it is safe
 //! to write over it.
 
+use crate::keeper::Keeper;
 use crate::store::{self, Contents, LoadError, SaveError, Stamp};
 use crop::Rope;
 use std::io;
@@ -17,6 +18,8 @@ pub struct NoteFile {
     version: u64,
     /// The file as this app last left it.
     written: Option<Stamp>,
+    /// Told of every change to the file.
+    keeper: Option<Keeper>,
 }
 
 /// What a fresh look at the file found.
@@ -35,7 +38,13 @@ impl NoteFile {
             known: store::load(path)?,
             version: 0,
             written: None,
+            keeper: None,
         })
+    }
+
+    pub fn kept_by(mut self, keeper: &Keeper) -> Self {
+        self.keeper = Some(keeper.clone());
+        self
     }
 
     /// A note whose file is gone or can't be read, for showing a recovery copy.
@@ -45,6 +54,7 @@ impl NoteFile {
             known: Contents::default(),
             version: 0,
             written: None,
+            keeper: None,
         }
     }
 
@@ -68,6 +78,12 @@ impl NoteFile {
     /// Writes `text` whatever the file holds now. Only for when the writer has
     /// seen the conflict and chosen this.
     pub fn overwrite(&mut self, text: &Rope, version: u64) -> Result<(), SaveError> {
+        // What is about to be replaced may have never been seen here.
+        if self.keeper.is_some()
+            && let Disk::Changed(theirs) = self.look()
+        {
+            self.accept(theirs, self.version, None);
+        }
         self.write(text, version, false)
     }
 
@@ -79,6 +95,9 @@ impl NoteFile {
         if !check || new != self.known {
             let stamp = store::save(&self.path, &new, check.then_some(&self.known))?;
             self.written = Some(stamp);
+            if let Some(keeper) = &self.keeper {
+                keeper.saved(&self.path, &self.known.text, text);
+            }
             self.known = new;
         }
         self.version = self.version.max(version);
@@ -105,8 +124,14 @@ impl NoteFile {
         }
     }
 
-    /// Takes the disk's version as the one to build on.
-    pub fn accept(&mut self, contents: Contents, version: u64) {
+    /// Takes the disk's version as the one to build on. `aside` is what the
+    /// writer had that wasn't saved.
+    pub fn accept(&mut self, contents: Contents, version: u64, aside: Option<&Rope>) {
+        if let Some(keeper) = &self.keeper
+            && (contents.text != self.known.text || aside.is_some())
+        {
+            keeper.changed(&self.path, &self.known.text, aside, &contents.text);
+        }
         self.known = contents;
         self.version = version;
         self.written = None;
@@ -123,6 +148,7 @@ impl NoteFile {
             known: contents,
             version,
             written: None,
+            keeper: self.keeper.clone(),
         })
     }
 
@@ -131,12 +157,18 @@ impl NoteFile {
             text: text.clone(),
             bom: self.known.bom,
         };
+        // Another note may be in that place.
+        let replaced = self.keeper.as_ref().and_then(|_| store::load(path).ok());
         let stamp = store::save(path, &contents, None)?;
+        if let (Some(keeper), Some(replaced)) = (&self.keeper, replaced) {
+            keeper.saved(path, &replaced.text, text);
+        }
         *self = Self {
             path: path.to_owned(),
             known: contents,
             version,
             written: Some(stamp),
+            keeper: self.keeper.take(),
         };
         Ok(())
     }
@@ -186,6 +218,42 @@ mod tests {
         assert!(matches!(file.look(), Disk::Same));
         file.save(&Rope::from("mine too"), 2).unwrap();
         assert_eq!(fs::read_to_string(file.path()).unwrap(), "mine too");
+    }
+
+    #[test]
+    fn nothing_that_is_replaced_is_lost() {
+        use crate::keeper::{Keep, Keeper};
+        let (dir, file) = note("start");
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let mut file = file.kept_by(&keeper);
+        let path = file.path().to_owned();
+        let say = |text: &str| Rope::from(text);
+        fs::write(&path, "theirs").unwrap();
+        file.overwrite(&say("mine"), 1).unwrap();
+        fs::write(&path, "theirs again").unwrap();
+        let theirs = store::load(&path).unwrap();
+        file.accept(theirs, 2, Some(&say("not saved")));
+        let other = dir.path().join("other.md");
+        fs::write(&other, "another note").unwrap();
+        file.save_as(&other, &say("over it"), 3).unwrap();
+        let versions = |note: &Path| {
+            let note = note.to_owned();
+            let asked = keeper.ask(move |history| {
+                let id = history.of(&note).unwrap();
+                let mut all = Vec::new();
+                history.read(&id).unwrap().each(|_, text| {
+                    all.push(text.to_owned());
+                    true
+                });
+                all
+            });
+            asked.recv().unwrap()
+        };
+        assert_eq!(
+            versions(&path),
+            ["start", "theirs", "mine", "not saved", "theirs again"]
+        );
+        assert_eq!(versions(&other), ["another note", "over it"]);
     }
 
     #[test]

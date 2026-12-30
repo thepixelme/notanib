@@ -266,12 +266,13 @@ impl Workspace {
 
     fn load(&self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Task<Read> {
         let recovery = self.paths.recovery.clone();
+        let keeper = self.keeper.clone();
         let each = paths.into_iter().map(|path| {
-            let recovery = recovery.clone();
+            let (recovery, keeper) = (recovery.clone(), keeper.clone());
             cx.background_spawn(async move {
                 let loaded = Loaded {
                     recovered: recovery::read(&recovery, &path),
-                    file: NoteFile::open(&path),
+                    file: NoteFile::open(&path).map(|file| file.kept_by(&keeper)),
                 };
                 (path, loaded)
             })
@@ -488,7 +489,7 @@ impl Workspace {
             Ok(file) => file,
             Err(_) if recovered.is_some() => {
                 trouble = Some(Trouble::Orphaned);
-                NoteFile::without_a_file(path)
+                NoteFile::without_a_file(path).kept_by(&self.keeper)
             }
             Err(_) => return None,
         };

@@ -24,6 +24,8 @@ use gpui::{
     actions, div, prelude::*, px, uniform_list,
 };
 use notanib_core::fold::Query;
+use notanib_core::history::Why;
+use notanib_core::keeper::{Keep, Keeper};
 use notanib_core::library::{Ahead, Library};
 use notanib_core::note::{Disk, NoteFile};
 use notanib_core::store::{self, Contents, LoadError, NoteEntry, SaveError, Stamp};
@@ -217,6 +219,8 @@ const SAVE_WITHIN: Duration = Duration::from_secs(5);
 /// How soon to try again when the disk refuses, doubling up to the longest.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
 const RETRY_WITHIN: Duration = Duration::from_secs(30);
+/// How long quitting may wait for the last versions.
+const LAST_VERSIONS: Duration = Duration::from_millis(300);
 /// File events come in bursts.
 const SETTLE: Duration = Duration::from_millis(250);
 /// How long a window may wait to open with its note already in it.
@@ -369,6 +373,7 @@ enum Change {
 
 pub struct Workspace {
     paths: Paths,
+    keeper: Keeper,
     settings: Settings,
     themes: Themes,
     state: State,
@@ -538,6 +543,8 @@ impl Workspace {
             }),
             cx.on_app_quit(|this, cx| {
                 this.flush(cx);
+                // What isn't a version by then becomes one with the next change.
+                this.keeper.finish(LAST_VERSIONS);
                 async {}
             }),
         ];
@@ -552,6 +559,13 @@ impl Workspace {
                 Some((About::Shortcuts, remark.into()))
             });
         let mut this = Self {
+            keeper: Keeper::start(
+                &paths.history,
+                // While they can't be read, nothing is deleted.
+                settings
+                    .as_ref()
+                    .map_or(Keep::Forever, |it| it.keep_versions),
+            ),
             paths,
             settings: settings.unwrap_or_default(),
             themes,
@@ -742,9 +756,14 @@ impl Workspace {
         {
             self.scans += 1;
         }
+        let keeper = self.keeper.clone();
         let scan = cx.background_spawn(async move {
             let has_templates = notanib_core::templates::has_folder(&folder);
-            (store::scan(&folder), has_templates)
+            let notes = store::scan(&folder);
+            if let Ok(notes) = &notes {
+                keeper.listed(&folder, notes);
+            }
+            (notes, has_templates)
         });
         self.scanning = Some(cx.spawn(async move |this, cx| {
             let (notes, has_templates) = scan.await;
@@ -1214,11 +1233,14 @@ impl Workspace {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
+        let dirty = note.dirty(cx);
+        let aside = dirty.then(|| note.editor.read(cx).text().clone());
+        let aside = aside.filter(|aside| *aside != contents.text);
         note.editor
             .update(cx, |editor, cx| editor.reload(&contents.text, cx));
         let version = note.editor.read(cx).version();
         recovery::clear(&self.paths.recovery, file.path());
-        file.accept(contents, version);
+        file.accept(contents, version, aside.as_ref());
         drop(file);
         note.saved = version;
         note.calm();
@@ -1380,6 +1402,10 @@ impl Workspace {
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(note) = self.note.take() {
+            if note.dirty(cx) {
+                let text = note.editor.read(cx).text().clone();
+                self.keeper.keep(&note.path, &text, Why::SetAside);
+            }
             recovery::clear(&self.paths.recovery, &note.path);
             self.drop_note(&note.path, true, window, cx);
         }
@@ -1505,6 +1531,7 @@ impl Workspace {
             .find(|note| note.path == path)
             .map(|note| note.file.clone());
         let recovery = self.paths.recovery.clone();
+        let keeper = self.keeper.clone();
         let work = cx.background_spawn({
             let (file, path) = (file.clone(), path.clone());
             async move {
@@ -1521,6 +1548,7 @@ impl Workspace {
                     (None, Change::Folder { root, folder }) => store::move_to(&path, root, folder),
                 };
                 let renamed = renamed.map_err(|error| explain(&error, &change))?;
+                keeper.renamed(&path, &renamed);
                 if let Some(text) = recovery::read(&recovery, &path)
                     && recovery::write(&recovery, &renamed, &text).is_ok()
                 {
@@ -1702,6 +1730,7 @@ impl Workspace {
             }
             Ok(settings) => {
                 self.settings = settings;
+                self.keeper.set_keep(self.settings.keep_versions);
                 self.over(About::Settings);
                 self.set_type(window, cx);
             }
@@ -2688,5 +2717,9 @@ mod settings_tests;
 mod sidebar_tests;
 #[cfg(test)]
 mod slip_tests;
+
 #[cfg(test)]
 mod templates_tests;
+#[cfg(test)]
+#[path = "workspace/versions_tests.rs"]
+mod versions_tests;

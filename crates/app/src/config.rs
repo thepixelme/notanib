@@ -6,6 +6,7 @@ use crate::fonts;
 use crate::formats::{DateFormat, Formats, NumberFormat};
 use crate::open::Open;
 use gpui::{App, Font, FontFallbacks, Global, Pixels, TextSystem, WindowAppearance, font, px};
+use notanib_core::keeper::Keep;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -42,6 +43,10 @@ const TEMPLATE: &str = "\
 # What saves a Quick Note: \"cmd-return\" or \"return\". The other one starts a
 # new line. On Windows and Linux, cmd is Ctrl.
 # quick-note-save = \"cmd-return\"
+
+# How long versions of a note are kept after they were replaced: \"month\",
+# \"half-year\", \"year\", \"forever\", or \"off\" for no new versions.
+# keep-versions = \"year\"
 ";
 
 /// A line in the file that means nothing here is left as it is. It may be from an
@@ -61,6 +66,17 @@ pub struct Settings {
     /// The key of a template, or `BLANK`.
     pub quick_note_template: String,
     pub quick_note_save: QuickNoteSave,
+    #[serde(deserialize_with = "keep")]
+    pub keep_versions: Keep,
+}
+
+fn keep<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Keep, D::Error> {
+    let said = String::deserialize(from)?;
+    let found = Keep::ALL.into_iter().find(|keep| keep.key() == said);
+    found.ok_or_else(|| {
+        let known = Keep::ALL.map(|keep| format!("`{}`", keep.key())).join(", ");
+        serde::de::Error::custom(format!("unknown variant `{said}`, expected one of {known}"))
+    })
 }
 
 /// No template. One always has the ending of its file.
@@ -218,6 +234,7 @@ impl Default for Settings {
             number_format: NumberFormat::default(),
             quick_note_template: BLANK.into(),
             quick_note_save: QuickNoteSave::default(),
+            keep_versions: Keep::default(),
         }
     }
 }
@@ -267,7 +284,7 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 11] {
+    fn lines(&self) -> [(&'static str, String); 12] {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
         [
             ("font-family", quoted(&self.font_family)),
@@ -286,6 +303,10 @@ impl Settings {
             (
                 "quick-note-save",
                 quoted(&self.quick_note_save.key().to_owned()),
+            ),
+            (
+                "keep-versions",
+                quoted(&self.keep_versions.key().to_owned()),
             ),
         ]
     }
@@ -667,6 +688,8 @@ pub struct Paths {
     pub recovery: PathBuf,
     /// The words of a Quick Note that was put away before they were saved.
     pub quick_note: PathBuf,
+    /// What notes used to say.
+    pub history: PathBuf,
 }
 
 impl Global for Paths {}
@@ -691,6 +714,7 @@ impl Paths {
             state: data.join("state.toml"),
             recovery: data.join("recovery"),
             quick_note: data.join("quick-note.toml"),
+            history: data.join("history"),
         }
     }
 }
@@ -707,7 +731,7 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 11);
+        assert_eq!(uncommented.lines().count(), 12);
         Settings::parse(&uncommented).unwrap();
     }
 

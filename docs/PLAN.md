@@ -163,6 +163,17 @@ The notes in `samples/` are invented, and are for looking at type. Use them afte
 
 **Not seen or tried:** the finished window on a screen, with the system's own three buttons in it. It was drawn off screen, and the real app was started and stopped without looking. Also VoiceOver, and movement on a 120 Hz display. *Reduce motion* has only been met on the Mac that runs the tests on GitHub, where it is on: there nothing moved.
 
+## Being built: six features the owner asked for on 2026-12-30
+
+What can be seen of each is drawn as options first, and the owner picks.
+
+- [ ] **Version history.** [How it works](HISTORY.md). Versions are taken, kept, aged and deleted for good, and tests cover damage, a full disk, two copies of the app, the trash, and what other programs do. Nothing shows them yet
+- [ ] **Search through time**
+- [ ] **Find and replace**
+- [ ] **An outline of the note**
+- [ ] **Links between notes, and what links here**
+- [ ] **Export to PDF**
+
 ## Final product testing
 
 These need a person, so they wait for the finished product and hold no phase open. Until then, none of this is verified.

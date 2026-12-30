@@ -98,17 +98,17 @@ None of this should need any knowledge of Markdown.
 
 ## Asked for by the owner
 
-2026-12-28, for later. None is approved to build or placed in a phase yet: a focus mode, links between notes, and images in notes. Tags and folders came in Phase 4, and styling text and switching between formatted and Markdown editing in Phase 5.
+**2026-12-30, approved and being built, before Phase 7:** [version history](HISTORY.md), search through time, find and replace, an outline of the note, links between notes with what links here, and export to PDF. *Every new feature has to earn its place* (the owner).
+
+2026-12-28, for later: a focus mode, links between notes, and images in notes. Tags and folders came in Phase 4, and styling text and switching between formatted and Markdown editing in Phase 5.
 
 ## Ideas, not promises
 
 Any of these may change or never happen. Each has to pass [the questions in VISION](VISION.md#before-adding-anything).
 
-- What links to this note
 - Paper and ink chosen apart: papers such as White, Natural, Ivory and Midnight, with inks such as Carbon, Blue-black, Indigo, Pine and Walnut. Theme files can already do this by hand. Any picker has to keep every pair readable
 - Tables drawn in place
-- An outline of the note
-- Export to HTML and PDF
+- Export to HTML
 - Spelling, using the system's dictionaries
 - Several windows
 - Right-to-left text done properly
