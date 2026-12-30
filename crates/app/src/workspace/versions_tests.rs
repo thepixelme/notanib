@@ -562,3 +562,75 @@ async fn discarding_lets_go_of_the_copy_once_there_is_a_version(cx: &mut TestApp
     assert!(last.recv().unwrap().contains("not saved"));
     assert_eq!(copy(), None);
 }
+
+/// The year they are kept for by default isn't what this writer chose.
+#[gpui::test]
+async fn settings_that_cannot_be_read_delete_no_versions(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND)], cx);
+    let day = 24 * 60 * 60;
+    let settings = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.settings.clone());
+    keep(&desk, "a.md", FIRST, 3 * 365 * day, cx);
+    keep(&desk, "a.md", SECOND, 2 * 365 * day, cx);
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(settings, "keep = = forever").unwrap();
+    let dir = desk.dir;
+    let mut again = cx.cx.clone();
+    let (desk, cx) = Desk::reopen(dir, &mut again);
+    settle(&desk, cx);
+    assert_eq!(versions(&desk, "a.md", cx), [FIRST, SECOND]);
+}
+
+fn put_ahead(desk: &Desk, words: &str, cx: &mut VisualTestContext) {
+    let editor = desk
+        .workspace
+        .read_with(cx, |this, _| this.note.as_ref().unwrap().editor.clone());
+    editor.update(cx, |editor, cx| editor.put(0..0, words, cx));
+}
+
+#[gpui::test]
+async fn words_that_no_file_has_yet_are_a_version_before_another_comes_back(
+    cx: &mut TestAppContext,
+) {
+    let (desk, cx) = with_history(cx);
+    put_ahead(&desk, "Just now. ", cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.restore_version(window, cx));
+    settle(&desk, cx);
+    desk.wait(cx);
+    assert_eq!(desk.read("a.md"), FIRST);
+    let now = format!("Just now. {SECOND}");
+    assert!(versions(&desk, "a.md", cx).contains(&now));
+}
+
+#[gpui::test]
+async fn a_paragraph_never_comes_back_over_other_words(cx: &mut TestAppContext) {
+    let (desk, cx) = with_history(cx);
+    // The page beside it is still of the note as it was.
+    desk.workspace.update_in(cx, |this, window, cx| {
+        let editor = this.note.as_ref().unwrap().editor.clone();
+        editor.update(cx, |editor, cx| editor.put(0..0, "New at the top.\n\n", cx));
+        this.restore_row(1, window, cx);
+    });
+    settle(&desk, cx);
+    assert_eq!(desk.text(cx), format!("New at the top.\n\n{SECOND}"));
+}
+
+#[gpui::test]
+async fn one_version_goes_and_the_others_stay(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", SECOND)], cx);
+    keep(&desk, "a.md", LONG, 7200, cx);
+    keep(&desk, "a.md", FIRST, 3600, cx);
+    desk.show("a.md", cx);
+    cx.dispatch_action(ShowVersions);
+    settle(&desk, cx);
+    assert_eq!(texts(&desk, cx), [FIRST]);
+    cx.dispatch_action(DeleteVersion);
+    cx.run_until_parked();
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.answer_yes(window, cx));
+    settle(&desk, cx);
+    assert_eq!(says(&desk, cx), "Version deleted.");
+    assert_eq!(versions(&desk, "a.md", cx), [LONG]);
+}

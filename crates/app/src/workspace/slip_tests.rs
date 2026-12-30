@@ -394,3 +394,56 @@ async fn a_slip_closed_like_a_window_keeps_its_words(cx: &mut TestAppContext) {
     assert!(others::<Slip>(cx).is_empty());
     assert!(fs::read_to_string(place).unwrap().contains("a thought"));
 }
+
+#[gpui::test]
+async fn one_window_that_can_go_does_not_answer_for_the_other(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.simulate_input("only here");
+    fs::write(desk.path("a.md"), "theirs").unwrap();
+    let recovery = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone());
+    let _ = fs::remove_dir_all(&recovery);
+    fs::write(&recovery, "").unwrap();
+    let slip = &mut hang(cx);
+    slip.simulate_input("safe");
+    assert!(!cx.cx.update(crate::may_quit));
+    fs::remove_file(&recovery).unwrap();
+    assert!(cx.cx.update(crate::may_quit));
+}
+
+#[gpui::test]
+async fn quitting_waits_for_a_slip_that_is_being_saved(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    let place = place(&desk, cx);
+    let slip = &mut hang(cx);
+    slip.simulate_input("only here");
+    // Neither the words that wait nor the note can be written.
+    let _ = fs::remove_file(&place);
+    fs::create_dir_all(place.join("x")).unwrap();
+    let (folder, away) = (desk.path(""), desk.dir.path().join("away"));
+    fs::rename(&folder, &away).unwrap();
+    let may_go = slip.update(|window, cx| {
+        let slip = window.root::<Slip>().flatten().unwrap();
+        slip.update(cx, |slip, cx| {
+            slip.go_on(window, cx);
+            slip.may_go(cx)
+        })
+    });
+    assert!(!may_go);
+    press("", slip);
+    assert_eq!(on(slip).0, "only here");
+}
+
+#[gpui::test]
+async fn words_as_long_as_the_template_are_kept(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[], cx);
+    add_template(&desk, "# Call\n\n- \n", cx);
+    begin_with(&desk, "Call.md", cx);
+    let slip = &mut hang(cx);
+    slip.dispatch_action(crate::editor::SelectAll);
+    slip.simulate_input("Hello there");
+    press("escape", slip);
+    assert_eq!(on(&mut hang(cx)).0, "Hello there");
+}

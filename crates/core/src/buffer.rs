@@ -552,6 +552,26 @@ mod tests {
         assert_eq!(b.rope().to_string(), "Xin chào thế giới");
     }
 
+    #[test]
+    fn reload_never_cuts_through_a_letter() {
+        for (old, new) in [("né", "nè"), ("é", "ĩ"), ("ế", "ề"), ("aé", "aĩ")] {
+            let mut b = buffer(old);
+            b.set_text(&Rope::from(new), Selection::caret(0)).unwrap();
+            assert_eq!(b.rope().to_string(), new);
+            b.undo();
+            assert_eq!(b.rope().to_string(), old);
+        }
+    }
+
+    #[test]
+    fn undo_takes_a_reload_and_leaves_what_was_typed() {
+        let mut b = buffer("");
+        insert(&mut b, 0, "a", Merge::Typing);
+        b.set_text(&Rope::from("ab"), Selection::caret(1)).unwrap();
+        b.undo();
+        assert_eq!(b.rope().to_string(), "a");
+    }
+
     /// Found by the test below: the second edit's text was dropped from undo.
     #[test]
     fn a_deletion_that_leaves_text_is_not_folded_into_its_neighbour() {

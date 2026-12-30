@@ -628,6 +628,17 @@ mod tests {
     }
 
     #[test]
+    fn what_another_program_did_while_it_was_written_is_kept() {
+        let mut desk = Desk::new("start");
+        desk.save("start here");
+        desk.text = "theirs".to_owned();
+        desk.save("theirs and mine");
+        desk.wait(200);
+        let versions = desk.versions();
+        assert!(versions.contains(&"theirs".to_owned()), "{versions:?}");
+    }
+
+    #[test]
     fn of_many_that_wait_the_first_is_not_dropped() {
         let mut desk = Desk::new("the first");
         desk.drafts.history.pretend_full(true);
@@ -700,6 +711,38 @@ mod tests {
         }
         desk.drafts.settle_all();
         assert!(desk.versions().iter().any(|text| text.contains(LONG)));
+    }
+
+    #[test]
+    fn what_goes_is_kept_as_it_was_at_the_very_last() {
+        let mut desk = Desk::new("start\n");
+        let text = format!("start\n\n{LONG}");
+        desk.save(&text);
+        desk.wait(2);
+        let last = text.replace("long", "remarkably good");
+        desk.save(&last);
+        desk.wait(2);
+        desk.save("start\n");
+        assert!(desk.versions().contains(&last), "{:?}", desk.versions());
+    }
+
+    /// Such as clearing the only other copy of them.
+    #[test]
+    fn nothing_is_done_before_the_words_are_a_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let note = dir.path().join("a.md");
+        let copy = dir.path().join("copy");
+        for full in [true, false] {
+            fs::write(&copy, "words").unwrap();
+            let set = keeper.ask(move |history| history.pretend_full(full));
+            set.recv().unwrap();
+            let gone = copy.clone();
+            let clear = move || fs::remove_file(gone).unwrap();
+            keeper.keep_then(&note, &Rope::from("words"), Why::SetAside, clear);
+            keeper.ask(|_| ()).recv().unwrap();
+            assert_eq!(copy.exists(), full);
+        }
     }
 
     #[test]

@@ -169,6 +169,14 @@ mod tests {
     }
 
     #[test]
+    fn says_when_it_cannot_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("recovery");
+        fs::write(&folder, "not a folder").unwrap();
+        assert!(list(&folder).is_err());
+    }
+
+    #[test]
     fn any_name_is_found_again() {
         let dir = tempfile::tempdir().unwrap();
         let mut names = vec![PathBuf::from("/notes/one\ntwo.md")];

@@ -1247,6 +1247,48 @@ mod tests {
     }
 
     #[test]
+    fn damage_never_costs_all_that_came_after() {
+        let mut desk = Desk::new();
+        let long = "The same words in every version of it. ".repeat(20);
+        let all: Vec<String> = (0..100).map(|n| format!("{long}\n\n{n}\n")).collect();
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let note = desk.add("a.md", &all);
+        let file = desk.only_file();
+        let mut bytes = fs::read(&file).unwrap();
+        let second = find(&bytes, find(&bytes, 0).unwrap() + 1).unwrap();
+        bytes[second + 2..second + 6].fill(b'?');
+        fs::write(&file, &bytes).unwrap();
+        desk.history = History::new(&desk.dir.path().join("history"));
+        let left = desk.texts(&note);
+        assert!(left.len() > 50, "{}", left.len());
+        assert_eq!(left.last().unwrap(), all[99]);
+    }
+
+    #[test]
+    fn versions_never_go_to_a_note_that_only_looks_like_it() {
+        let mut desk = Desk::new();
+        let empty = desk.add("empty.md", &["words of mine", ""]);
+        let alike = desk.add("alike.md", &["other words", "alike"]);
+        // Two that have its name as well don't settle it.
+        let twins = ["one.md", "two.md", "x/alike.md", "y/alike.md"];
+        fs::write(desk.note("new.md"), "").unwrap();
+        for name in twins {
+            let note = desk.note(name);
+            fs::create_dir_all(note.parent().unwrap()).unwrap();
+            fs::write(note, "alike").unwrap();
+        }
+        desk.compare(5);
+        for name in twins.into_iter().chain(["new.md"]) {
+            assert_eq!(desk.texts(&desk.note(name)), [""; 0], "{name}");
+        }
+        for (note, first) in [(empty, "words of mine"), (alike, "other words")] {
+            let gone = desk.history.all().iter().find(|kept| kept.note == note);
+            let id = gone.unwrap().id.clone();
+            assert_eq!(texts(&desk.history.read(&id).unwrap())[0], first);
+        }
+    }
+
+    #[test]
     fn they_go_along_with_a_note() {
         let mut desk = Desk::new();
         let one = desk.add("one.md", &["a", "b"]);
@@ -1279,6 +1321,17 @@ mod tests {
         fs::write(&note, "b").unwrap();
         desk.compare(8);
         assert_eq!(desk.texts(&note), ["a", "b"]);
+    }
+
+    #[test]
+    fn of_two_with_one_name_in_the_trash_the_last_comes_back() {
+        let mut desk = Desk::new();
+        let note = desk.add("a.md", &["the first"]);
+        desk.history.trashed(&note, at(1)).unwrap();
+        desk.add("a.md", &["the second"]);
+        desk.history.trashed(&note, at(2)).unwrap();
+        desk.history.put_back(&note).unwrap();
+        assert_eq!(desk.texts(&note), ["the second"]);
     }
 
     #[test]

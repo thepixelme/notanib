@@ -432,3 +432,43 @@ fn a_folder_counts_the_notes_of_those_in_it(cx: &mut TestAppContext) {
         assert_eq!(count(Shown::Folder(desk.path(folder))), Some(notes));
     }
 }
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn words_written_while_a_note_goes_to_the_trash_stay(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "old"), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    let editor = desk
+        .workspace
+        .read_with(cx, |this, _| this.note.as_ref().unwrap().editor.clone());
+    let throw = |this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
+        this.throw(&desk.path("a.md"), window, cx);
+    };
+    desk.workspace.update_in(cx, throw);
+    // It is in the trash, and the window doesn't know yet.
+    while desk.path("a.md").exists() {
+        assert!(cx.executor().tick());
+    }
+    editor.update(cx, |editor, cx| editor.put(0..0, "new ", cx));
+    desk.wait(cx);
+    assert_eq!(desk.open_name(cx).unwrap(), "a.md");
+    assert_eq!(desk.text(cx), "new old");
+    assert!(desk.trouble(cx).is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn a_note_that_could_not_be_put_back_can_be_later(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "mine"), ("b.md", "b")], cx);
+    desk.show("a.md", cx);
+    cx.dispatch_action(TrashNote);
+    cx.run_until_parked();
+    fs::write(desk.path("a.md"), "another").unwrap();
+    cx.dispatch_action(PutBack);
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "another");
+    fs::remove_file(desk.path("a.md")).unwrap();
+    cx.dispatch_action(PutBack);
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "mine");
+}

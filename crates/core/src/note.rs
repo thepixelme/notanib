@@ -308,6 +308,33 @@ mod tests {
     }
 
     #[test]
+    fn a_note_with_a_new_file_has_versions_too() {
+        use crate::keeper::{Keep, Keeper};
+        let (dir, file) = note("start");
+        let keeper = Keeper::start(&dir.path().join("history"), Keep::Year);
+        let file = file.kept_by(&keeper);
+        let mine = Rope::from("words of mine that are long enough to be missed");
+        let beside = file.save_beside(&mine, 1).unwrap();
+        let other = dir.path().join("other.md");
+        let mut again = NoteFile::open(file.path()).unwrap().kept_by(&keeper);
+        again.save_as(&other, &mine, 1).unwrap();
+        for mut new in [beside, again] {
+            new.save(&Rope::from("x"), 2).unwrap();
+            let path = new.path().to_owned();
+            let said = keeper.ask(move |history| {
+                let id = history.of(&path)?;
+                let mut first = None;
+                history.read(&id).ok()?.each(|_, text| {
+                    first = Some(text.to_owned());
+                    false
+                });
+                first
+            });
+            assert_eq!(said.recv().unwrap(), Some(mine.to_string()));
+        }
+    }
+
+    #[test]
     fn what_is_not_ordinary_text_becomes_a_version_too() {
         use crate::keeper::{Keep, Keeper};
         let (dir, file) = note("start");
@@ -364,6 +391,20 @@ mod tests {
         fs::write(file.path(), "them").unwrap();
         assert!(!file.is_as_written());
         fs::remove_file(file.path()).unwrap();
+        assert!(!file.is_as_written());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_file_as_long_and_as_old_is_not_our_own() {
+        let (dir, mut file) = note("start");
+        file.save(&Rope::from("mine"), 1).unwrap();
+        let date = fs::metadata(file.path()).unwrap().modified().unwrap();
+        let theirs = dir.path().join("theirs");
+        fs::write(&theirs, "them").unwrap();
+        let open = fs::File::options().write(true).open(&theirs).unwrap();
+        open.set_modified(date).unwrap();
+        fs::rename(&theirs, file.path()).unwrap();
         assert!(!file.is_as_written());
     }
 

@@ -38,15 +38,8 @@ impl Desk {
             crate::keys::bind(cx);
         });
         let (workspace, cx) = cx.add_window_view(|window, cx| {
-            let mut this = Workspace::new(
-                paths,
-                Ok(Settings::default()),
-                themes,
-                state,
-                None,
-                window,
-                cx,
-            );
+            let settings = Settings::load(&paths);
+            let mut this = Workspace::new(paths, settings, themes, state, None, window, cx);
             // Tests look at the disk when they mean to, not when it says so.
             this.folders.watching = None;
             this
@@ -183,6 +176,27 @@ async fn a_conflict_can_keep_mine(cx: &mut TestAppContext) {
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "mine!!");
     assert_eq!(desk.trouble(cx), None);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn keeping_mine_keeps_the_copy_until_the_file_has_it(cx: &mut TestAppContext) {
+    let (desk, cx) = conflict(cx).await;
+    let recovery = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.recovery.clone());
+    let copy = || recovery::read(&recovery, &desk.path("a.md"));
+    assert_eq!(copy(), Some(Rope::from("mine!")));
+    allow(&desk.path("a.md"), 0o444);
+    desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "theirs");
+    assert_eq!(copy(), Some(Rope::from("mine!")));
+    allow(&desk.path("a.md"), 0o644);
+    desk.workspace.update(cx, |this, cx| this.keep_mine(cx));
+    cx.run_until_parked();
+    assert_eq!(desk.read("a.md"), "mine!");
+    assert_eq!(copy(), None);
 }
 
 #[gpui::test]
@@ -1204,4 +1218,26 @@ async fn words_written_while_it_saves_are_saved_too(cx: &mut TestAppContext) {
         .update(cx, |this, cx| this.now_saved(version, cx));
     desk.wait(cx);
     assert_eq!(desk.read("a.md"), "one two");
+}
+
+#[gpui::test]
+async fn going_to_another_program_saves_both_pages(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", ""), ("b.md", "")], cx);
+    desk.show("a.md", cx);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_input("one");
+    let b = desk.path("b.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.open_at(&b, Spot::Beside, true, window, cx);
+    });
+    cx.run_until_parked();
+    let pages = desk.workspace.read_with(cx, |this, _| {
+        [&this.note, &this.other].map(|note| note.as_ref().unwrap().editor.clone())
+    });
+    for page in pages {
+        page.update(cx, |editor, cx| editor.put(0..0, "new ", cx));
+    }
+    cx.deactivate_window();
+    assert_eq!(desk.read("a.md"), "new one");
+    assert_eq!(desk.read("b.md"), "new ");
 }

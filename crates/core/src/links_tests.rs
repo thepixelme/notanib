@@ -73,6 +73,12 @@ fn finds_names_in_brackets() {
 }
 
 #[test]
+fn code_is_left_as_it_is() {
+    let text = "```\n[[a]]\n```\n\n`[[a]]`\n\n    [[a]]\n";
+    assert!(found(text).is_empty(), "{:?}", found(text));
+}
+
+#[test]
 fn knows_which_note_is_meant() {
     let names = names(&[
         "/n/Oslo.md",

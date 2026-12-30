@@ -500,3 +500,18 @@ fn a_selection_can_start_inside_a_long_mark() {
     desk.buffer.undo();
     assert_eq!(desk.buffer.rope().to_string(), text);
 }
+
+#[test]
+fn spaces_before_words_never_make_code_of_them() {
+    assert_eq!(typed("|words", "      "), "   |words");
+}
+
+#[test]
+fn delete_never_joins_a_fence_to_the_words_before() {
+    let desk = Desk::new("words|\n```\ncode\n```\n");
+    let change = desk.page().delete(desk.selection.head);
+    assert_eq!(
+        change.map(|it| (it.range, it.text)),
+        Some((5..5, String::new()))
+    );
+}

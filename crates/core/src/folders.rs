@@ -177,13 +177,14 @@ mod tests {
     fn a_folder_is_only_there_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name);
-        for name in ["a/in", "b", "ab"] {
+        for name in ["a/in/it", "b", "ab"] {
             fs::create_dir_all(path(name)).unwrap();
         }
         let folders = [path("b"), path("a")];
         assert_eq!(fits(&path("a"), &folders), Fits::Same(path("a")));
         assert_eq!(fits(&path("a/in/.."), &folders), Fits::Same(path("a")));
         assert_eq!(fits(&path("a/in"), &folders), Fits::Inside(path("a")));
+        assert_eq!(fits(&path("a/in/it"), &folders), Fits::Inside(path("a")));
         assert_eq!(fits(dir.path(), &folders), Fits::Around(path("b")));
         assert_eq!(fits(&path("ab"), &folders), Fits::Yes);
         #[cfg(unix)]

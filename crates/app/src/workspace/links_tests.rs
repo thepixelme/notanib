@@ -329,3 +329,44 @@ async fn links_follow_a_note_that_is_renamed(cx: &mut TestAppContext) {
     assert_eq!(desk.read("n m.md"), "[me](b.md)");
     assert!(!fs::exists(desk.path("b.md")).unwrap());
 }
+
+#[gpui::test]
+async fn links_go_back_in_a_note_that_was_opened_since(cx: &mut TestAppContext) {
+    let notes = [("a.md", "a"), ("c.md", "to [b](b.md)"), ("b.md", "")];
+    let (desk, cx) = Desk::open(&notes, cx);
+    desk.show("a.md", cx);
+    let from = desk.path("b.md");
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_place(from, Change::Title("n".into()), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(desk.read("c.md"), "to [b](n.md)");
+    desk.show("c.md", cx);
+    write("more ", cx);
+    desk.workspace
+        .update_in(cx, |this, window, cx| this.undo_links(window, cx));
+    cx.run_until_parked();
+    desk.wait(cx);
+    assert_eq!(desk.read("c.md"), "more to [b](b.md)");
+    assert_eq!(desk.trouble(cx), None);
+}
+
+#[gpui::test]
+async fn a_new_link_never_goes_over_other_words(cx: &mut TestAppContext) {
+    let notes = [("a.md", "x [[Old|that]] y"), ("new one.md", "")];
+    let (desk, cx) = Desk::open(&notes, cx);
+    desk.show("a.md", cx);
+    wait(cx);
+    caret(&desk, "that", cx);
+    act(OpenLink, cx);
+    keys("tab enter", cx);
+    write("new one", cx);
+    // Another program writes the note while the other one is looked for.
+    let theirs = "Words that stand where the link was before.";
+    fs::write(desk.path("a.md"), theirs).unwrap();
+    desk.look(cx);
+    assert_eq!(desk.text(cx), theirs);
+    press("enter", cx);
+    wait(cx);
+    assert_eq!(desk.text(cx), theirs);
+}

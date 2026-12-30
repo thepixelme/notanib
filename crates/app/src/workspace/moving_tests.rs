@@ -106,3 +106,51 @@ async fn unsaved_words_go_along_to_a_new_name(cx: &mut TestAppContext) {
     assert_eq!(recovery::read(&recovery, &to), Some(Rope::from("unsaved")));
     assert_eq!(recovery::read(&recovery, &from), None);
 }
+
+/// Nothing else can tell which versions are whose: the file says something new.
+#[gpui::test]
+async fn versions_go_along_to_a_new_name_whatever_the_file_says(cx: &mut TestAppContext) {
+    let (desk, cx) = Desk::open(&[("a.md", "today"), ("b.md", "b")], cx);
+    desk.show("b.md", cx);
+    let (from, to) = (desk.path("a.md"), desk.path("c.md"));
+    let keeper = desk.workspace.read_with(cx, |this, _| this.keeper.clone());
+    let note = from.clone();
+    let added = keeper.ask(move |it| it.add(&note, "last week", Why::Written, SystemTime::now()));
+    assert!(added.recv().unwrap().unwrap());
+    desk.workspace.update_in(cx, |this, window, cx| {
+        this.change_place(from, Change::Title("c".into()), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(to.exists());
+    let there = keeper.ask(move |history| history.of(&to).is_some());
+    assert!(there.recv().unwrap());
+}
+
+#[gpui::test]
+async fn one_page_that_is_safe_does_not_answer_for_the_other(cx: &mut TestAppContext) {
+    for first in [true, false] {
+        let cx = &mut cx.clone();
+        let (desk, cx) = Desk::open(&[("a.md", "a"), ("b.md", "b")], cx);
+        desk.show("a.md", cx);
+        let b = desk.path("b.md");
+        desk.workspace.update_in(cx, |this, window, cx| {
+            this.open_at(&b, Spot::Beside, true, window, cx);
+        });
+        cx.run_until_parked();
+        let recovery = aside(&desk, cx);
+        let _ = fs::remove_dir_all(&recovery);
+        fs::write(&recovery, "").unwrap();
+        let (editor, path) = desk.workspace.read_with(cx, |this, _| {
+            let note = if first { &this.note } else { &this.other };
+            let note = note.as_ref().unwrap();
+            (note.editor.clone(), note.path.clone())
+        });
+        editor.update(cx, |editor, cx| editor.put(0..0, "only here ", cx));
+        fs::write(&path, "theirs").unwrap();
+        let flush =
+            |cx: &mut gpui::VisualTestContext| desk.workspace.update(cx, |this, cx| this.flush(cx));
+        assert!(!flush(cx));
+        fs::remove_file(&recovery).unwrap();
+        assert!(flush(cx));
+    }
+}

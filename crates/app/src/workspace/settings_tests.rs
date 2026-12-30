@@ -305,3 +305,25 @@ async fn the_way_out_is_where_the_way_in_was(cx: &mut TestAppContext) {
     let looking = |this: &Workspace, _: &App| this.search.is_some();
     assert!(desk.workspace.read_with(cx, looking));
 }
+
+/// Or versions that were to stay for ever would be deleted after a year.
+#[gpui::test]
+async fn a_change_leaves_the_rest_when_the_file_cannot_be_read(cx: &mut TestAppContext) {
+    use notanib_core::keeper::Keep;
+    let (desk, cx) = Desk::open(&[], cx);
+    let change = |cx: &mut VisualTestContext, change: fn(&mut Settings)| {
+        desk.workspace.update_in(cx, |this, window, cx| {
+            this.change_settings(window, cx, change)
+        });
+    };
+    change(cx, |settings| settings.keep_versions = Keep::Forever);
+    let file = desk
+        .workspace
+        .read_with(cx, |this, _| this.paths.settings.clone());
+    fs::write(file, "keep = = forever").unwrap();
+    change(cx, |settings| settings.font_size = 20.);
+    let keeping = desk
+        .workspace
+        .read_with(cx, |this, _| this.settings.keeping());
+    assert_eq!(keeping, Keep::Forever);
+}
