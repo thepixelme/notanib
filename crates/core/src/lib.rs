@@ -18,6 +18,7 @@ pub mod library;
 pub mod markdown;
 pub mod motion;
 pub mod note;
+pub mod past;
 pub mod quick_note;
 pub mod reading;
 pub mod recovery;

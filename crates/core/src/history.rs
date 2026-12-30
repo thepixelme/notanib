@@ -151,6 +151,17 @@ struct Record {
     body: Range<usize>,
 }
 
+/// Paragraphs that were in one version and not in the next.
+pub(crate) struct Change<'a> {
+    /// The last version that had them.
+    pub had: SystemTime,
+    pub until: SystemTime,
+    /// Where they start in that version.
+    pub from: usize,
+    pub went: &'a str,
+    pub came: &'a str,
+}
+
 /// A whole file, read.
 #[derive(Debug)]
 pub struct Log {
@@ -164,7 +175,7 @@ pub struct Log {
 }
 
 impl Log {
-    fn read(path: &Path) -> io::Result<Self> {
+    pub fn read(path: &Path) -> io::Result<Self> {
         let bytes = fs::read(path)?;
         let Some((note, state, len)) = read_head(&bytes) else {
             return Err(io::ErrorKind::InvalidData.into());
@@ -279,6 +290,51 @@ impl Log {
         Some(text)
     }
 
+    /// Every change from one version to the next, in order: which paragraphs
+    /// went, and what came in their place.
+    pub(crate) fn changes(&self, mut see: impl FnMut(Change<'_>)) {
+        let mut text = String::new();
+        let mut last: Option<Version> = None;
+        for (record, version) in self.records.iter().zip(self.versions()) {
+            let body = self.body(record);
+            let mut tell = |from: usize, went: Range<usize>, came: &str| {
+                if let Some(last) = last
+                    && !went.is_empty()
+                {
+                    see(Change {
+                        had: last.at,
+                        until: version.at,
+                        from,
+                        went: &text[went],
+                        came,
+                    });
+                }
+            };
+            let new = match record.from {
+                None => {
+                    for it in diff::by_paragraph(&text, body) {
+                        tell(it.old.start, it.old.clone(), &body[it.new]);
+                    }
+                    body.to_owned()
+                }
+                Some(_) => {
+                    let Some(new) = change(&text, body) else {
+                        return;
+                    };
+                    let mut at = 0;
+                    for (keep, drop, added) in parts(body).flatten() {
+                        let from = at + keep;
+                        at = from + drop;
+                        tell(from, from..at, added);
+                    }
+                    new
+                }
+            };
+            text = new;
+            last = Some(version);
+        }
+    }
+
     pub fn last(&self) -> Option<(Version, String)> {
         let version = self.versions().next_back()?;
         Some((version, self.text(version.at)?))
@@ -381,18 +437,46 @@ impl History {
         }
     }
 
-    fn file(&self, id: &Id) -> PathBuf {
+    /// Reading it needs no turn: a file is only added to, or replaced whole.
+    pub fn file(&self, id: &Id) -> PathBuf {
         self.folder.join(&id.0)
     }
 
     /// Every note that has versions, here or gone, in any folder.
     pub fn all(&mut self) -> &[Kept] {
-        let date = fs::metadata(&self.folder).and_then(|it| it.modified()).ok();
+        let date = self.date();
         if date.is_none() || date != self.read {
             self.read = date;
             self.kept = self.look();
         }
         &self.kept
+    }
+
+    fn date(&self) -> Option<SystemTime> {
+        fs::metadata(&self.folder).and_then(|it| it.modified()).ok()
+    }
+
+    /// Does something to the folder in our turn. If what is known about it was
+    /// right before, it is right after, without reading every file again.
+    fn known<R>(
+        &mut self,
+        id: &Id,
+        after: Option<(&Path, State)>,
+        act: impl FnOnce(&Self) -> io::Result<R>,
+    ) -> io::Result<R> {
+        let right = self.read.is_some() && self.read == self.date();
+        self.read = None;
+        let done = act(self)?;
+        if right {
+            self.kept.retain(|kept| kept.id != *id);
+            if let Some((note, state)) = after {
+                let at = self.kept.partition_point(|kept| kept.id < *id);
+                let (id, note) = (id.clone(), note.to_owned());
+                self.kept.insert(at, Kept { id, note, state });
+            }
+            self.read = self.date();
+        }
+        Ok(done)
     }
 
     fn look(&self) -> Vec<Kept> {
@@ -491,27 +575,23 @@ impl History {
         // The clock may have been set back.
         let at = millis(at).max(last.map_or(0, |last| last.at + 1));
         let (record, whole) = record(last, text, sum, why, at);
-        let path = match &id {
-            Some(id) => self.file(id),
-            None => self.folder.join(new_name()),
+        let write = |path: PathBuf, new: bool, text: &str| {
+            let mut file = private().append(true).create_new(new).open(path)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_data()?;
+            Ok(file.metadata()?.len())
         };
-        let mut out = String::new();
-        if id.is_none() {
-            out = head(note, State::Here).unwrap_or_default();
-        }
-        out += &record;
-        let mut file = private()
-            .append(true)
-            .create_new(id.is_none())
-            .open(&path)?;
-        file.write_all(out.as_bytes())?;
-        file.sync_data()?;
-        let id = match id {
-            Some(id) => id,
+        let (id, len) = match id {
+            Some(id) => {
+                let len = write(self.file(&id), false, &record)?;
+                (id, len)
+            }
             None => {
-                self.read = None;
-                let name = path.file_name().unwrap_or_default();
-                Id(name.to_string_lossy().into_owned())
+                let id = Id(new_name());
+                let text = head(note, State::Here).unwrap_or_default() + &record;
+                let after = Some((note, State::Here));
+                let len = self.known(&id, after, |this| write(this.file(&id), true, &text))?;
+                (id, len)
             }
         };
         let since_whole = match self.last.get(&id) {
@@ -528,7 +608,7 @@ impl History {
                 text: text.to_owned(),
                 sum,
                 since_whole,
-                len: file.metadata()?.len(),
+                len,
             },
         );
         Ok(true)
@@ -569,7 +649,6 @@ impl History {
     ) -> io::Result<()> {
         let log = self.read(id)?;
         self.last.remove(id);
-        self.read = None;
         let Some(mut out) = head(note, state) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
@@ -595,19 +674,22 @@ impl History {
             });
             true
         });
-        let path = self.file(id);
-        if last.is_none() {
-            return fs::remove_file(path);
-        }
-        let temporary = path.with_extension("tmp");
-        let mut file = private()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temporary)?;
-        file.write_all(out.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
+        let after = last.is_some().then_some((note, state));
+        self.known(id, after, |this| {
+            let path = this.file(id);
+            if after.is_none() {
+                return fs::remove_file(path);
+            }
+            let temporary = path.with_extension("tmp");
+            let mut file = private()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&temporary)?;
+            file.write_all(out.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&temporary, path)
+        })
     }
 
     fn put(&mut self, id: &Id, note: &Path, state: State) -> io::Result<()> {

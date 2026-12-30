@@ -38,14 +38,14 @@ struct Page {
 }
 
 #[derive(Debug, Default)]
-struct Folded {
-    plain: String,
+pub(crate) struct Folded {
+    pub(crate) plain: String,
     /// With accents, if it has any.
     exact: Option<String>,
 }
 
 impl Folded {
-    fn new(text: &str) -> Self {
+    pub(crate) fn new(text: &str) -> Self {
         let plain = fold(text, Accents::Ignored);
         let exact = (!text.is_ascii())
             .then(|| fold(text, Accents::Kept))
@@ -251,7 +251,7 @@ impl Library {
 
 /// How well a note answers, worst first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum How {
+pub(crate) enum How {
     /// The words are there, far apart.
     Scattered,
     /// The words are there, close together.
@@ -269,13 +269,19 @@ enum How {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Rank {
+pub(crate) struct Rank {
     how: How,
     /// With the same accents as were typed.
     exact: bool,
 }
 
-struct Wanted<'a> {
+impl Rank {
+    pub(crate) fn is_phrase(self) -> bool {
+        self.how >= How::Within
+    }
+}
+
+pub(crate) struct Wanted<'a> {
     text: &'a str,
     exact: Option<&'a str>,
     /// The longest first, since it is in the fewest notes.
@@ -283,7 +289,7 @@ struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    fn new(query: &'a Query) -> Self {
+    pub(crate) fn new(query: &'a Query) -> Self {
         let mut words: Vec<_> = query.text.split(' ').filter(|w| !w.is_empty()).collect();
         words.sort_by_key(|word| std::cmp::Reverse(word.len()));
         words.dedup();
@@ -297,22 +303,7 @@ impl<'a> Wanted<'a> {
     fn rank(&self, page: &Page) -> Option<Rank> {
         let (title, text) = (page.title.plain.as_str(), page.text.plain.as_str());
         let how = self.in_title(title, &page.place).or_else(|| {
-            let mut how = None;
-            // One in the middle of a word is no reason to stop looking.
-            for (at, _) in text.match_indices(self.text).take(64) {
-                let starts = !joins(text[..at].chars().next_back(), self.text.chars().next());
-                let rest = &text[at + self.text.len()..];
-                let ends = !joins(self.text.chars().next_back(), rest.chars().next());
-                how = how.max(Some(match (starts, ends) {
-                    (true, true) => How::Words,
-                    (true, false) => How::Phrase,
-                    _ => How::Within,
-                }));
-                if how == Some(How::Words) {
-                    break;
-                }
-            }
-            how.or_else(|| {
+            self.as_typed(text).or_else(|| {
                 let there = |word: &&str| text.contains(*word) || title.contains(*word);
                 if self.words.len() < 2 || !self.words.iter().all(there) {
                     return None;
@@ -326,6 +317,37 @@ impl<'a> Wanted<'a> {
         let exact = self
             .exact
             .is_none_or(|exact| page.title.has_exactly(exact) || page.text.has_exactly(exact));
+        Some(Rank { how, exact })
+    }
+
+    /// Whether the whole of it is there, and how well.
+    fn as_typed(&self, text: &str) -> Option<How> {
+        let mut how = None;
+        // One in the middle of a word is no reason to stop looking.
+        for (at, _) in text.match_indices(self.text).take(64) {
+            let starts = !joins(text[..at].chars().next_back(), self.text.chars().next());
+            let rest = &text[at + self.text.len()..];
+            let ends = !joins(self.text.chars().next_back(), rest.chars().next());
+            how = how.max(Some(match (starts, ends) {
+                (true, true) => How::Words,
+                (true, false) => How::Phrase,
+                _ => How::Within,
+            }));
+            if how == Some(How::Words) {
+                break;
+            }
+        }
+        how
+    }
+
+    /// For one passage, where all the words are close together anyway.
+    pub(crate) fn rank_passage(&self, text: &Folded) -> Option<Rank> {
+        let all = || {
+            let there = self.words.iter().all(|word| text.plain.contains(word));
+            (self.words.len() > 1 && there).then_some(How::Together)
+        };
+        let how = self.as_typed(&text.plain).or_else(all)?;
+        let exact = self.exact.is_none_or(|exact| text.has_exactly(exact));
         Some(Rank { how, exact })
     }
 
@@ -391,7 +413,7 @@ impl<'a> Wanted<'a> {
         found
     }
 
-    fn snippet(&self, text: &str) -> Option<Snippet> {
+    pub(crate) fn snippet(&self, text: &str) -> Option<Snippet> {
         let places = self.places(text);
         // Whole words first, then where the most of them are close together.
         let whole = |range: &Range<usize>| {
@@ -594,7 +616,7 @@ fn is_tag(tag: &str) -> bool {
 }
 
 /// Does something for each of many, on every core.
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     const AT_ONCE: usize = 32;
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let threads = threads.min(items.len().div_ceil(AT_ONCE));
