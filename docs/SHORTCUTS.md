@@ -2,6 +2,64 @@
 
 Everything in notanib can be done from the keyboard. ⇧⌘P opens every command, and ⌥⌘/ opens every shortcut, in **Settings, Shortcuts**.
 
+## All of them
+
+`⌘` is `Ctrl` on Windows and Linux. Where a Mac has `⌥⌘`, they have [other keys](#other-keys-on-windows-and-linux).
+
+| | |
+| --- | --- |
+| `⇧⌘P` | Every command, found by typing its name |
+| `⌥⌘/` | Every shortcut, to look up or change |
+| `⌘/` | Show the Markdown, or the formatted text |
+| `⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⇧⌘H`, `⌥⌘C` | Bold, italic, underline, strikethrough, highlight, code |
+| `⌘K` | Make, change or remove a link. `⌘`-click opens one |
+| `⌥⌘1`, `⌥⌘2`, `⌥⌘3`, `⌥⌘0` | Title, heading, subheading, plain text |
+| `⌥⌘L`, `⌥⌘N`, `⌥⌘T` | List, numbered list, tasks |
+| `⌘'`, `⌥⇧⌘C` | Quote, block of code |
+| `⌘↩` | Tick a task |
+| `Tab`, `⇧Tab` | Move a list item in, out. In a table, next and previous cell |
+| `⌘]`, `⌘[` | Move a list item in, out |
+| `⌘N` | New note |
+| `⇧⌘N` | Choose a template for a new note |
+| `⌃⇧Space` (Mac, Windows) | Quick Note, from any program |
+| `⌥⌘\` | Two notes side by side, or one again |
+| `⌥⌘←`, `⌥⌘→` | Write on the left page, the right page |
+| `⌘T` | Open a note in a new tab |
+| `⇧⌘]`, `⇧⌘[` | Next, previous tab |
+| `⌘↩` in the list | Open the note beside the one that is open |
+| `⌘O` | Add a folder |
+| `⌘S`, `⇧⌘S` | Save, save as |
+| `⌘P` or `⇧⌘F` | Search the notes and their previous versions, or go to a note by its name |
+| `⌘D` | Give the note a ribbon, or take it away |
+| `⇧⌘E` | Focus: only the page. `Esc` goes back |
+| `⌘F` | Find in the note |
+| `↩`, `⇧↩` in the find bar | Next, previous place found |
+| `⌥⌘F` | Replace in the note |
+| `↩`, `⌘↩` in the row for replacing | Replace this one, all of them |
+| `⌘E` | Find the selected words |
+| `⇧⌘O` | Show a folder or a tag |
+| `F2`, `⇧⌘R` (Mac) | Rename |
+| `⇧⌘M` | Move to a folder, or a new one |
+| `⌘Z` in the list | Put back the note that was just moved to the trash |
+| `⌥⌘↑`, `⌥⌘↓` | Previous, next note |
+| `⌥⌘R` | Show the file in the Finder |
+| `⌘1`, `Esc` | Go to the list, back to the page |
+| `⌘2`, `⌘3`, `⌘4` | Timeline, Folders, Bookmarks |
+| `←`, `→` in the list | Close, open a folder |
+| `⌥↑`, `⌥↓` in Bookmarks | Move the bookmark, in your own order. A mouse can drag it |
+| `⌥←`, `⌥→` on a tab | Move the tab. A mouse can drag it |
+| `⌃Tab`, `⌃⇧Tab` (Mac) | Next, previous part of the window |
+| `⌘\`, `⇧⌘B` | Show or hide the list, the formatting bar |
+| `←`, `→` on the edge of the list | Make it narrower, wider |
+| `⌃↩` (Mac), `⇧F10` | The right-click menu, at the caret |
+| `⌃⌘F`, `⌘M` | Full screen (`F11` on Windows and Linux), minimize |
+| `⌘+`, `⌘-`, `⌘0` | Text size |
+| `⇧⌥⌘V` | Paste the other way: with its style, or as plain text |
+| `⌘,` | Settings |
+| `⌘W`, `⇧⌘W`, `⌘Q` | Close the tab, or the window with only one note open. Close the window. Quit |
+
+In the text, keys do what they do in any Mac text view: `⌥` moves by word and paragraph, `⌘` to the ends of the row and the note, `⇧` selects, and `Home`, `End`, `Page Up` and `Page Down` look around without moving the caret. `⌃L` brings the caret to the middle.
+
 ## Change one
 
 Press a command in **Settings, Shortcuts**, or go to it with the arrow keys and press Return. Then press the new keys.
