@@ -29,11 +29,10 @@ fn everything_in_the_menus_is_a_command_with_the_same_name() {
             };
             seen += 1;
             let known = commands::all().find(|it| (it.action)().partial_eq(&**action));
-            // A theme isn't a command of its own.
-            assert!(
-                known.is_some() || action.as_any().is::<UseTheme>(),
-                "{name}"
-            );
+            // A theme isn't a command of its own, and a Mac has two for the pages.
+            let other = action.as_any().is::<UseTheme>()
+                || cfg!(target_os = "macos") && action.as_any().is::<OtherPage>();
+            assert!(known.is_some() || other, "{name}");
         }
     });
     assert!(seen > 90, "{seen}");
@@ -59,6 +58,9 @@ fn what_a_mac_has_in_its_menus_is_in_these() {
                 gpui::MenuItem::Action { name, action, .. } => {
                     // The buttons of the window do these.
                     let own = ["Minimize", "Close Window", "Close Tab"];
+                    // Only a Mac hides programs.
+                    let hides = ["Hide notanib", "Hide Others", "Show All"];
+                    let own = [&own[..], &hides[..]].concat();
                     let there = here.iter().any(|it| it.partial_eq(&*action));
                     // The one key goes to either page.
                     let page = name.ends_with(" Page");
