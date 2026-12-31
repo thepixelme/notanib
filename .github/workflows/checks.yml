@@ -1,13 +1,14 @@
 # What GitHub checks. The commands are in scripts/check.sh, so anyone can run the same ones.
 # Speed isn't measured here: these computers vary too much. Known security flaws aren't
 # looked up either, so that a new one can't block a change that has nothing to do with it.
+#
+# They run while a pull request is open, and again when it changes. They don't run again
+# after the merge: a branch has to be up to date with main first, so what was checked is
+# what lands. The release job runs them too.
 name: Checks
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -37,7 +38,6 @@ jobs:
       - id: look
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
         run: scripts/what-changed.sh
 
   build:

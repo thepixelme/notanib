@@ -35,8 +35,8 @@ A commit shows your email address to everyone. GitHub can give you [a private on
 ## What happens then
 
 - Someone reads your change before GitHub runs anything for it. That is why the checks wait at first, and again after each new commit.
-- The checks run on a Mac and on Windows: formatting, the code, all tests, the build and the licences of what it uses. A change to text alone gets a short one.
-- *Checks passed* has to be green before it can be merged. If it isn't, the log says which command failed, and `scripts/check.sh` runs the same one for you.
-- Only the maintainer writes to `main`. Not every change is taken, however good it is: notanib leaves [a lot out](docs/VISION.md#what-we-leave-out) on purpose.
+- The checks run on a Mac and on Windows while the pull request is open: formatting, the code, all tests, the build and the licences of what it uses. A change to text alone gets a short one.
+- *Checks passed* has to be green, and your branch up to date with `main`, before it can be merged. If it isn't, the log says which command failed, and `scripts/check.sh` runs the same one for you.
+- Nobody pushes to `main`, the maintainer included. Everything goes through a pull request, and the maintainer merges it. Not every change is taken, however good it is: notanib leaves [a lot out](docs/VISION.md#what-we-leave-out) on purpose.
 
 Found a way to harm someone through notanib? Don't open an issue: [SECURITY](SECURITY.md). Be kind to each other: [how](CODE_OF_CONDUCT.md).

@@ -27,7 +27,7 @@ It runs every check on this computer, says what it skipped, and never pushes. Lo
 - A bug gets a test that failed before the fix.
 - Never say something passed, was measured or works on a platform unless you ran it there. Write down what you didn't check.
 - Never commit secrets, private notes, anyone's email address or anything from someone's own notes folder. Write decisions down in your own words, not as quotes of what somebody said.
-- `main` is the maintainer's. Send a change as a pull request, from a fork: [how](CONTRIBUTING.md#sending-a-change). Never change GitHub's settings.
+- Never push to `main` and never merge. Work on a branch and open a pull request: [how](CONTRIBUTING.md#sending-a-change). The maintainer merges. Never change GitHub's settings.
 
 ## Working on it
 
