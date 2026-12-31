@@ -1,7 +1,7 @@
 #!/bin/bash
-# Sends main to GitHub, for whoever looks after notanib. Everyone else opens a pull
-# request. It sends one commit, named in full, and only when the checks have passed for
-# it. It never forces.
+# Sends a branch to GitHub, for a pull request. Never main: that takes only pull requests.
+# It sends one commit, named in full, and only when the checks have passed for it. It
+# never forces.
 #
 #   scripts/push.sh <all 40 characters of that commit>
 #
@@ -19,8 +19,9 @@ no() {
 
 commit=${1:-}
 [[ $# -eq 1 && $commit =~ ^[0-9a-f]{40}$ ]] || no "say which commit, in full"
-[ "$(git symbolic-ref --quiet HEAD)" = refs/heads/main ] || no "this isn't main"
-[ "$(git rev-parse HEAD)" = "$commit" ] || no "main isn't at that commit"
+branch=$(git symbolic-ref --quiet --short HEAD) || no "this isn't a branch"
+case $branch in main | old/*) no "$branch never goes to GitHub. Make a branch for a pull request" ;; esac
+[ "$(git rev-parse HEAD)" = "$commit" ] || no "$branch isn't at that commit"
 [ -z "$(git status --porcelain)" ] || no "not everything is committed"
 
 # Versions from before notanib was made public are kept as old/..., and stay here.
@@ -31,8 +32,13 @@ while IFS= read -r old; do
 done < <(git for-each-ref --format='%(refname)' refs/heads/old/)
 
 url=$(git config remote.origin.url)
-there=$(git ls-remote "$url" refs/heads/main | cut -f1) || no "GitHub can't be reached"
+main=$(git ls-remote "$url" refs/heads/main | cut -f1) || no "GitHub can't be reached"
+there=$(git ls-remote "$url" "refs/heads/$branch" | cut -f1) || no "GitHub can't be reached"
 new=("$commit")
+if [ -n "$main" ]; then
+    git cat-file -e "$main^{commit}" 2>/dev/null || no "GitHub's main isn't here yet. Fetch it first"
+    new+=("^$main")
+fi
 [ "$there" != "$commit" ] || no "GitHub has that commit already"
 if [ -n "$there" ]; then
     git merge-base --is-ancestor "$there" "$commit" 2>/dev/null || no "GitHub has something that isn't here"
@@ -66,6 +72,6 @@ if [ "$(cat "$checked" 2>/dev/null)" != "$commit" ]; then
 fi
 
 # Git may be told to refuse a plain push. The longest address wins, so this one goes through.
-git -c "url.$url.pushInsteadOf=$url" push "$url" "$commit:refs/heads/main"
-[ "$(git ls-remote "$url" refs/heads/main | cut -f1)" = "$commit" ] || no "GitHub's main isn't what was sent"
-echo "Pushed: $commit"
+git -c "url.$url.pushInsteadOf=$url" push "$url" "$commit:refs/heads/$branch"
+[ "$(git ls-remote "$url" "refs/heads/$branch" | cut -f1)" = "$commit" ] || no "GitHub's $branch isn't what was sent"
+echo "Pushed $branch: $commit"

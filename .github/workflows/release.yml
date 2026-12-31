@@ -87,5 +87,14 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: files
-      # Tied to the commit that was built, not to wherever main is by now.
-      - run: gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "notanib ${TAG#v}" --generate-notes files/*
+      # Tied to the commit that was built, not to wherever main is by now. If it breaks off
+      # halfway, the draft goes too, so that nobody publishes half a release.
+      - run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::There is a draft for $TAG already. Delete that one first."
+            exit 1
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "notanib ${TAG#v}" --generate-notes files/* || {
+            gh release delete "$TAG" --yes || true
+            exit 1
+          }
