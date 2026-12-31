@@ -60,6 +60,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **On Windows the menus are behind one button and Alt, and notanib waits beside the clock** (the owner, 2026-12-30), from three mock-ups of the first and two of the second. [How it is](docs/DESIGN.md#on-windows). The Mac is as it was.
 - **No command has Ctrl with Alt off a Mac** (2026-12-30), since many keyboards write signs with them. [The other keys](docs/SHORTCUTS.md#other-keys-on-windows-and-linux) came with the mock-ups. They are easy to change: the block above `GROUPS` in `commands.rs`.
 - **On Windows, GPUI's own menu call does nothing we can see** and Linux gets no menus in the window yet. `menu_bar.rs` has its own list, and a test holds it to the Mac's.
+- **The Windows installer waits until notanib is public** (the owner, 2026-12-30). Free signing for open source asks for a public repository, and Windows warns about an installer that isn't signed, or blocks it.
 - **Pictures go in one `Pictures` folder at the top of the notes** (2026-12-29), not beside each note. Notes that move between folders still find them.
 - **One note can be open on both pages, and Markdown is on or off for each tab** (2026-12-30). It replaces the rule that a note is never open twice. There is one `OpenNote` and one save however many pages show it, so that neither page can write over the other.
 - **Pictures on the web are not fetched** (2026-12-29). The app never uses the network, and fetching one would tell its owner that the note was opened.
