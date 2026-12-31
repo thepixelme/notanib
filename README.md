@@ -63,7 +63,7 @@ Each has its own ink and paper. Or [make your own](docs/THEMES.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/themes-dark.png">
-  <img src="docs/images/readme/themes-light.png" alt="The same note in four themes: Zurich Studio, Florence Atelier, Kyoto Stationery and Oxford Original">
+  <img src="docs/images/readme/themes-light.png" alt="The same note in Zurich Studio, light, Florence Atelier and Kyoto Stationery, dark, and Oxford Original, light">
 </picture>
 
 ## A thought, from anywhere
