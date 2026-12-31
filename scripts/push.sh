@@ -33,6 +33,7 @@ done < <(git for-each-ref --format='%(refname)' refs/heads/old/)
 url=$(git config remote.origin.url)
 there=$(git ls-remote "$url" refs/heads/main | cut -f1) || no "GitHub can't be reached"
 new=("$commit")
+[ "$there" != "$commit" ] || no "GitHub has that commit already"
 if [ -n "$there" ]; then
     git merge-base --is-ancestor "$there" "$commit" 2>/dev/null || no "GitHub has something that isn't here"
     new+=("^$there")
