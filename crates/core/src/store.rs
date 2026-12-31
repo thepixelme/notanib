@@ -1059,6 +1059,9 @@ mod tests {
         // Only the one who runs this may read it, whatever its folder says.
         let me = std::env::var("USERNAME").unwrap();
         access(&["/inheritance:r", "/grant:r", &format!("{me}:F")]);
+        // Where a new file inherits nothing, the system and the administrators
+        // have rights of their own, which the line above leaves.
+        access(&["/remove:g", "*S-1-5-18", "*S-1-5-32-544"]);
         let private = access(&[]);
         assert_ne!(private, usual, "the test would notice");
         let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
