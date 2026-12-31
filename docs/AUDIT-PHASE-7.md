@@ -248,8 +248,12 @@ Pressed for real there, late the same evening, on one screen at 100%:
 - Filling the screen and going back, by the button, a double-click on the row, Win+arrows and dragging. Half the screen by dragging and by keys. The layouts that Windows shows over the middle button.
 - Quick Note from the nib, over another program: the card has the keyboard, the note is saved, and the other program has the keyboard again. Windows drew a shadow of its own around the card's empty room, 730 by 630 points. That is repaired.
 - *Open when Windows starts*: Windows lists notanib when it is on, and no longer when it is off. Switched off by Windows, the row says so.
+- Quick Note by a key over another program. The key was Ctrl+Shift+F9, given in `shortcuts.toml`, since another program has the usual one on that computer.
+- The first notice, and *Turn off* in it: the choice is kept, and notanib ends.
 
-Not tried: signing in to Windows with it on, a second screen or another sharpness, the Quick Note keys (another program has them on that computer), and *Turn off* in the notice.
+Once, a press on the close button did nothing while another program was in front. It came from a script, and nine more like it all worked, so the cause isn't known.
+
+Not tried: signing in to Windows with it on, and a second screen or another sharpness.
 
 ## Proposed order
 
