@@ -7,5 +7,6 @@ A nib cut out of the ribbon. The owner chose the drawing and the ribbon's width 
 - `notanib.icns` holds the same pictures for programs that read only that. To make it again, copy the PNGs into a folder named `notanib.iconset` and run `iconutil -c icns notanib.iconset -o notanib.icns`.
 - `notanib-full.svg` and `notanib-full-1024.png` are square, for stores that round the corners themselves.
 - `make.py` writes the drawings.
+- On Windows `crates/app/build.rs` puts the Mac pictures of 16 to 256 pixels into the program as they are.
 
 Why not the `.icns` alone: `iconutil` changes the see-through pixels at the edge of the two smallest pictures, and macOS 27 then puts a grey plate behind them on screens that aren't Retina.
