@@ -1,6 +1,6 @@
 # Experience audit
 
-2026-12-28, on the app at `6673b5b` (the later commit `54781eb` changed only docs). macOS 27.2.1, Apple M4 Pro, built-in display at 2x. Sample notes only.
+2026-12-28, on the app as it was on 2026-12-27. macOS 27.2.1, Apple M4 Pro, built-in display at 2x. Sample notes only.
 
 **The question:** what would someone notice who meant to write here for hours?
 

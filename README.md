@@ -16,7 +16,9 @@ notanib opens your folders of Markdown files and lets you write in them. The fil
 
 ## Status
 
-Early. The first editor works on macOS, where it has been used and measured. On Windows 11 it passes its tests and was tried on one computer, and nobody has written in it for long. On Linux it was only built and started.
+notanib runs on macOS and Windows. It is most used on a Mac. On Windows 11 it passes its tests and was tried on one computer. Linux isn't ready: it was only built and started there.
+
+There is no release yet. For now, [build it yourself](#build-it).
 
 ## What it does
 
@@ -117,7 +119,7 @@ Settings are under your notes, and at the top of the window while the notes are 
 
 ## Build it
 
-Install [Rust](https://rustup.rs) 1.101 or later. On a Mac you also need Xcode.
+Install [Rust](https://rustup.rs) 1.101 or later. On a Mac you also need Xcode, and on Windows the Windows SDK.
 
 ```sh
 cargo run --release              # reopens your folders
@@ -127,6 +129,10 @@ scripts/bundle-macos.sh          # makes dist/notanib.app
 ```
 
 Set `NOTANIB_HOME` to a scratch folder to keep settings and state apart from your own while developing.
+
+## Take part
+
+Tell us about [a mistake or an idea](https://github.com/thepixelme/notanib/issues), or [send a change](CONTRIBUTING.md). Write about security problems [in private](SECURITY.md).
 
 ## Read more
 

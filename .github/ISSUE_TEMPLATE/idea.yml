@@ -1,0 +1,17 @@
+name: An idea
+description: Something notanib could do, or do better
+body:
+  - type: markdown
+    attributes:
+      value: notanib stays small on purpose. [What we leave out](https://github.com/thepixelme/notanib/blob/main/docs/VISION.md#what-we-leave-out) may already have the answer.
+  - type: textarea
+    id: need
+    attributes:
+      label: What were you trying to do?
+      description: The need matters more to us than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could notanib help?

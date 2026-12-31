@@ -1,0 +1,100 @@
+# What GitHub checks. The commands are in scripts/check.sh, so anyone can run the same ones.
+# Speed isn't measured here: these computers vary too much. Known security flaws aren't
+# looked up either, so that a new one can't block a change that has nothing to do with it.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A change to text alone gets only this job. It decides that from the files, and says
+  # so when the checks themselves are being changed.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: scripts/what-changed.sh
+
+  build:
+    name: Checks on ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-26 }
+          - { name: Windows, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.101.0 --profile minimal --component clippy,rustfmt && rustup default 1.101.0
+      - run: scripts/check.sh --github
+
+  licences:
+    name: Licences and sources
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check bans licenses sources
+
+  # The one result that main asks for. It always gives an answer, so a change to text
+  # alone isn't left waiting for jobs that never start.
+  passed:
+    name: Checks passed
+    needs: [changes, build, licences]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          BUILD: ${{ needs.build.result }}
+          LICENCES: ${{ needs.licences.result }}
+        run: |
+          echo "changes: $CHANGES, code: $CODE, build: $BUILD, licences: $LICENCES"
+          [ "$CHANGES" = success ]
+          case $CODE in
+            true) [ "$BUILD" = success ] && [ "$LICENCES" = success ] ;;
+            false) [ "$BUILD" = skipped ] && [ "$LICENCES" = skipped ] ;;
+            *) exit 1 ;;
+          esac

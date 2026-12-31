@@ -1,6 +1,6 @@
 # MEMORY
 
-What a newcomer can't see from the code: where things stand, what was decided and why, what surprised us.
+What a newcomer can't see from the code: where things stand, what was decided and why, what surprised us. Decisions marked *the owner* are settled: open an issue before changing one.
 
 ## Where things stand (2026-12-28)
 
@@ -60,7 +60,6 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **On Windows the menus are behind one button and Alt, and notanib waits beside the clock** (the owner, 2026-12-30), from three mock-ups of the first and two of the second. [How it is](docs/DESIGN.md#on-windows). The Mac is as it was.
 - **No command has Ctrl with Alt off a Mac** (2026-12-30), since many keyboards write signs with them. [The other keys](docs/SHORTCUTS.md#other-keys-on-windows-and-linux) came with the mock-ups. They are easy to change: the block above `GROUPS` in `commands.rs`.
 - **On Windows, GPUI's own menu call does nothing we can see** and Linux gets no menus in the window yet. `menu_bar.rs` has its own list, and a test holds it to the Mac's.
-- **The Windows installer waits until notanib is public** (the owner, 2026-12-30). Free signing for open source asks for a public repository, and Windows warns about an installer that isn't signed, or blocks it.
 - **Pictures go in one `Pictures` folder at the top of the notes** (2026-12-29), not beside each note. Notes that move between folders still find them.
 - **One note can be open on both pages, and Markdown is on or off for each tab** (2026-12-30). It replaces the rule that a note is never open twice. There is one `OpenNote` and one save however many pages show it, so that neither page can write over the other.
 - **Pictures on the web are not fetched** (2026-12-29). The app never uses the network, and fetching one would tell its owner that the note was opened.
@@ -73,6 +72,9 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - **Design values are proposals until someone has written with them** (2026-12-28). The interface was deliberately left as it was in Phase 1.
 - **macOS first** (the owner, 2026-12-28). Windows and Linux wait, in the checks too.
 - **Up to five seconds of typing lost in a crash is acceptable** (the owner, 2026-12-28).
+- **GitHub runs the same command as we do** (2026-12-31): `scripts/check.sh`. Only *Checks passed* is asked for before a merge, since it always answers. A job that is skipped would leave a change to text waiting for ever. Speed and known flaws stay out: those computers vary too much, and a flaw found overnight shouldn't block a spelling mistake.
+- **A release is a draft until a person publishes it** (2026-12-31). [The job](.github/workflows/release.yml) starts by hand. The part that may write to GitHub runs none of our code.
+- **`main` is written to by the maintainer alone** (2026-12-31), with `scripts/push.sh`. Everyone else sends a pull request.
 - **A right-click menu, kept short and easy to add to** (the owner, 2026-12-29). What is in it was approved item by item: [DESIGN](docs/DESIGN.md#the-right-click-menu). Searching the web from it was left out, since the app sends nothing out.
 - **Paste is plain text unless the writer chooses otherwise** (the owner, 2026-12-29). The other way is always in the right-click menu. Plain means the same for what was copied inside notanib.
 - **Settings are laid out like a page of contents** (the owner, 2026-12-29), with their parts on the left, seven by now. What Paste does is called *Default Pasting* and must stay low, since more controls will come to Editing.
@@ -101,7 +103,7 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 
 - Two `---` lines anywhere in a note used to turn everything between them into code: `pulldown-cmark` takes front matter in the middle of a text. Ours is found at the very start only. Fixed 2026-12-29.
 - `KeyBinding::new` panics on GPUI's `secondary-` prefix. Use `main_key!` in `keys.rs`.
-- A mouse press can be over before the next frame. Mouse listeners registered only "while dragging" missed the release, and the app crashed as you typed. No test had caught it; typing in the real window did. Fixed in `6673b5b`.
+- A mouse press can be over before the next frame. Mouse listeners registered only "while dragging" missed the release, and the app crashed as you typed. No test had caught it; typing in the real window did.
 - A covered window gets no frames on macOS, so screenshots of it show old content and typing can't be timed there.
 - Building GPUI's shaders ahead of time needs Xcode's separate Metal Toolchain. We use `runtime_shaders` instead, which compiles them at launch. Start time meets its goal anyway.
 - Right after drawing, macOS counts about 110 MB more graphics memory for the app, and lets go of it within seconds. Measure memory at rest.

@@ -1,8 +1,8 @@
 # Audit before Phase 7
 
-2026-12-30, of `0210df3`. Made before notanib goes to Windows and Linux.
+2026-12-30. Made before notanib goes to Windows and Linux.
 
-Two faults that could cost words were found first and are already repaired: files left open after every save (`6b8adaa`), and renaming a link over its own note (`fd4f2d1`).
+Two faults that could cost words were found first and are already repaired: files left open after every save, and renaming a link over its own note.
 
 **Repaired on 2026-12-30, for the Mac:** W1 to W7, B1 to B8, S1 to S4, T1, T3, T4 and D1, and of T2 the breaks that could cost words. Each has a test that was seen to fail without its repair. Times before and after are in [PERFORMANCE](PERFORMANCE.md#after-the-audit). T5 waits until Windows and Linux are worked on. The breaks were then planted again, with 110 new ones from someone who had not seen the tests. The tests now notice 73 of the 86 and 109 of the 110, and none of the 14 others can lose words. That turned up one more hole, now closed: when a note moved to another disk, the original was deleted before the new name was sure to be on that disk, so a power cut could have lost it. It was tried once that notanib builds on Windows and Linux. What is said below is how it was before. **The rest isn't started.**
 
@@ -22,7 +22,7 @@ Size: S is hours, M is a day or two, L is most of a week or more.
 
 ## Then and now
 
-The first version is `6673b5b` of 2026-12-27, the end of Phase 1 and the version the goals in [PERFORMANCE.md](PERFORMANCE.md) were first measured with. Same Mac (M4 Pro, 48 GB, macOS 27.2), on power, nobody using it, release builds one after the other in two rounds with `scripts/measure.py`. Both rounds are shown.
+The first version is the one of 2026-12-27, the end of Phase 1 and the version the goals in [PERFORMANCE.md](PERFORMANCE.md) were first measured with. Same Mac (M4 Pro, 48 GB, macOS 27.2), on power, nobody using it, release builds one after the other in two rounds with `scripts/measure.py`. Both rounds are shown.
 
 | | First version | Today |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ The real windows stopped there, so more than 256 saves were seen off screen only
 | **W6** | A recovery copy isn't offered again if the note's name holds a line break (or isn't UTF-8, on Linux) | `core/recovery.rs` | Proven. Very rare | S |
 | **W7** | "Close it" on a note that can't be saved removes the recovery copy before version history has the words. If history can't write either, they are only in memory | `workspace.rs:1469-1480` | Read | S |
 
-**What someone sees when a save fails (W2).** An orange strip appears above the page and stays until the save works: "Not saved: (the reason). Your writing is kept, and saving will be tried again.", with a *Try now* button. If the words can't be kept anywhere else either, it says to keep the window open. The strip itself can't be missed. Its words can: since the animations went in (`4470e22`) they have the page's ink instead of the colour made for the strip.
+**What someone sees when a save fails (W2).** An orange strip appears above the page and stays until the save works: "Not saved: (the reason). Your writing is kept, and saving will be tried again.", with a *Try now* button. If the words can't be kept anywhere else either, it says to keep the window open. The strip itself can't be missed. Its words can: since the animations went in they have the page's ink instead of the colour made for the strip.
 
 | Light: 2.2 to 1, should be 6.4 | Dark: 1.6 to 1, should be 9.0 |
 | --- | --- |
@@ -132,7 +132,7 @@ Mostly true: all 226 local links work, and shortcuts, defaults, limits and contr
 
 ## Windows and Linux
 
-Built and run on GitHub's own machines (Windows Server 2025, Ubuntu 24.04 with X11 and a software graphics card), on the branch `audit/other-systems`, which isn't for `main`.
+Built and run on GitHub's own machines (Windows Server 2025, Ubuntu 24.04 with X11 and a software graphics card).
 
 | | Windows | Linux |
 | --- | --- | --- |
@@ -263,7 +263,7 @@ Not tried: signing in to Windows with it on, and a second screen or another shar
 4. **At home there:** typefaces and wording (F1, F5, F8) first, since they are cheap and seen at once; then one bar with its own buttons and a menu (F2 to F4); then the rest.
 5. **Quick Note there, and the installers.** Last.
 
-## Only the owner can decide
+## Still to decide
 
 1. **Whether this order is right,** and whether 1 and 2 may begin.
 2. **Which system comes first.** I suggest Windows: more people, one desktop, a free store. Linux needs less for safety but has many desktops.

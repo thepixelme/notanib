@@ -52,7 +52,7 @@ Continuing and indenting lists, tasks, quotes, formatting shortcuts, links, code
 
 An original icon, the lowercase wordmark, the list, the empty, failed and recovery states, feedback, and full keyboard operation and accessibility.
 
-[Built](PLAN.md#built-phase-6-the-binding-ribbon) on macOS to the owner's own design, 2026-12-28.
+[Built](PLAN.md#done-phase-6-the-binding-ribbon) on macOS to the owner's own design, 2026-12-28.
 
 
 - Every state in DESIGN is built and has been looked at in both appearances.

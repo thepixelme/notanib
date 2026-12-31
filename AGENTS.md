@@ -13,7 +13,7 @@ Before any significant product or interface decision, read [VISION](docs/VISION.
 3. `notanib-core` never depends on GPUI. Text, Markdown and file logic goes there, with tests.
 4. No WebView, JavaScript runtime, server, account, telemetry or network use.
 5. Ideas come from other apps. Code, designs and assets do not.
-6. Ask the owner before changing the stack, the licence, the scope or what the product is. Decide the rest and record why in MEMORY.md.
+6. Ask the owner before changing the stack, the licence, the scope or what the product is. Decide the rest and record why in MEMORY.md. The same goes for a decision there that says *the owner*.
 
 ## Before a commit
 
@@ -26,7 +26,8 @@ It runs every check on this computer, says what it skipped, and never pushes. Lo
 - One coherent change per commit, with a conventional message: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`.
 - A bug gets a test that failed before the fix.
 - Never say something passed, was measured or works on a platform unless you ran it there. Write down what you didn't check.
-- Never commit secrets, private notes or anything from someone's own notes folder.
+- Never commit secrets, private notes, anyone's email address or anything from someone's own notes folder. Write decisions down in your own words, not as quotes of what somebody said.
+- `main` is the maintainer's. Send a change as a pull request, from a fork: [how](CONTRIBUTING.md#sending-a-change). Never change GitHub's settings.
 
 ## Working on it
 

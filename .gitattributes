@@ -1,0 +1,2 @@
+# The tests compare whole files, so no computer may change the ends of lines.
+* -text

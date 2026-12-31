@@ -4,8 +4,13 @@
 #
 #   scripts/check.sh           everything that needs nothing of yours
 #   scripts/check.sh --trash   also puts a test file in your Trash or Recycle Bin and takes it out
+#   scripts/check.sh --github  what GitHub's computers can judge: .github/workflows/checks.yml
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
+case ${1:-} in
+    "" | --trash | --github) mode=${1:-} ;;
+    *) echo "There is no $1. Try --trash, or nothing." >&2 && exit 2 ;;
+esac
 export PATH="$HOME/.cargo/bin:$PATH"
 
 failed=() skipped=()
@@ -43,14 +48,20 @@ else
     check "Tests" cargo test --locked
     skip "Tests with a full disk" "they need macOS"
 fi
-if [ "${1:-}" = --trash ]; then
+if [ "$mode" = --trash ]; then
     check "The Trash" cargo test --locked -p notanib-core -- --include-ignored "$trash"
 else
     skip "The Trash" "it uses your real one. Add --trash to run it"
 fi
 check "The app builds" cargo build --locked
-check "Speed limits" cargo test --locked --release -p notanib-core --test speed -- --nocapture
-if command -v cargo-deny >/dev/null; then
+if [ "$mode" = --github ]; then
+    skip "Speed limits" "GitHub's computers vary too much"
+else
+    check "Speed limits" cargo test --locked --release -p notanib-core --test speed -- --nocapture
+fi
+if [ "$mode" = --github ]; then
+    skip "Known flaws, licences and sources" "licences and sources have a job of their own"
+elif command -v cargo-deny >/dev/null; then
     check "Known flaws, licences and sources" cargo deny --locked check
 else
     skip "Known flaws, licences and sources" "cargo-deny isn't installed"
@@ -67,6 +78,9 @@ if [ ${#skipped[@]} -gt 0 ]; then
     echo "Everything passed that was checked, in $SECONDS s."
 else
     echo "Everything passed, in $SECONDS s."
+fi
+if [ "$mode" = --github ]; then
+    exit
 fi
 if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$commit" ]; then
     echo "Not all of it is committed, so this counts for no commit."

@@ -4,7 +4,7 @@ Measured, not estimated. One Mac so far, and nothing on Windows or Linux.
 
 ## Goals and results
 
-2026-12-27, notanib 0.1.0 at `6673b5b`, release build (thin LTO, one codegen unit, stripped), Rust 1.101.0, GPUI 0.3.0.
+2026-12-27, notanib 0.1.0, release build (thin LTO, one codegen unit, stripped), Rust 1.101.0, GPUI 0.3.0.
 MacBook Pro with Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1, built-in display at 2x.
 
 | | Goal | Measured | |
