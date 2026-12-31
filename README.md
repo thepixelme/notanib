@@ -23,12 +23,14 @@ notanib is a notes app made by someone who writes with one, and wanted software 
 
 ## As fast as ink
 
-Ready in about a fifth of a second. Search ten thousand notes, and the answers come as you type.[^speed]
+Ready in about a fifth of a second. Search ten thousand notes, and the answers come as you type.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/search-dark.png">
   <img src="docs/images/readme/search-light.png" alt="Typing the word blue into the search, and the list answering after each letter">
 </picture>
+
+<sub>On a MacBook Pro with an M4 Pro. [How it was measured](docs/PERFORMANCE.md).</sub>
 
 ## Find what you deleted
 
@@ -92,5 +94,3 @@ cargo run --release
 ## Licence
 
 Free software under the [GNU General Public License](LICENSE), version 3 or later. The fonts and components [keep their own](docs/DEPENDENCIES.md#licences).
-
-[^speed]: On a MacBook Pro with an M4 Pro. [How it was measured](docs/PERFORMANCE.md).
