@@ -202,12 +202,15 @@ pub fn hang(folders: Vec<PathBuf>, wanted: Wanted, cx: &mut App) {
         cx.new(|cx| Slip::new(folders, wanted, window, cx))
     });
     cx.spawn(async move |cx| match opened.await {
-        Ok(window) => cx.update(|cx| {
-            cx.set_global(Hanging(window));
-            ready::tell_readers_about_panels();
+        Ok(window) => {
+            // Windows tells GPUI of it at once, which needs the app for that.
             ready::no_system_shadow();
-            let _ = window.update(cx, |_, window, _| window.activate_window());
-        }),
+            cx.update(|cx| {
+                cx.set_global(Hanging(window));
+                ready::tell_readers_about_panels();
+                let _ = window.update(cx, |_, window, _| window.activate_window());
+            });
+        }
         Err(error) => log::error!("couldn't open a Quick Note: {error}"),
     })
     .detach();
@@ -811,10 +814,10 @@ fn tell(says: &'static str, path: PathBuf, cx: &mut App) {
         })
     });
     cx.spawn(async move |cx| match opened.await {
-        Ok(window) => cx.update(|cx| {
-            cx.set_global(LastTold(window));
+        Ok(window) => {
             ready::no_system_shadow();
-        }),
+            cx.update(|cx| cx.set_global(LastTold(window)));
+        }
         Err(error) => log::error!("couldn't say that a Quick Note was saved: {error}"),
     })
     .detach();

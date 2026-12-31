@@ -86,7 +86,7 @@ mod windows;
 #[cfg(not(target_os = "macos"))]
 mod elsewhere {
     #[cfg(windows)]
-    pub use super::windows::{follow_shortcuts, stay, wait_or_not};
+    pub use super::windows::{follow_shortcuts, no_system_shadow, stay, wait_or_not};
 
     // Linux comes later. There notanib ends with its window.
     #[cfg(not(windows))]
@@ -94,6 +94,7 @@ mod elsewhere {
     #[cfg(not(windows))]
     pub fn follow_shortcuts(_: &mut gpui::App) {}
     pub fn tell_readers_about_panels() {}
+    #[cfg(not(windows))]
     pub fn no_system_shadow() {}
 }
 

@@ -242,6 +242,15 @@ A shared disk in the test was this computer's own, reached as `\\localhost`.
 
 **The Windows look, the same evening:** F2, F4, F5, F6, F7 and F8 are repaired for Windows ([how it is now](DESIGN.md#on-windows)), from mock-ups the owner chose from. F9 and F11 are open.
 
+Pressed for real there, late the same evening, on one screen at 100%:
+
+- Full screen with F11, from a normal and from a filled window, and back by the key and by the button. Minimizing out of full screen, and coming back to it.
+- Filling the screen and going back, by the button, a double-click on the row, Win+arrows and dragging. Half the screen by dragging and by keys. The layouts that Windows shows over the middle button.
+- Quick Note from the nib, over another program: the card has the keyboard, the note is saved, and the other program has the keyboard again. Windows drew a shadow of its own around the card's empty room, 730 by 630 points. That is repaired.
+- *Open when Windows starts*: Windows lists notanib when it is on, and no longer when it is off. Switched off by Windows, the row says so.
+
+Not tried: signing in to Windows with it on, a second screen or another sharpness, the Quick Note keys (another program has them on that computer), and *Turn off* in the notice.
+
 ## Proposed order
 
 1. **Close the holes** on the Mac: W1 to W7, B1 to B8, and T1 before them. About a week, in small steps.

@@ -105,6 +105,21 @@ unsafe extern "system" {
         colors: *const u8,
     ) -> Handle;
     fn DestroyIcon(icon: Handle) -> i32;
+    fn FindWindowExW(within: Handle, after: Handle, class: *const u16, name: *const u16) -> Handle;
+    fn GetWindowThreadProcessId(window: Handle, process: *mut u32) -> u32;
+    fn GetWindowLongPtrW(window: Handle, which: i32) -> isize;
+    fn SetWindowLongPtrW(window: Handle, which: i32, to: isize) -> isize;
+    fn GetClientRect(window: Handle, sides: *mut [i32; 4]) -> i32;
+    fn ClientToScreen(window: Handle, point: *mut [i32; 2]) -> i32;
+    fn SetWindowPos(
+        window: Handle,
+        after: Handle,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        flags: u32,
+    ) -> i32;
 }
 
 #[link(name = "shell32")]
@@ -115,6 +130,7 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetCurrentThreadId() -> u32;
 }
 
 const HOT_KEY: u32 = 0x0312;
@@ -133,6 +149,8 @@ const WIN: u32 = 8;
 /// Held down, they ask once.
 const NO_REPEAT: u32 = 0x4000;
 
+/// What GPUI calls all of its windows.
+const CLASS: &str = "Zed::Window";
 const IDENTITY: &str = "com.notanib.notanib";
 const NOTICE: &str = "still-ready";
 const TURN_OFF: &str = "turn-off";
@@ -602,6 +620,48 @@ fn draw(cx: &App) -> Option<Handle> {
     (!icon.is_null()).then_some(icon)
 }
 
+/// Our small windows draw their own shadow. Windows takes them for ones with a
+/// frame, and would put another around all of the empty room beside the paper.
+///
+/// Not for use while the app is borrowed: Windows tells GPUI at once.
+pub fn no_system_shadow() {
+    const STYLE: i32 = -16;
+    const MORE: i32 = -20;
+    const FRAME: isize = 0x00cf_0000;
+    const BARE: isize = 0x8000_0000;
+    const TOOL: isize = 0x80;
+    // The order and the keyboard stay as they are, and the frame is looked at again.
+    const ONLY_THE_FRAME: u32 = 0x4 | 0x10 | 0x20;
+    let class = wide(CLASS);
+    let mut window = ptr::null_mut();
+    loop {
+        // SAFETY: the name ends with a zero, and what is written to is as large as
+        // Windows expects. A window that is gone makes the calls fail, no more, and
+        // only those of this thread are changed.
+        unsafe {
+            window = FindWindowExW(ptr::null_mut(), window, class.as_ptr(), ptr::null());
+            if window.is_null() {
+                return;
+            }
+            let ours = GetWindowThreadProcessId(window, ptr::null_mut()) == GetCurrentThreadId();
+            let style = GetWindowLongPtrW(window, STYLE);
+            let small = GetWindowLongPtrW(window, MORE) & TOOL != 0;
+            if !ours || !small || style & BARE != 0 {
+                continue;
+            }
+            // What is drawn on stays where it is, without the frame around it.
+            let (mut sides, mut at) = ([0; 4], [0; 2]);
+            if GetClientRect(window, &mut sides) == 0 || ClientToScreen(window, &mut at) == 0 {
+                continue;
+            }
+            SetWindowLongPtrW(window, STYLE, style & !FRAME | BARE);
+            let [_, _, width, height] = sides;
+            let [x, y] = at;
+            SetWindowPos(window, ptr::null_mut(), x, y, width, height, ONLY_THE_FRAME);
+        }
+    }
+}
+
 /// The first time the window closes, Windows says that notanib is still there.
 fn tell_once(cx: &mut App) {
     let paths = paths(cx);
@@ -685,6 +745,70 @@ mod tests {
             assert!(keys(&format!("ctrl+{key}")).is_some(), "{key}");
         }
         assert!(keys("ctrl+é").is_none());
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowRect(window: Handle, sides: *mut [i32; 4]) -> i32;
+        fn DestroyWindow(window: Handle) -> i32;
+    }
+
+    #[test]
+    fn a_small_window_loses_its_frame_and_a_large_one_keeps_it() {
+        let name = wide(CLASS);
+        // SAFETY: as in `hidden_window`. They are never shown.
+        let open = |more| unsafe {
+            let window = CreateWindowExW(
+                more,
+                name.as_ptr(),
+                name.as_ptr(),
+                0,
+                100,
+                100,
+                500,
+                400,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                GetModuleHandleW(ptr::null()),
+                ptr::null(),
+            );
+            assert!(!window.is_null());
+            window
+        };
+        // How large it is with its frame, and without.
+        let sizes = |window| unsafe {
+            let (mut all, mut inside) = ([0; 4], [0; 4]);
+            GetWindowRect(window, &mut all);
+            GetClientRect(window, &mut inside);
+            ([all[2] - all[0], all[3] - all[1]], [inside[2], inside[3]])
+        };
+        // SAFETY: as in `hidden_window`.
+        unsafe {
+            let class = WindowClass {
+                style: 0,
+                procedure: DefWindowProcW,
+                class_extra: 0,
+                window_extra: 0,
+                instance: GetModuleHandleW(ptr::null()),
+                icon: ptr::null_mut(),
+                cursor: ptr::null_mut(),
+                background: ptr::null_mut(),
+                menu: ptr::null(),
+                name: name.as_ptr(),
+            };
+            assert_ne!(RegisterClassW(&class), 0);
+        }
+        let (small, large) = (open(0x80), open(0));
+        let before = [sizes(small), sizes(large)];
+        assert_ne!(before[0].0, before[0].1, "it has no frame to lose");
+        no_system_shadow();
+        assert_eq!(sizes(small), (before[0].1, before[0].1));
+        assert_eq!(sizes(large), before[1]);
+        // SAFETY: both are ours, and of this thread.
+        unsafe {
+            DestroyWindow(small);
+            DestroyWindow(large);
+        }
     }
 
     #[test]

@@ -153,3 +153,4 @@ Phases 1, 2, 3.1 (typography and the writing surface), 3.2 (colour and themes), 
 - GPUI tells of Alt twice when a window comes forward, a few thousandths of a second apart. `alt_changed` in `menu_bar.rs` waits, or the menus would open by themselves after Alt+Tab (2026-12-30).
 - Windows' Georgia and Book Antiqua lack 93 Vietnamese letters, and Bahnschrift one. Counted in all four styles (2026-12-30).
 - A program started by another packaged app writes to a private copy of the registry. Start notanib from a real terminal to try what it writes there (2026-12-30).
+- On Windows a small window of GPUI's still has a frame, and Windows puts a shadow around all of it, see-through or not. `no_system_shadow` takes the frame off. Call it while the app isn't borrowed, since Windows tells GPUI at once (2026-12-30).
