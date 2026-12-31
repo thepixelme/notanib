@@ -9,7 +9,8 @@ use crate::config::Pasting;
 use crate::editor::*;
 use crate::icons::{self, icon};
 use gpui::{
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, deferred,
+    HighlightStyle, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollHandle, StyledText, UnderlineStyle, deferred,
 };
 use notanib_core::format::Block;
 use notanib_core::links::Goes;
@@ -17,13 +18,13 @@ use notanib_core::markdown::Kind;
 
 /// How a menu is built, in points.
 #[derive(Clone, Copy, PartialEq)]
-struct Build {
-    wide: f32,
-    row: f32,
+pub(super) struct Build {
+    pub(super) wide: f32,
+    pub(super) row: f32,
     /// The room a line between two groups takes.
-    line: f32,
+    pub(super) line: f32,
     /// Around the rows, the border with it.
-    edge: f32,
+    pub(super) edge: f32,
 }
 
 /// Room for the longest name with its shortcut, which is words on other systems.
@@ -44,6 +45,13 @@ const LARGE: Build = Build {
     line: 11.,
     edge: 7.,
 };
+/// One of the menus of the window. It is as wide as its names need.
+pub(super) const OF_WINDOW: Build = Build {
+    wide: 248.,
+    row: 28.,
+    line: 11.,
+    edge: 6.,
+};
 /// What a menu keeps from the edges of the window.
 const APART: f32 = 8.;
 /// How much of the menu it belongs to a second one covers.
@@ -60,9 +68,11 @@ pub(super) enum Command {
         /// The words have it already. None if it isn't something to have.
         on: Option<bool>,
         off: bool,
+        /// Where in the name the letter is that chooses it.
+        letter: Option<usize>,
     },
-    /// A menu of its own.
-    Under(SharedString, Rc<[Command]>),
+    /// A menu of its own, and the letter that opens it.
+    Under(SharedString, Rc<[Command]>, Option<usize>),
     Line,
     /// What the ones after it are about.
     Head(&'static str),
@@ -74,11 +84,37 @@ pub(super) fn command(name: impl Into<SharedString>, action: impl Action) -> Com
         action: Box::new(action),
         on: None,
         off: false,
+        letter: None,
+    }
+}
+
+impl Clone for Command {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Do {
+                name,
+                action,
+                on,
+                off,
+                letter,
+            } => Self::Do {
+                name: name.clone(),
+                action: action.boxed_clone(),
+                on: *on,
+                off: *off,
+                letter: *letter,
+            },
+            Self::Under(name, commands, letter) => {
+                Self::Under(name.clone(), Rc::clone(commands), *letter)
+            }
+            Self::Line => Self::Line,
+            Self::Head(says) => Self::Head(says),
+        }
     }
 }
 
 fn under(name: &'static str, commands: Vec<Command>) -> Command {
-    Command::Under(name.into(), commands.into())
+    Command::Under(name.into(), commands.into(), None)
 }
 
 impl Command {
@@ -101,14 +137,41 @@ impl Command {
         self
     }
 
-    fn name(&self) -> Option<&SharedString> {
+    pub(super) fn name(&self) -> Option<&SharedString> {
         match self {
-            Self::Do { name, .. } | Self::Under(name, _) => Some(name),
+            Self::Do { name, .. } | Self::Under(name, ..) => Some(name),
             Self::Line | Self::Head(_) => None,
         }
     }
 
-    fn can_be_chosen(&self) -> bool {
+    fn letter(&self) -> Option<usize> {
+        match self {
+            Self::Do { letter, .. } | Self::Under(_, _, letter) => *letter,
+            Self::Line | Self::Head(_) => None,
+        }
+    }
+
+    /// Whether this letter chooses it.
+    fn is_for(&self, typed: &str) -> bool {
+        let of = |name: &SharedString| {
+            let letter = name[self.letter()?..].chars().next()?;
+            Some(letter.to_lowercase().eq(typed.chars()))
+        };
+        self.name().and_then(of).unwrap_or(false)
+    }
+
+    /// The shortcut beside it.
+    pub(super) fn keys(&self, cx: &App) -> String {
+        match self {
+            Self::Do { action, .. } => match action.as_any().downcast_ref::<ForNote>() {
+                Some(ForNote { what, .. }) => what.keys().to_owned(),
+                None => shortcuts::hint(&**action, cx),
+            },
+            _ => String::new(),
+        }
+    }
+
+    pub(super) fn can_be_chosen(&self) -> bool {
         !matches!(
             self,
             Self::Line | Self::Head(_) | Self::Do { off: true, .. }
@@ -167,6 +230,7 @@ fn commands(on: &On) -> Vec<Command> {
             block => on.styles.block == block,
         }),
         off: false,
+        letter: None,
     };
     let has = |kind| on.styles.kinds.contains(&kind);
     let written = on.note && on.words;
@@ -262,6 +326,8 @@ pub(super) struct ContextMenu {
     build: Build,
     /// It is the one of the line under the tabs.
     line: bool,
+    /// It is one of the window's.
+    of_window: bool,
     /// Where the mouse was pressed.
     spot: Point<Pixels>,
     /// In a low window it scrolls, and so does the one inside it.
@@ -282,6 +348,24 @@ impl ContextMenu {
             .collect()
     }
 
+    fn place(&self, view: gpui::Size<Pixels>) -> Place {
+        if self.of_window {
+            place_of_window(self.spot, self.build, view)
+        } else {
+            place(self.spot, &self.commands, self.build, view)
+        }
+    }
+
+    /// The highest it can be.
+    fn room(&self, view: gpui::Size<Pixels>) -> f32 {
+        let above = if self.of_window {
+            f32::from(self.spot.y)
+        } else {
+            APART
+        };
+        f32::from(view.height) - above - APART
+    }
+
     fn let_go(&self, cx: &mut App) {
         if let Some(editor) = &self.editor {
             editor.update(cx, |editor, cx| editor.hold(false, cx));
@@ -290,7 +374,7 @@ impl ContextMenu {
 
     fn under(&self, row: usize) -> Option<&Rc<[Command]>> {
         match self.commands.get(row)? {
-            Command::Under(_, commands) => Some(commands),
+            Command::Under(_, commands, _) => Some(commands),
             _ => None,
         }
     }
@@ -319,6 +403,33 @@ pub(super) struct ContextMenus {
     resting: Option<Task<()>>,
 }
 
+impl ContextMenus {
+    /// The row that is chosen has a menu that isn't open yet.
+    pub(super) fn goes_in(&self) -> bool {
+        let into = |menu: &ContextMenu| {
+            let at = menu.at.or(menu.open).and_then(|at| menu.under(at));
+            menu.inner.is_none() && at.is_some()
+        };
+        self.now.as_ref().is_some_and(into)
+    }
+
+    pub(super) fn is_inside(&self) -> bool {
+        self.now.as_ref().is_some_and(|menu| menu.inner.is_some())
+    }
+}
+
+/// One of the window's menus, before it is open.
+pub(super) struct OfWindow {
+    pub(super) commands: Vec<Command>,
+    pub(super) back: Option<gpui::WeakFocusHandle>,
+    pub(super) spot: Point<Pixels>,
+    pub(super) build: Build,
+    /// The keyboard starts on the first command.
+    pub(super) first: bool,
+    /// None was open before it.
+    pub(super) comes: bool,
+}
+
 /// A size and a place in the window, in its own points.
 #[derive(Clone, Copy)]
 struct Place {
@@ -326,6 +437,16 @@ struct Place {
     top: f32,
     /// Which way it opens, from where the pointer or the other menu is.
     from: (f32, f32),
+}
+
+impl Place {
+    /// The same place, from something that begins that far down.
+    fn under(self, top: f32) -> Self {
+        Self {
+            top: self.top - top,
+            ..self
+        }
+    }
 }
 
 fn height(commands: &[Command], build: Build) -> f32 {
@@ -359,17 +480,30 @@ fn place(
     }
 }
 
-/// Beside the row it belongs to.
+/// Under its word in the top row, or as near as there is room.
+fn place_of_window(spot: Point<Pixels>, build: Build, view: gpui::Size<Pixels>) -> Place {
+    const APART: f32 = 6.;
+    let most = f32::from(view.width) - build.wide - APART;
+    Place {
+        left: f32::from(spot.x).min(most).max(APART),
+        top: spot.y.into(),
+        from: (0., -1.),
+    }
+}
+
+/// Beside the row it belongs to, which may have been scrolled.
 fn place_under(
     main: Place,
-    commands: &[Command],
+    menu: &ContextMenu,
     row: usize,
     inside: &[Command],
+    build: Build,
     view: gpui::Size<Pixels>,
 ) -> Place {
-    let wide = SMALL.wide;
+    let commands = &menu.commands;
+    let wide = build.wide;
     let (width, tall) = (f32::from(view.width), f32::from(view.height));
-    let (right, left) = (main.left + wide - OVER, main.left - wide + OVER);
+    let (right, left) = (main.left + menu.build.wide - OVER, main.left - wide + OVER);
     let (left, from) = if right + wide <= width - APART {
         (right, -1.)
     } else if left >= APART {
@@ -377,11 +511,12 @@ fn place_under(
     } else {
         ((width - APART - wide).max(APART), -1.)
     };
-    let above: f32 = commands[..row].iter().map(|it| it.height(SMALL)).sum();
-    let lowest = tall - APART - height(inside, SMALL);
+    let above: f32 = commands[..row].iter().map(|it| it.height(build)).sum();
+    let scrolled = f32::from(menu.scroll[0].offset().y);
+    let lowest = tall - APART - height(inside, build);
     Place {
         left,
-        top: (main.top + above).min(lowest).max(APART),
+        top: (main.top + above + scrolled).min(lowest).max(APART),
         from: (from, 0.),
     }
 }
@@ -514,7 +649,7 @@ impl Workspace {
             commands.push(of("Save as Template", What::Template));
         }
         commands.push(of("Export as PDF\u{2026}", What::Export));
-        commands.push(of("Move to Trash", What::Trash));
+        commands.push(of(crate::commands::THROW, What::Trash));
         let back = window.focused(cx).map(|focus| focus.downgrade());
         self.open_context_menu(commands, None, back, spot, window, cx);
     }
@@ -595,6 +730,7 @@ impl Workspace {
             commands: commands.into(),
             build: SMALL,
             line: false,
+            of_window: false,
             spot,
             scroll: Default::default(),
             at: None,
@@ -603,6 +739,39 @@ impl Workspace {
         });
         window.focus(&self.menu_focus.clone(), cx);
         cx.notify();
+    }
+
+    /// One of the window's own, under its name in the top row.
+    pub(super) fn open_window_menu(
+        &mut self,
+        menu: OfWindow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let OfWindow {
+            commands,
+            back,
+            spot,
+            build,
+            first,
+            comes,
+        } = menu;
+        let first = commands
+            .iter()
+            .position(Command::can_be_chosen)
+            .filter(|_| first);
+        self.open_context_menu(commands, None, back, spot, window, cx);
+        let menus = &mut self.context;
+        if let Some(menu) = &mut menus.now {
+            menu.of_window = true;
+            menu.build = build;
+            menu.at = first;
+            // From one to the next there is nothing to wait for.
+            menus.before = There::default();
+            if !comes {
+                menus.whole = There::from_the_start(menu.clone());
+            }
+        }
     }
 
     pub(super) fn do_for_note(
@@ -628,10 +797,17 @@ impl Workspace {
     /// Closes it and gives the keyboard back to where it was opened.
     pub(super) fn close_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.context.resting = None;
+        let words = self.window_menus.close();
         if let Some(menu) = self.context.now.take() {
             menu.let_go(cx);
             let back = menu.back.as_ref().and_then(|back| back.upgrade());
             match back {
+                Some(back) => window.focus(&back, cx),
+                None => self.focus_note(window, cx),
+            }
+            cx.notify();
+        } else if let Some(back) = words {
+            match back.and_then(|back| back.upgrade()) {
                 Some(back) => window.focus(&back, cx),
                 None => self.focus_note(window, cx),
             }
@@ -642,10 +818,12 @@ impl Workspace {
     /// Lets go of it when the keyboard has gone somewhere else, as it does when
     /// a shortcut opens something.
     pub(super) fn keep_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.context.now.is_none() || self.menu_focus.is_focused(window) {
+        let is_open = self.context.now.is_some() || self.window_menus.is_open();
+        if !is_open || self.menu_focus.is_focused(window) {
             return;
         }
         self.context.resting = None;
+        self.window_menus.close();
         if let Some(menu) = self.context.now.take() {
             menu.let_go(cx);
         }
@@ -720,7 +898,12 @@ impl Workspace {
     }
 
     /// A letter goes to the next command that starts with it.
-    fn type_in_context_menu(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn type_in_context_menu(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let keys = &event.keystroke;
         let typed = keys.key_char.as_deref().unwrap_or("").to_lowercase();
         if keys.modifiers.platform || keys.modifiers.control || typed.trim().is_empty() {
@@ -729,7 +912,25 @@ impl Workspace {
         let Some(menu) = &mut self.context.now else {
             return;
         };
+        let of_window = menu.of_window;
         let (commands, at) = menu.here();
+        if of_window {
+            // There a letter does what it is under. One that is there twice goes
+            // from one to the other.
+            let is_it = |row: &usize| {
+                let command = &commands[*row];
+                command.is_for(&typed) && command.can_be_chosen()
+            };
+            let rows: Vec<usize> = (0..commands.len()).filter(is_it).collect();
+            if let [row] = rows[..] {
+                self.choose_command(&commands, row, window, cx);
+            } else if let Some(first) = rows.first() {
+                let next = rows.iter().find(|row| Some(**row) > *at);
+                *at = Some(*next.unwrap_or(first));
+                cx.notify();
+            }
+            return;
+        }
         let count = commands.len();
         let after = at.map_or(0, |at| at + 1);
         let starts = |row: &usize| {
@@ -869,6 +1070,10 @@ impl Workspace {
             unders.extend(seen.map(|seen| (row, seen)));
         }
         let live = now.is_some();
+        let of_window = now.as_ref().is_some_and(|menu| menu.of_window);
+        // The words of the window's menus stay within reach, above the ground.
+        let ground_top = if of_window { title_bar::HEIGHT } else { 0. };
+        let by_letter = self.window_menus.by_letter();
         let mut panels = Vec::new();
         for (id, seen) in [("menu-before", before), ("menu", whole)] {
             let Some((menu, part, live)) = seen else {
@@ -879,12 +1084,14 @@ impl Workspace {
                 commands: Rc::clone(&menu.commands),
                 build: menu.build,
                 scroll: menu.scroll[0].clone(),
-                room: f32::from(view.height) - 2. * APART,
+                room: menu.room(view),
                 line: menu.line,
+                of_window: menu.of_window,
+                by_letter: by_letter && menu.of_window,
                 inside: false,
                 at: menu.at.or(menu.open),
                 open: menu.open,
-                place: place(menu.spot, &menu.commands, menu.build, view),
+                place: menu.place(view).under(ground_top),
                 part,
                 live,
             };
@@ -894,14 +1101,21 @@ impl Workspace {
             let Some(inside) = menu.under(row).cloned() else {
                 continue;
             };
-            let main = place(menu.spot, &menu.commands, menu.build, view);
+            let main = menu.place(view);
+            let build = if menu.of_window {
+                menu_bar::as_wide(&inside, 190., window, cx)
+            } else {
+                menu.build
+            };
             let panel = Panel {
                 id: menu.commands[row].name().cloned().unwrap_or_default(),
-                build: menu.build,
+                build,
                 scroll: menu.scroll[1].clone(),
                 room: f32::from(view.height) - 2. * APART,
                 line: false,
-                place: place_under(main, &menu.commands, row, &inside, view),
+                of_window: menu.of_window,
+                by_letter: by_letter && menu.of_window,
+                place: place_under(main, &menu, row, &inside, build, view).under(ground_top),
                 commands: inside,
                 inside: true,
                 at: menu.inner,
@@ -918,16 +1132,18 @@ impl Workspace {
         let ground = div()
             .id("context-menu")
             .absolute()
-            .top_0()
+            .top(px(ground_top))
             .left_0()
-            .size_full()
+            .right_0()
+            .bottom_0()
+            .when(of_window, |el| Self::window_menu_keys(el, cx))
             .when(live, |el| {
                 el.key_context("Menu")
                     .track_focus(&self.menu_focus)
                     .occlude()
                     .cursor_default()
-                    .on_key_down(cx.listener(|this, event, _, cx| {
-                        this.type_in_context_menu(event, cx);
+                    .on_key_down(cx.listener(|this, event, window, cx| {
+                        this.type_in_context_menu(event, window, cx);
                     }))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::pressed_beside))
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::pressed_beside))
@@ -941,6 +1157,19 @@ impl Workspace {
     }
 }
 
+/// A name with a line under the letter that chooses it.
+pub(super) fn underlined(name: SharedString, letter: usize) -> StyledText {
+    let after = name[letter..].chars().next().map_or(0, char::len_utf8);
+    let line = HighlightStyle {
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            ..UnderlineStyle::default()
+        }),
+        ..HighlightStyle::default()
+    };
+    StyledText::new(name).with_highlights([(letter..letter + after, line)])
+}
+
 /// One menu as it is drawn.
 struct Panel {
     id: SharedString,
@@ -950,6 +1179,9 @@ struct Panel {
     /// The highest it can be.
     room: f32,
     line: bool,
+    of_window: bool,
+    /// The letters that choose something are underlined.
+    by_letter: bool,
     /// It belongs to a row of another.
     inside: bool,
     at: Option<usize>,
@@ -967,6 +1199,8 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
         scroll,
         room,
         line,
+        of_window,
+        by_letter,
         inside,
         at,
         open,
@@ -976,7 +1210,12 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
     } = panel;
     let large = build == LARGE;
     let ticks = |command: &Command| matches!(command, Command::Do { on: Some(_), .. });
-    let ticks = commands.iter().any(ticks);
+    let ticks = of_window || commands.iter().any(ticks);
+    let (round, warm, mark) = if of_window {
+        (4., theme.hover, theme.accent)
+    } else {
+        (6., theme.selection, theme.ink)
+    };
     let count = commands.iter().filter(|it| it.name().is_some()).count();
     let mut number = 0;
     let rows = commands.iter().enumerate().map(|(row, command)| {
@@ -989,7 +1228,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             let line = div()
                 .flex_none()
                 .my(px((build.line - 1.) / 2.))
-                .mx(px(8.))
+                .mx(px(if of_window { 9. } else { 8. }))
                 .h(px(1.));
             return line.bg(theme.line).into_any_element();
         };
@@ -999,12 +1238,10 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             _ => (None, false, true),
         };
         let held = at == Some(row) && !off;
-        let keys = match command {
-            Command::Do { action, .. } => match action.as_any().downcast_ref::<ForNote>() {
-                Some(ForNote { what, .. }) => what.keys().to_owned(),
-                None => shortcuts::hint(&**action, cx),
-            },
-            _ => String::new(),
+        let keys = command.keys(cx);
+        let says = match command.letter().filter(|_| by_letter) {
+            Some(letter) => underlined(name.clone(), letter).into_any_element(),
+            None => name.clone().into_any_element(),
         };
         let (all, all_up) = (Rc::clone(&commands), Rc::clone(&commands));
         div()
@@ -1026,14 +1263,15 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             .items_center()
             .h(px(build.row))
             .px(px(10.))
-            .rounded(px(6.))
-            .child(glow(theme.selection, 6., 0.).only(held))
+            .when(of_window, |el| el.pl(px(8.)))
+            .rounded(px(round))
+            .child(glow(warm, round, 0.).only(held))
             .when(ticks, |el| {
                 let tick = div().flex_none().w(px(22.));
                 let on = on == Some(true);
-                el.child(tick.when(on, |el| el.child(icon(&icons::CHECK, theme.ink))))
+                el.child(tick.when(on, |el| el.child(icon(&icons::CHECK, mark))))
             })
-            .child(div().flex_1().min_w_0().truncate().child(name))
+            .child(div().flex_1().min_w_0().truncate().child(says))
             .when(!keys.is_empty(), |el| {
                 let color = if off { theme.faint } else { theme.soft };
                 let keys = div().flex_none().text_color(color).child(keys);
@@ -1076,6 +1314,7 @@ fn menu_panel(panel: Panel, theme: Theme, cx: &mut Context<Workspace>) -> AnyEle
             (true, _) => id,
             (_, true) => "Start a note".into(),
             _ if line => "List".into(),
+            _ if of_window => "Menu".into(),
             _ => "Commands".into(),
         })
         .occlude()

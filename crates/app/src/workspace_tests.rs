@@ -766,6 +766,16 @@ fn the_list_makes_way_in_a_narrow_window(cx: &mut TestAppContext) {
 }
 
 /// What has the keyboard, in words.
+/// Out of the words, to what is before them. Elsewhere than on a Mac the keys for
+/// it go to another tab, and the list is the way out: see below.
+fn around_the_window(cx: &mut VisualTestContext) {
+    if cfg!(target_os = "macos") {
+        cx.simulate_keystrokes("ctrl-shift-tab");
+    } else {
+        cx.dispatch_action(FocusPrevious);
+    }
+}
+
 fn keyboard(desk: &Desk, cx: &mut VisualTestContext) -> &'static str {
     cx.run_until_parked();
     let workspace = desk.workspace.clone();
@@ -819,10 +829,16 @@ fn the_keyboard_reaches_the_list_and_comes_back(cx: &mut TestAppContext) {
     assert_eq!(open(cx).as_ref(), Some(&titles[1]));
     cx.simulate_keystrokes("escape");
     assert_eq!(keyboard(&desk, cx), "page");
+    // Everything is within reach from the list as well.
+    cx.simulate_keystrokes(&crate::keys::here("cmd-1"));
+    assert_eq!(keyboard(&desk, cx), "list");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard(&desk, cx), "new");
+    cx.simulate_keystrokes("escape");
     // Around the window, and a tab in the note is still a tab, where that
     // wouldn't turn words into code behind the writer's back.
     cx.dispatch_action(ToggleSource);
-    cx.simulate_keystrokes("ctrl-shift-tab");
+    around_the_window(cx);
     // Settings, under the notes.
     assert_eq!(keyboard(&desk, cx), "new");
     cx.simulate_keystrokes("shift-tab");
@@ -870,7 +886,7 @@ fn a_message_is_settled_from_the_keyboard(cx: &mut TestAppContext) {
     };
     assert!(trouble(cx));
     assert_eq!(keyboard(&desk, cx), "page");
-    cx.simulate_keystrokes("ctrl-shift-tab");
+    around_the_window(cx);
     assert_eq!(keyboard(&desk, cx), "message");
     // Keep both, use the file, keep mine.
     cx.simulate_keystrokes("shift-tab");

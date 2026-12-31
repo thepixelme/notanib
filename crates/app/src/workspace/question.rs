@@ -87,6 +87,10 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn is_asking(&self) -> bool {
+        self.questions.now.is_some()
+    }
+
     fn settle_question(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(question) = self.questions.now.take() else {
             return;

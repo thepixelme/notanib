@@ -123,7 +123,7 @@ async fn new_shortcuts_reach_the_three_views_and_the_bar(cx: &mut TestAppContext
 async fn a_shortcut_is_changed_by_pressing_another(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "")], cx);
     desk.show("a.md", cx);
-    press(cx, "main-alt-/");
+    press(cx, &crate::keys::here("cmd-alt-/"));
     assert_eq!(kind(&desk, cx), Some(settings::Kind::Shortcuts));
     cx.simulate_input("focus mode");
     press(cx, "enter main-j");
@@ -156,7 +156,7 @@ async fn a_shortcut_is_changed_by_pressing_another(cx: &mut TestAppContext) {
     assert_eq!(desk.text(cx), "");
 
     // All as they came, and back.
-    press(cx, "main-alt-/");
+    press(cx, &crate::keys::here("cmd-alt-/"));
     let turn = |cx: &mut VisualTestContext| {
         desk.workspace
             .update_in(cx, |this, window, cx| this.turn_back(window, cx));

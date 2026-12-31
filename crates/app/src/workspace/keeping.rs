@@ -5,6 +5,7 @@ use super::options::{Seen, line, small, switch};
 use super::question::Question;
 use super::settings::{Kind, quiet_button};
 use super::*;
+use crate::commands::{COMPUTER, TRASH};
 use crate::ease::swap;
 use notanib_core::history::History;
 
@@ -14,8 +15,6 @@ const TIMES: [(&str, Keep); 4] = [
     ("1 year", Keep::Year),
     ("Forever", Keep::Forever),
 ];
-
-const BACKUP: &str = "A backup of your Mac may still have them.";
 
 impl Workspace {
     pub(super) fn show_version_settings(
@@ -80,7 +79,7 @@ impl Workspace {
                 let question = Question {
                     title: format!("Keep versions for {time}?").into(),
                     says: format!(
-                        "{many} will be deleted for good. Your current notes stay as they are. {BACKUP}"
+                        "{many} will be deleted for good. Your current notes stay as they are. A backup of your {COMPUTER} may still have them."
                     )
                     .into(),
                     yes: "Delete Older Versions",
@@ -112,7 +111,7 @@ impl Workspace {
         let question = Question {
             title: "Delete versions of deleted notes?".into(),
             says: format!(
-                "{versions} of {notes} will be deleted for good. You won\u{2019}t be able to find or restore {these} in notanib. {BACKUP}"
+                "{versions} of {notes} will be deleted for good. You won\u{2019}t be able to find or restore {these} in notanib. A backup of your {COMPUTER} may still have them."
             )
             .into(),
             yes: "Delete Versions",
@@ -133,7 +132,7 @@ impl Workspace {
         let question = Question {
             title: "Delete all previous versions?".into(),
             says: format!(
-                "{versions} of {notes} will be deleted for good. Your current notes stay as they are. {BACKUP}"
+                "{versions} of {notes} will be deleted for good. Your current notes stay as they are. A backup of your {COMPUTER} may still have them."
             )
             .into(),
             yes: "Delete All",
@@ -175,9 +174,9 @@ impl Workspace {
         let on = self.settings.version_history;
         let says = swap("keep-says", on, motion::SEARCH, |on| {
             let says = if *on {
-                "Saved on this Mac while you write, outside your notes folder."
+                format!("Saved on this {COMPUTER} while you write, outside your notes folder.")
             } else {
-                "No new versions will be saved. The ones you have stay."
+                "No new versions will be saved. The ones you have stay.".to_owned()
             };
             div().child(says).into_any_element()
         });
@@ -211,7 +210,7 @@ impl Workspace {
         let says = self.totals.map(|totals| match totals.gone_notes {
             0 => "None saved".to_owned(),
             notes => format!(
-                "{}, {}. They stay after you empty the Trash.",
+                "{}, {}. They stay after you empty {TRASH}.",
                 self.many(notes, "note"),
                 self.many(totals.gone_versions, "version"),
             ),

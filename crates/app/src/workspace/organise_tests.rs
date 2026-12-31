@@ -344,7 +344,7 @@ async fn a_note_goes_to_the_trash_and_comes_back(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!desk.path("notanib test a.md").exists());
     assert_eq!(desk.open_name(cx).unwrap(), "b.md");
-    assert!(desk.message(cx).contains("in the trash"));
+    assert!(desk.message(cx).contains(crate::commands::BIN));
     cx.dispatch_action(PutBack);
     cx.run_until_parked();
     assert_eq!(desk.open_name(cx).unwrap(), "notanib test a.md");
@@ -394,7 +394,7 @@ async fn the_note_being_written_keeps_its_place(cx: &mut TestAppContext) {
     assert_eq!(desk.read("c.md"), "words");
     assert_eq!(at("c.md", cx), Some(2));
     // Left, it is the newest.
-    Desk::press("alt-cmd-up", cx);
+    Desk::press("cmd-alt-up", cx);
     assert_eq!(desk.open_name(cx).unwrap(), "b.md");
     assert_eq!(at("c.md", cx), Some(0));
 }

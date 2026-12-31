@@ -86,8 +86,12 @@ macro_rules! command {
 const MAC: bool = cfg!(target_os = "macos");
 const FULL_SCREEN: [&str; 1] = [if MAC { "ctrl+main+f" } else { "f11" }];
 // Where they aren't a Mac's own, the keys that Windows and Linux know them by.
-/// On a Mac from anywhere, whatever program is in front. See ready.rs.
-const QUICK_NOTE: &[&str] = if MAC { &["ctrl+shift+space"] } else { &[] };
+/// From anywhere, whatever program is in front. See ready.rs.
+const QUICK_NOTE: &[&str] = if MAC || cfg!(windows) {
+    &["ctrl+shift+space"]
+} else {
+    &[]
+};
 const PALETTE: &[&str] = if MAC {
     &["main+shift+p"]
 } else {
@@ -120,16 +124,81 @@ const CUT: &[&str] = if MAC {
 };
 pub const REVEAL: &str = if MAC {
     "Show in Finder"
+} else if cfg!(windows) {
+    "Show in File Explorer"
 } else {
     "Show in Folder"
 };
+/// What this computer is called in a sentence.
+pub const COMPUTER: &str = if MAC {
+    "Mac"
+} else if cfg!(windows) {
+    "PC"
+} else {
+    "computer"
+};
+/// Where a thrown away note is, and the same with its name as a name.
+pub const BIN: &str = if cfg!(windows) {
+    "the Recycle Bin"
+} else {
+    "the trash"
+};
+pub const TRASH: &str = if cfg!(windows) {
+    "the Recycle Bin"
+} else {
+    "the Trash"
+};
+pub const THROW: &str = if cfg!(windows) {
+    "Move to Recycle Bin"
+} else {
+    "Move to Trash"
+};
+const PUT_BACK: &str = if cfg!(windows) {
+    "Put Back from Recycle Bin"
+} else {
+    "Put Back from Trash"
+};
+const QUIT: &str = if cfg!(windows) {
+    "Exit"
+} else {
+    "Quit notanib"
+};
+
+/// A Mac's keys, and those for everyone else. There Ctrl with Alt is how many
+/// keyboards write a sign, so no command of ours asks for the two.
+const fn on_mac(
+    mac: &'static [&'static str],
+    elsewhere: &'static [&'static str],
+) -> &'static [&'static str] {
+    if MAC { mac } else { elsewhere }
+}
+const SHORTCUTS: &[&str] = on_mac(&["main+alt+/"], &["main+shift+/"]);
+const TWO: &[&str] = on_mac(&["main+alt+\\"], &["main+shift+\\"]);
+const LEFT: &[&str] = on_mac(&["main+alt+left"], &[]);
+const RIGHT: &[&str] = on_mac(&["main+alt+right"], &[]);
+const NEXT_TAB: &[&str] = on_mac(&["main+shift+]"], &["ctrl+tab", "main+shift+]"]);
+const PREVIOUS_TAB: &[&str] = on_mac(&["main+shift+["], &["ctrl+shift+tab", "main+shift+["]);
+const IN_FINDER: &[&str] = on_mac(&["main+alt+r"], &[]);
+const PREVIOUS: &[&str] = on_mac(&["main+alt+up"], &["alt+up"]);
+const NEXT: &[&str] = on_mac(&["main+alt+down"], &["alt+down"]);
+const REPLACE: &[&str] = on_mac(&["main+alt+f"], &["main+h"]);
+const PASTE_OTHER: &[&str] = on_mac(&["main+alt+shift+v"], &["main+shift+v"]);
+const CODE: &[&str] = on_mac(&["main+alt+c"], &["main+shift+c"]);
+const TEXT: &[&str] = on_mac(&["main+alt+0"], &["main+shift+0"]);
+const TITLE: &[&str] = on_mac(&["main+alt+1"], &["main+shift+1"]);
+const HEADING: &[&str] = on_mac(&["main+alt+2"], &["main+shift+2"]);
+const SUBHEADING: &[&str] = on_mac(&["main+alt+3"], &["main+shift+3"]);
+const BULLETS: &[&str] = on_mac(&["main+alt+l"], &["main+shift+8"]);
+const NUMBERS: &[&str] = on_mac(&["main+alt+n"], &["main+shift+7"]);
+const TASKS: &[&str] = on_mac(&["main+alt+t"], &["main+shift+9"]);
+const CODE_BLOCK: &[&str] = on_mac(&["main+alt+shift+c"], &[]);
 
 #[rustfmt::skip]
 pub const GROUPS: [(&str, &[Command]); 9] = [
     ("General", &[
         command!("command-palette", "Command Palette", "commands", Anywhere, Nothing, ShowCommands, PALETTE),
         command!("settings", "Settings\u{2026}", "preferences appearance light dark font editing", Anywhere, Nothing, OpenSettings, ["main+,"]),
-        command!("keyboard-shortcuts", "Keyboard Shortcuts", "keys keybindings help", Anywhere, Nothing, ShowShortcuts, ["main+alt+/"]),
+        command!("keyboard-shortcuts", "Keyboard Shortcuts", "keys keybindings help", Anywhere, Nothing, ShowShortcuts, SHORTCUTS),
         command!("version-history-settings", "Version History Settings", "keep how long delete previous versions", Anywhere, Nothing, ShowVersionSettings, []),
         command!("switch-theme", "Switch Theme\u{2026}", "colors colours", Anywhere, Nothing, SwitchTheme, []),
         command!("add-theme", "Add a Theme\u{2026}", "colors colours install", Anywhere, Nothing, InstallTheme, []),
@@ -141,16 +210,18 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("minimize", "Minimize", "window", Anywhere, Nothing, Minimize, ["main+m"]),
         command!(fixed "close-tab", "Close Tab", "page", Anywhere, Nothing, CloseTab, ["main+w"]),
         command!(fixed "close-window", "Close Window", "", Anywhere, Nothing, CloseWindow, ["main+shift+w"]),
-        command!(fixed "quit", "Quit notanib", "close exit", Anywhere, Nothing, Quit, ["main+q"]),
+        command!(fixed "quit", QUIT, "close exit quit", Anywhere, Nothing, Quit, ["main+q"]),
     ]),
     ("View", &[
         command!("toggle-focus", "Toggle Focus Mode", "distraction free", Notes, Folder, ToggleFocus, ["main+shift+e"]),
-        command!("two-pages", "Two Pages", "side by side split pane beside second", Notes, Note, TwoPages, ["main+alt+\\"]),
-        command!("left-page", "Go to Left Page", "side by side pane", Notes, Note, LeftPage, ["main+alt+left"]),
-        command!("right-page", "Go to Right Page", "side by side pane", Notes, Note, RightPage, ["main+alt+right"]),
+        command!("two-pages", "Two Pages", "side by side split pane beside second", Notes, Note, TwoPages, TWO),
+        command!("left-page", "Go to Left Page", "side by side pane", Notes, Note, LeftPage, LEFT),
+        command!("right-page", "Go to Right Page", "side by side pane", Notes, Note, RightPage, RIGHT),
+        #[cfg(not(target_os = "macos"))]
+        command!("other-page", "Go to Other Page", "side by side pane left right", Notes, Note, OtherPage, ["f6"]),
         command!("new-tab", "New Tab\u{2026}", "open note", Notes, Note, NewTab, ["main+t"]),
-        command!("next-tab", "Next Tab", "", Notes, Note, NextTab, ["main+shift+]"]),
-        command!("previous-tab", "Previous Tab", "", Notes, Note, PreviousTab, ["main+shift+["]),
+        command!("next-tab", "Next Tab", "", Notes, Note, NextTab, NEXT_TAB),
+        command!("previous-tab", "Previous Tab", "", Notes, Note, PreviousTab, PREVIOUS_TAB),
         command!("toggle-sidebar", "Toggle Sidebar", "show or hide notes list", Notes, Folder, ToggleSidebar, ["main+\\"]),
         command!("outline", "Outline and Backlinks", "headings contents links here panel", Notes, Note, ToggleOutline, []),
         command!("toggle-formatting-bar", "Toggle Formatting Bar", "show or hide tools", Notes, Folder, ToggleFormatBar, ["main+shift+b"]),
@@ -179,16 +250,16 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
     command!("version-history", "Version History", "previous versions restore compare past", Notes, Note, ShowVersions, []),
         command!("toggle-bookmark", "Toggle Bookmark", "add or remove ribbon", Notes, Note, ToggleBookmark, ["main+d"]),
         command!("move-to-folder", "Move to Folder\u{2026}", "file", Notes, Note, MoveNote, ["main+shift+m"]),
-        command!("move-to-trash", "Move to Trash", "delete remove", Notes, Note, TrashNote, []),
-        command!("put-back", "Put Back from Trash", "undo delete restore", Notes, Trashed, PutBack, []),
-        command!("show-in-finder", REVEAL, "file reveal", Notes, Note, RevealNote, ["main+alt+r"]),
-        command!("previous-note", "Previous Note", "up", Notes, Note, PreviousNote, ["main+alt+up"]),
-        command!("next-note", "Next Note", "down", Notes, Note, NextNote, ["main+alt+down"]),
+        command!("move-to-trash", THROW, "delete remove trash", Notes, Note, TrashNote, []),
+        command!("put-back", PUT_BACK, "undo delete restore", Notes, Trashed, PutBack, []),
+        command!("show-in-finder", REVEAL, "file reveal", Notes, Note, RevealNote, IN_FINDER),
+        command!("previous-note", "Previous Note", "up", Notes, Note, PreviousNote, PREVIOUS),
+        command!("next-note", "Next Note", "down", Notes, Note, NextNote, NEXT),
     ]),
     ("Find", &[
         command!("search-notes", "Search Notes", "find a note all go to open quick previous versions", Anywhere, Folder, SearchNotes, ["main+p", "main+shift+f"]),
         command!("find-in-note", "Find in Note\u{2026}", "search", Notes, Note, Find, ["main+f"]),
-        command!("replace-in-note", "Replace in Note\u{2026}", "find change swap substitute", Notes, Note, Replace, ["main+alt+f"]),
+        command!("replace-in-note", "Replace in Note\u{2026}", "find change swap substitute", Notes, Note, Replace, REPLACE),
         command!("find-next", "Find Next", "search", Notes, Note, FindNext, []),
         command!("find-previous", "Find Previous", "search", Notes, Note, FindPrevious, []),
         command!("open-link", "Open Link", "go to follow note web address", Notes, Link, OpenLink, []),
@@ -202,7 +273,7 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!(fixed "cut", "Cut", "", Writing, Words, Cut, CUT),
         command!(fixed "copy", "Copy", "", Writing, Words, Copy, COPY),
         command!(fixed "paste", "Paste", "", Writing, Note, Paste, PASTE),
-        command!("paste-other", "Paste and Match Style", "plain text formatting", Writing, Note, PasteOther, ["main+alt+shift+v"]),
+        command!("paste-other", "Paste and Match Style", "plain text formatting", Writing, Note, PasteOther, PASTE_OTHER),
         command!(fixed "select-all", "Select All", "", Writing, Note, SelectAll, ["main+a"]),
         command!("uppercase", "UPPERCASE", "change case capitals", Writing, Words, Uppercase, []),
         command!("lowercase", "lowercase", "change case small", Writing, Words, Lowercase, []),
@@ -214,24 +285,24 @@ pub const GROUPS: [(&str, &[Command]); 9] = [
         command!("underline", "Underline", "", Writing, Note, Underline, ["main+u"]),
         command!("strikethrough", "Strikethrough", "", Writing, Note, Strikethrough, ["main+shift+x"]),
         command!("highlight", "Highlight", "mark", Writing, Note, Highlight, ["main+shift+h"]),
-        command!("code", "Code", "monospace", Writing, Note, InlineCode, ["main+alt+c"]),
+        command!("code", "Code", "monospace", Writing, Note, InlineCode, CODE),
         command!("superscript", "Superscript", "", Writing, Note, Superscript, []),
         command!("subscript", "Subscript", "", Writing, Note, Subscript, []),
         command!("link", "Link\u{2026}", "web address url", Notes, Note, EditLink, ["main+k"]),
     ]),
     ("Paragraph", &[
-        command!("text", "Text", "plain body paragraph", Writing, Note, PlainText, ["main+alt+0"]),
-        command!("title", "Title", "heading 1", Writing, Note, Heading1, ["main+alt+1"]),
-        command!("heading", "Heading", "heading 2", Writing, Note, Heading2, ["main+alt+2"]),
-        command!("subheading", "Subheading", "heading 3", Writing, Note, Heading3, ["main+alt+3"]),
-        command!("bulleted-list", "Bulleted List", "", Writing, Note, BulletedList, ["main+alt+l"]),
-        command!("numbered-list", "Numbered List", "", Writing, Note, NumberedList, ["main+alt+n"]),
-        command!("task-list", "Task List", "todo checkbox", Writing, Note, TaskList, ["main+alt+t"]),
+        command!("text", "Text", "plain body paragraph", Writing, Note, PlainText, TEXT),
+        command!("title", "Title", "heading 1", Writing, Note, Heading1, TITLE),
+        command!("heading", "Heading", "heading 2", Writing, Note, Heading2, HEADING),
+        command!("subheading", "Subheading", "heading 3", Writing, Note, Heading3, SUBHEADING),
+        command!("bulleted-list", "Bulleted List", "", Writing, Note, BulletedList, BULLETS),
+        command!("numbered-list", "Numbered List", "", Writing, Note, NumberedList, NUMBERS),
+        command!("task-list", "Task List", "todo checkbox", Writing, Note, TaskList, TASKS),
         command!("tick-task", "Tick Task", "todo checkbox done", Writing, Note, TickTask, ["main+enter"]),
         command!("indent", "Indent", "list", Writing, Note, Indent, ["main+]"]),
         command!("outdent", "Outdent", "list", Writing, Note, Outdent, ["main+["]),
         command!("quote", "Quote", "", Writing, Note, Quote, ["main+'"]),
-        command!("code-block", "Code Block", "", Writing, Note, CodeBlock, ["main+alt+shift+c"]),
+        command!("code-block", "Code Block", "", Writing, Note, CodeBlock, CODE_BLOCK),
         command!("note-box", "Note Box: Note", "callout", Writing, Note, NoteBox, []),
         command!("tip-box", "Note Box: Tip", "callout", Writing, Note, TipBox, []),
         command!("important-box", "Note Box: Important", "callout", Writing, Note, ImportantBox, []),

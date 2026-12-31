@@ -54,6 +54,13 @@ pub fn here(keys: &str) -> String {
         "alt-shift-right" => "ctrl-shift-right".to_owned(),
         "cmd-{" => "ctrl-shift-[".to_owned(),
         "cmd-}" => "ctrl-shift-]".to_owned(),
+        // One key goes to the page that isn't written on.
+        "cmd-alt-left" | "cmd-alt-right" => "f6".to_owned(),
+        "cmd-alt-\\" => "ctrl-shift-\\".to_owned(),
+        "cmd-alt-/" => "ctrl-shift-/".to_owned(),
+        "cmd-alt-f" => "ctrl-h".to_owned(),
+        "cmd-alt-up" => "alt-up".to_owned(),
+        "cmd-alt-shift-v" => "ctrl-shift-v".to_owned(),
         keys => keys.replace("cmd-", "ctrl-"),
     });
     here.collect::<Vec<_>>().join(" ")
@@ -212,9 +219,6 @@ pub fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("escape", GoToPage, W),
         KeyBinding::new("tab", FocusNext, W),
         KeyBinding::new("shift-tab", FocusPrevious, W),
-        // Tab types a tab in a note, so leave it as every Mac text view does.
-        KeyBinding::new("ctrl-tab", FocusNext, W),
-        KeyBinding::new("ctrl-shift-tab", FocusPrevious, W),
         KeyBinding::new("alt-left", MoveTabBack, TABS),
         KeyBinding::new("alt-up", MoveTabBack, TABS),
         KeyBinding::new("alt-right", MoveTabOn, TABS),
@@ -365,6 +369,10 @@ pub fn fixed() -> Vec<KeyBinding> {
             KeyBinding::new("pageup", ChoosePreviousPage, FINDER),
             KeyBinding::new("cmd-up", FirstNote, LIST),
             KeyBinding::new("cmd-down", LastNote, LIST),
+            // Tab types a tab in a note, so leave it as every Mac text view does.
+            // Elsewhere these go from tab to tab.
+            KeyBinding::new("ctrl-tab", FocusNext, W),
+            KeyBinding::new("ctrl-shift-tab", FocusPrevious, W),
             KeyBinding::new("cmd-h", Hide, None),
             KeyBinding::new("cmd-alt-h", HideOthers, None),
         ]);
@@ -394,6 +402,7 @@ pub fn fixed() -> Vec<KeyBinding> {
 }
 
 pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
+    let name = |id| commands::named(id).map_or("", |command| command.name(pasting));
     let mut app = vec![
         MenuItem::action("Settings\u{2026}", OpenSettings),
         MenuItem::separator(),
@@ -408,7 +417,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::separator(),
         ]);
     }
-    app.push(MenuItem::action("Quit notanib", Quit));
+    app.push(MenuItem::action(name("quit"), Quit));
     vec![
         Menu::new("notanib").items(app),
         Menu::new("File").items([
@@ -424,18 +433,11 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
             MenuItem::action("Rename\u{2026}", RenameNote),
             MenuItem::action("Version History", ShowVersions),
             MenuItem::action("Move to Folder\u{2026}", MoveNote),
-            MenuItem::action("Move to Trash", TrashNote),
-            MenuItem::action("Put Back from Trash", PutBack),
+            MenuItem::action(name("move-to-trash"), TrashNote),
+            MenuItem::action(name("put-back"), PutBack),
             MenuItem::separator(),
             MenuItem::action("Export as PDF\u{2026}", ExportPdf),
-            MenuItem::action(
-                if cfg!(target_os = "macos") {
-                    "Show in Finder"
-                } else {
-                    "Show in Folder"
-                },
-                RevealNote,
-            ),
+            MenuItem::action(commands::REVEAL, RevealNote),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
@@ -556,7 +558,7 @@ pub fn menus(themes: &Themes, state: &State, pasting: Pasting) -> Vec<Menu> {
     ]
 }
 
-fn theme_menu(themes: &Themes) -> Menu {
+pub fn theme_menu(themes: &Themes) -> Menu {
     let item = |entry: &crate::themes::Entry| {
         let alike = |other: &&crate::themes::Entry| other.name == entry.name;
         let name = if entry.is_broken() {

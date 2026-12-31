@@ -9,6 +9,7 @@ use super::rows::stroke;
 use super::sidebar::{LEFT, RIGHT};
 use super::title_bar::{press, tip};
 use super::*;
+use crate::commands::COMPUTER;
 use crate::dates;
 use crate::ease::{Few, Seen, marks};
 use crate::editor::{Offers, Pair};
@@ -986,7 +987,7 @@ impl Workspace {
             " Your current note stays as it is."
         };
         let says = format!(
-            "\u{201c}{}\u{201d} will be deleted for good from {many} of this note.{stays} A backup of your Mac may still have it.",
+            "\u{201c}{}\u{201d} will be deleted for good from {many} of this note.{stays} A backup of your {COMPUTER} may still have it.",
             shortened(&passage)
         );
         let id = id.clone();
@@ -1065,8 +1066,10 @@ impl Workspace {
         };
         let question = Question {
             title: "Delete this note\u{2019}s history?".into(),
-            says: format!("{many} for good. {stays} A backup of your Mac may still have them.")
-                .into(),
+            says: format!(
+                "{many} for good. {stays} A backup of your {COMPUTER} may still have them."
+            )
+            .into(),
             yes: "Delete History",
             act: Rc::new(move |this, window, cx| {
                 let id = id.clone();

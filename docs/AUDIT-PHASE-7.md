@@ -240,6 +240,8 @@ Not checked: a real OneDrive, a memory stick, a disk that isn't NTFS, a power cu
 
 A shared disk in the test was this computer's own, reached as `\\localhost`.
 
+**The Windows look, the same evening:** F2, F4, F5, F6, F7 and F8 are repaired for Windows ([how it is now](DESIGN.md#on-windows)), from mock-ups the owner chose from. F9 and F11 are open.
+
 ## Proposed order
 
 1. **Close the holes** on the Mac: W1 to W7, B1 to B8, and T1 before them. About a week, in small steps.

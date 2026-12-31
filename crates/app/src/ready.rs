@@ -1,5 +1,6 @@
 //! notanib while its window is closed: the shortcut that works in every
-//! program, the nib in the menu bar, and the way back to the window.
+//! program, the nib in the menu bar or beside the clock, and the way back to the
+//! window.
 //!
 //! Nothing here runs until the system says that a key or the menu was pressed.
 
@@ -79,13 +80,19 @@ pub use elsewhere::*;
 #[cfg(target_os = "macos")]
 pub use mac::*;
 
+#[cfg(windows)]
+mod windows;
+
 #[cfg(not(target_os = "macos"))]
 mod elsewhere {
-    use gpui::App;
+    #[cfg(windows)]
+    pub use super::windows::{follow_shortcuts, stay, wait_or_not};
 
-    // Windows and Linux come later. There notanib ends with its window.
-    pub fn stay(_: &mut App) {}
-    pub fn follow_shortcuts(_: &mut App) {}
+    // Linux comes later. There notanib ends with its window.
+    #[cfg(not(windows))]
+    pub fn stay(_: &mut gpui::App) {}
+    #[cfg(not(windows))]
+    pub fn follow_shortcuts(_: &mut gpui::App) {}
     pub fn tell_readers_about_panels() {}
     pub fn no_system_shadow() {}
 }
@@ -386,7 +393,8 @@ pub fn close_tab(cx: &mut App) {
     });
 }
 
-/// Closes a window as its button does. The app stays in the menu bar.
+/// Closes a window as its button does. The app stays in the menu bar, or beside
+/// the clock.
 pub fn close_front(cx: &mut App) {
     cx.defer(|cx| {
         let Some(window) = cx.active_window() else {

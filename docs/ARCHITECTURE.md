@@ -48,9 +48,11 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | Module | Owns |
 | --- | --- |
 | `main` | Start, window, quit |
-| `ready` | What works while the window is closed: the shortcut in every program, the menu bar, the way back |
+| `ready` | What works while the window is closed: the shortcut in every program, the menu bar, the way back. `ready/windows` does it beside the clock |
 | `workspace` | The open notes, saving, conflicts, the list |
 | `open` | Which notes are open, on which page and in which tab. It draws nothing and knows no files |
+| `workspace/menu_bar` | The menus inside the window, on Windows: what is in them, Alt and the letters. `workspace/context_menu` draws them |
+| `registry` | Reading and writing the few values we keep in the Windows registry |
 | `workspace/pages` | What opening, closing and moving a note between pages does to the notes themselves |
 | `workspace/columns` | The two pages as they are seen: tabs, dragging, the line between, the folded strip |
 | `workspace/found` | What a search found: the notes, and below them what notes used to say |
@@ -82,7 +84,7 @@ crates/core  notanib-core    text, Markdown, files. No GPUI.
 | `editor` | Editing one text: see [EDITOR.md](EDITOR.md) |
 | `workspace/settings` | The settings screen: its kinds of settings, themes, type, the menu of fonts, pasting, writing statistics, back to the original |
 | `config` | Settings and state: reading and writing both files |
-| `at_login` | Whether the Mac opens notanib by itself. The Mac keeps that, not a file |
+| `at_login` | Whether the Mac opens notanib by itself. The Mac or Windows keeps that, not a file |
 | `clipboard` | What other programs copied, with its style |
 | `themes` | Theme files: reading, listing, installing, saying what is wrong |
 | `theme` | The colours in use, worked out from a file and made safe to read |
@@ -150,6 +152,8 @@ The settings screen writes `settings.toml` one line at a time, so comments and l
 ## One at a time
 
 Two copies of notanib would write over each other's bookmarks, folders and Quick Note. A Mac never starts a second one. On Windows the first holds a lock on `running.lock`, beside `state.toml`. A second start leaves what it was asked to open in the folder `asked`, waits for the first to take it, and ends (`alone.rs`). With another `NOTANIB_HOME` both run. On Linux nothing stops a second one yet.
+
+**In the Windows registry,** all under the person's own part: `Run`, for opening when Windows starts, only while that is on, and what GPUI writes so that notices have our name and icon.
 
 ## Files from strangers
 

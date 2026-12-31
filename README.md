@@ -16,7 +16,7 @@ notanib opens your folders of Markdown files and lets you write in them. The fil
 
 ## Status
 
-Early. The first editor works on macOS, where it has been used and measured. **Windows and Linux have not been built or run yet.** The code is written for all three, and the core library type-checks for them.
+Early. The first editor works on macOS, where it has been used and measured. On Windows 11 it passes its tests and was tried on one computer, and nobody has written in it for long. On Linux it was only built and started.
 
 ## What it does
 
@@ -26,7 +26,7 @@ Early. The first editor works on macOS, where it has been used and measured. **W
 - Finds what you deleted, too: a search also looks through what your notes used to say.
 - Opens each note where you left it.
 - Starts a blank note, or one from [a template](docs/TEMPLATES.md): a journal page, a meeting, a project or your own. An empty note can still take a template.
-- Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` on a Mac, and waits in the menu bar when its window is closed.
+- Takes a [Quick Note](docs/QUICK-NOTE.md) from any program with `⌃⇧Space` (`Ctrl+Shift+Space` on Windows), and waits in the menu bar or beside the clock when its window is closed.
 - Shows two notes side by side, or one note twice, each page with its own tabs. Markdown is on or off for each tab.
 - Shows the outline of a note on the right, and under it the notes that link to it. Press a heading to go there.
 - Keeps what notes used to say in [Version History](docs/HISTORY.md), on your own computer. Compare a version with the note, and bring back one paragraph or all of it.
@@ -53,7 +53,7 @@ It has no telemetry and never uses the network.
 
 ## Shortcuts
 
-`⌘` is `Ctrl` on Windows and Linux.
+`⌘` is `Ctrl` on Windows and Linux. Where a Mac has `⌥⌘`, they have [other keys](docs/SHORTCUTS.md#other-keys-on-windows-and-linux).
 
 | | |
 | --- | --- |
@@ -70,7 +70,7 @@ It has no telemetry and never uses the network.
 | `⌘]`, `⌘[` | Move a list item in, out |
 | `⌘N` | New note |
 | `⇧⌘N` | Choose a template for a new note |
-| `⌃⇧Space` (Mac) | Quick Note, from any program |
+| `⌃⇧Space` (Mac, Windows) | Quick Note, from any program |
 | `⌥⌘\` | Two notes side by side, or one again |
 | `⌥⌘←`, `⌥⌘→` | Write on the left page, the right page |
 | `⌘T` | Open a note in a new tab |
@@ -97,7 +97,7 @@ It has no telemetry and never uses the network.
 | `←`, `→` in the list | Close, open a folder |
 | `⌥↑`, `⌥↓` in Bookmarks | Move the bookmark, in your own order. A mouse can drag it |
 | `⌥←`, `⌥→` on a tab | Move the tab. A mouse can drag it |
-| `⌃Tab`, `⌃⇧Tab` | Next, previous part of the window |
+| `⌃Tab`, `⌃⇧Tab` (Mac) | Next, previous part of the window |
 | `⌘\`, `⇧⌘B` | Show or hide the list, the formatting bar |
 | `←`, `→` on the edge of the list | Make it narrower, wider |
 | `⌃↩` (Mac), `⇧F10` | The right-click menu, at the caret |

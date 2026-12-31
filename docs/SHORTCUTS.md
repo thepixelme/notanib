@@ -53,10 +53,33 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, and the default 
 
 - ⌘B is bold and ⌘K is a link for anyone who writes, so the keys that start with them there can't be ours.
 - ⌃⇧Space works in every program: [how it was chosen](QUICK-NOTE.md#the-shortcut).
-- ⌘W closes the tab, or the window when only one note is open, as in a browser. ⇧⌘W always closes the window, and ⌘Q quits. Without a menu bar icon, as on Windows and Linux so far, both end the app.
+- ⌘W closes the tab, or the window when only one note is open, as in a browser. ⇧⌘W always closes the window, and ⌘Q quits. On Windows ⌘W and ⇧⌘W leave notanib waiting beside the clock, and Ctrl+Q ends it. Without the nib there or in the menu bar, as on Linux so far, both end the app.
 - ⇧⌘/ is the Help menu on a Mac. Ours is ⌥⌘/ instead.
 - ⇧⌘N is beside ⌘N, which starts a blank note, and there is only one window.
 - On Windows and Linux, F1 opens the commands, F11 fills the screen and ⇧F10 opens the menu, as in both.
 - Switch Theme, Move to Trash, Find Next and Find Previous come without keys, as the owner decided on 2026-12-29. They are in the menus and the command palette, and can be given keys. In the find bar, Return and ⇧Return go to the next and the previous place.
 
-**To settle before the Linux version:** some desktops use Ctrl+Alt with an arrow, T or L themselves.
+## Other keys on Windows and Linux
+
+⌘ is Ctrl there, ⇧ is Shift and ⌥ is Alt. Ctrl with Alt is how many European keyboards write a sign, such as € or @, so no command asks for the two together (2026-12-30). These are other keys than on a Mac:
+
+| Command | Windows and Linux | Mac |
+| --- | --- | --- |
+| Replace in Note | Ctrl+H | ⌥⌘F |
+| Paste the other way | Ctrl+Shift+V | ⇧⌥⌘V |
+| Code | Ctrl+Shift+C | ⌥⌘C |
+| Text, Title, Heading, Subheading | Ctrl+Shift+0, 1, 2, 3 | ⌥⌘0, 1, 2, 3 |
+| Numbered List, Bulleted List, Task List | Ctrl+Shift+7, 8, 9 | ⌥⌘N, ⌥⌘L, ⌥⌘T |
+| Two Pages | Ctrl+Shift+\ | ⌥⌘\ |
+| Go to the other page | F6 | ⌥⌘←, ⌥⌘→ |
+| Previous Note, Next Note | Alt+Up, Alt+Down | ⌥⌘↑, ⌥⌘↓ |
+| Next Tab, Previous Tab | Ctrl+Tab, Ctrl+Shift+Tab, and Ctrl+Shift+], [ | ⇧⌘], ⇧⌘[ |
+| Keyboard Shortcuts | Ctrl+Shift+/ | ⌥⌘/ |
+| Quick Note, from any program | Ctrl+Shift+Space | ⌃⇧Space |
+| Show in File Explorer, Code Block | In the menus only | ⌥⌘R, ⇧⌥⌘C |
+
+- On Windows, Alt shows the menus, and a letter with it opens one.
+- Ctrl+Tab goes from tab to tab, as everywhere there. On a Mac it goes through the parts of the window. Ctrl+1 goes to the list, and Tab goes on from it.
+- In Bookmarks in the writer's own order, and in the list of Folders, Alt with an arrow moves the row that has the keyboard.
+- Two can fail, and Settings can change them. Windows can take Ctrl+Shift+0 for changing the keyboard's language, where there is more than one. On a German keyboard Ctrl+Shift+7 is Ctrl+/, which shows the Markdown.
+- Another program may have Ctrl+Shift+Space already. notanib then says so.

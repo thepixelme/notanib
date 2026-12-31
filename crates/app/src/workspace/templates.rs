@@ -392,7 +392,7 @@ impl Workspace {
         // What is being read may still have it. The next look at the folder reads
         // them all again.
         self.reading_sheets = None;
-        format!("{name} is in the Trash.")
+        format!("{name} is in {}.", crate::commands::TRASH)
     }
 
     /// A file has another name or place.

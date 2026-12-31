@@ -50,8 +50,8 @@ const ALWAYS: &[(&str, &str)] = if cfg!(target_os = "macos") {
 } else {
     &[
         ("Go back, one step at a time", "Esc"),
-        ("Next part of the window", "Ctrl+Tab"),
-        ("Previous part of the window", "Ctrl+Shift+Tab"),
+        ("Out of the note, to the list", "Ctrl+1"),
+        ("Next, previous part of the window", "Tab, Shift+Tab"),
         ("Press what is chosen", "Enter"),
         ("Menu for the words", "Shift+F10"),
         ("Move a list item in, out", "Tab, Shift+Tab"),
@@ -170,8 +170,8 @@ impl Workspace {
 
     /// The system wouldn't give us the keys for Quick Note.
     #[cfg_attr(
-        not(target_os = "macos"),
-        expect(dead_code, reason = "only a Mac has it yet")
+        not(any(target_os = "macos", windows)),
+        expect(dead_code, reason = "Linux doesn't ask for them yet")
     )]
     pub fn keys_taken(&mut self, keys: &str, cx: &mut Context<Self>) {
         let text = format!(

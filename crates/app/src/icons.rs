@@ -29,6 +29,13 @@ macro_rules! icon {
 }
 
 icon!(SIDEBAR, 16 x 14, "1.1", r#"<rect x="0.6" y="0.6" width="14.8" height="12.8" rx="0.8"/><path d="M6.3 0.6v12.8"/>"#);
+// The menus of a window without a menu bar, and the buttons Windows has at the
+// end of one, with the square ends they have everywhere there.
+icon!(MENU, 20 x 20, "1.3", r#"<path d="M3 5.500h14M3 10h14M3 14.500h14"/>"#);
+icon!(MINIMIZE, 10 x 10, "1", r#"<path stroke-linecap="butt" d="M0 5.500h10"/>"#);
+icon!(MAXIMIZE, 10 x 10, "1", r#"<rect x="0.5" y="0.5" width="9" height="9" rx="1"/>"#);
+icon!(RESTORE, 10 x 10, "1", r#"<rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path stroke-linecap="butt" stroke-linejoin="miter" d="M2.500 2.500V1.500a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/>"#);
+icon!(CLOSE, 10 x 10, "1", r#"<path stroke-linecap="butt" d="M0.500 0.500l9 9M9.500 0.500l-9 9"/>"#);
 icon!(SETTINGS, 16 x 16, "1.1", r#"<circle cx="8" cy="8" r="2.3"/><path d="M6.74 2.54L6.91 0.68L9.09 0.68L9.26 2.54L10.97 3.25L12.40 2.05L13.95 3.60L12.75 5.03L13.46 6.74L15.32 6.91L15.32 9.09L13.46 9.26L12.75 10.97L13.95 12.40L12.40 13.95L10.97 12.75L9.26 13.46L9.09 15.32L6.91 15.32L6.74 13.46L5.03 12.75L3.60 13.95L2.05 12.40L3.25 10.97L2.54 9.26L0.68 9.09L0.68 6.91L2.54 6.74L3.25 5.03L2.05 3.60L3.60 2.05L5.03 3.25z"/>"#);
 icon!(SEARCH, 16 x 16, "1.2", r#"<circle cx="6.5" cy="6.5" r="5.9"/><path d="M10.8 10.8L15.3 15.4"/>"#);
 // Two arrows that meet, as systems have it for leaving the full screen.
@@ -99,8 +106,8 @@ pub const RIBBON: Icon = Icon {
 /// The nib, for the menu bar. Its slit is over two pixels wide there, or it
 /// would be lost.
 #[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only a Mac has it yet")
+    not(any(target_os = "macos", windows)),
+    expect(dead_code, reason = "Linux has no place for it yet")
 )]
 pub const MENU_BAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M9 .3C9.600 4.200 14.700 6.500 14.700 10.900c0 2.700-1.500 3.900-1.900 6.800H5.200C4.800 14.800 3.300 13.600 3.300 10.900 3.300 6.500 8.400 4.200 9 .3zM8.350 4.800v4.700a1.900 1.900 0 1 0 1.300 0V4.800z"/></svg>"#;
 

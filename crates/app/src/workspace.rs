@@ -52,6 +52,7 @@ mod found;
 mod keeping;
 mod keys_page;
 mod links;
+mod menu_bar;
 mod moves;
 mod options;
 mod order;
@@ -128,6 +129,8 @@ actions!(
         TwoPages,
         LeftPage,
         RightPage,
+        /// The one that isn't written in.
+        OtherPage,
         OpenRowBeside,
         Find,
         FindNext,
@@ -444,6 +447,7 @@ pub struct Workspace {
     /// arrow keys are in it.
     tools: Option<Option<usize>>,
     context: context_menu::ContextMenus,
+    window_menus: menu_bar::WindowMenus,
     links: links::Links,
     /// Version History, while it is open, and what stays of it.
     versions: Option<versions::Versions>,
@@ -598,6 +602,7 @@ impl Workspace {
             cx.observe_window_appearance(window, |this, window, cx| this.look_again(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.folders.active = window.is_window_active();
+                this.came_forward(this.folders.active, cx);
                 if this.folders.active {
                     this.look_again(window, cx);
                     this.reload_settings(window, cx);
@@ -655,6 +660,7 @@ impl Workspace {
             menu_shut: None,
             tools: None,
             context: context_menu::ContextMenus::default(),
+            window_menus: menu_bar::WindowMenus::default(),
             links: links::Links::default(),
             versions: None,
             shelf: versions::Shelf::new(cx),
@@ -1917,6 +1923,7 @@ impl Workspace {
             Ok(settings) => {
                 self.settings = settings;
                 self.keeper.set_keep(self.settings.keeping());
+                self.follow_ready(cx);
                 self.over(About::Settings);
                 self.set_type(window, cx);
             }
@@ -2318,6 +2325,7 @@ impl Render for Workspace {
         } else {
             Self::page_keys(el.key_context("Workspace").aria_label("notanib"), cx)
         };
+        let el = el.when(menu_bar::HERE, |el| Self::follow_alt(el, cx));
         let over = self.finder.as_ref().filter(|_| !self.is_picking());
         let finder = over.map(|open| open.finder.clone());
         let finder = self.finders.follow(finder, motion::PANEL, window, cx);
@@ -2525,6 +2533,9 @@ impl Workspace {
             .on_action(
                 cx.listener(|this, _: &RightPage, window, cx| this.go_to_side(1, window, cx)),
             )
+            .on_action(cx.listener(|this, _: &OtherPage, window, cx| {
+                this.go_to_side(1 - this.state.open.at(), window, cx);
+            }))
             .on_action(cx.listener(Self::open_row_beside))
             .on_action(cx.listener(Self::do_for_note))
             .on_action(cx.listener(Self::find_in_note))
@@ -2969,6 +2980,9 @@ mod columns_tests;
 #[cfg(test)]
 #[path = "workspace/context_menu_tests.rs"]
 mod context_menu_tests;
+#[cfg(test)]
+#[path = "workspace/menu_bar_tests.rs"]
+mod menu_bar_tests;
 #[cfg(test)]
 mod statistics_tests;
 #[cfg(test)]

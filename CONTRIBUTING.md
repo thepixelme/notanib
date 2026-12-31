@@ -7,7 +7,7 @@ Thank you for helping. notanib is small on purpose, so for anything beyond a fix
 Install Rust 1.101 or later. `rustup` picks the rest up.
 
 - **macOS:** Xcode.
-- **Windows and Linux:** not tried yet. GPUI needs the Windows SDK there, or the Wayland, X11 and font development packages on Linux. If you get it running, please send what you had to install.
+- **Windows and Linux:** it builds on both. GPUI needs the Windows SDK there, or the Wayland, X11 and font development packages on Linux. If you get it running, please send what you had to install.
 
 ```sh
 NOTANIB_HOME=/tmp/notanib cargo run -- path/to/sample/notes

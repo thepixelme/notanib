@@ -1055,9 +1055,9 @@ impl Workspace {
                     }
                 })));
                 let says = if *trash {
-                    "This note is in the Trash."
+                    format!("This note is in {}.", crate::commands::TRASH)
                 } else {
-                    "This note no longer exists."
+                    "This note no longer exists.".to_owned()
                 };
                 (says.into(), GONE_WIDE)
             }

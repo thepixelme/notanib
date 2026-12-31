@@ -23,8 +23,21 @@ const WIDTH: f32 = 806.;
 const GAP: f32 = 14.;
 /// The narrowest one, with the longest name of ours and its tick.
 const CARD: f32 = 150.;
-/// Ours, and typefaces for long reading that come with a Mac and have every
-/// Vietnamese letter. The rest of what is installed comes after them.
+/// Ours, and typefaces for long reading that come with the system and have every
+/// Vietnamese letter. The rest of what is installed comes after them. The Georgia
+/// of Windows doesn't have them all.
+#[cfg(windows)]
+const FONTS: [&str; 8] = [
+    crate::fonts::WRITING,
+    "Cambria",
+    "Constantia",
+    "Palatino Linotype",
+    "Times New Roman",
+    "Calibri",
+    "Segoe UI",
+    "Verdana",
+];
+#[cfg(not(windows))]
 const FONTS: [&str; 8] = [
     crate::fonts::WRITING,
     "Georgia",
@@ -266,7 +279,22 @@ impl Workspace {
         }
         self.settings = settings;
         self.keeper.set_keep(self.settings.keeping());
+        self.follow_ready(cx);
         self.set_type(window, cx);
+    }
+
+    /// notanib waits beside the clock, or no longer.
+    pub(super) fn follow_ready(&self, _cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            let on = self.settings.keep_quick_note_ready;
+            _cx.defer(move |cx| crate::ready::wait_or_not(on, cx));
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn keep_quick_note_ready(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_settings(window, cx, |settings| settings.keep_quick_note_ready = on);
     }
 
     /// The size of the writing now. ⌘+ and ⌘- are in it.
@@ -352,7 +380,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // Opening when the Mac starts, which the system looks after.
+    // Opening when the computer starts, which the system looks after.
 
     fn opens_at_login(&self) -> bool {
         matches!(self.at_login, AtLogin::Opens | AtLogin::Blocked)
@@ -387,8 +415,13 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 this.at_login = now;
                 if this.opens_at_login() != opens && now != AtLogin::Unknown {
-                    let text = "Your Mac didn\u{2019}t let notanib change that. You can change it in \
-                                System Settings, under Login Items.";
+                    let text = if cfg!(windows) {
+                        "Windows didn\u{2019}t let notanib change that. You can change it in \
+                         Settings, under Apps, Startup."
+                    } else {
+                        "Your Mac didn\u{2019}t let notanib change that. You can change it in \
+                         System Settings, under Login Items."
+                    };
                     this.message = Some((About::Settings, text.into()));
                 }
                 cx.notify();
@@ -998,15 +1031,24 @@ impl Workspace {
             Kind::Templates => el.child(self.templates_page(width, &options, theme, cx)),
             Kind::Versions => el.child(self.versions_page(width, &options, theme, cx)),
             Kind::Shortcuts => el.child(self.keys_of(width, theme, window, cx)),
-            Kind::General => el.child(self.card(
-                width,
-                theme,
-                vec![
-                    self.login_row(theme, cx),
+            Kind::General => {
+                let dates = [
                     self.date_row(&options, theme, cx),
                     self.number_row(&options, theme, cx),
-                ],
-            )),
+                ];
+                #[cfg(not(windows))]
+                let el = {
+                    let rows = [self.login_row(theme, cx)].into_iter().chain(dates);
+                    el.child(self.card(width, theme, rows.collect()))
+                };
+                #[cfg(windows)]
+                let el = {
+                    let opens = vec![self.login_row(theme, cx), self.ready_row(theme, cx)];
+                    el.child(self.card(width, theme, opens))
+                        .child(self.card(width, theme, dates.into()).mt(px(26.)))
+                };
+                el
+            }
         }
     }
 
@@ -1208,10 +1250,24 @@ impl Workspace {
     }
 
     fn login_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        const NAME: &str = "Open when your Mac starts";
+        const NAME: &str = if cfg!(windows) {
+            "Open when Windows starts"
+        } else {
+            "Open when your Mac starts"
+        };
+        /// Where the system has it in its own settings.
+        const THERE: &str = if cfg!(windows) {
+            "Open Startup Apps"
+        } else {
+            "Open Login Items"
+        };
         let says = match self.at_login {
             AtLogin::Unknown => "This needs macOS 13 or later.",
+            AtLogin::Blocked if cfg!(windows) => {
+                "Windows is stopping this. Allow notanib under Startup Apps."
+            }
             AtLogin::Blocked => "Your Mac is stopping this. Allow notanib under Login Items.",
+            _ if cfg!(windows) => "Quick Note is ready at once.",
             _ => "The menu bar and Quick Note are ready at once.",
         };
         let says = small(says, theme);
@@ -1228,14 +1284,26 @@ impl Workspace {
         }));
         let blocked = self.at_login == AtLogin::Blocked;
         let allow = blocked.then(|| {
-            quiet_button("login-items", "Open Login Items", theme)
-                .child("Open Login Items")
+            quiet_button("login-items", THERE, theme)
+                .child(THERE)
                 .on_click(|_, _, _| at_login::show_system_settings())
         });
         let allow = allow.map(|el| appearing("allow", motion::NOTICE, el));
         let both = div().flex().flex_none().items_center().gap(px(8.));
         let both = both.children(allow).child(set).into_any_element();
         line(NAME, Some(says), Some(both)).into_any_element()
+    }
+
+    #[cfg(windows)]
+    fn ready_row(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        const NAME: &str = "Keep Quick Note ready";
+        let on = self.settings.keep_quick_note_ready;
+        let set = switch("keep-ready", NAME, on, theme).on_click(
+            cx.listener(move |this, _, window, cx| this.keep_quick_note_ready(!on, window, cx)),
+        );
+        let says = "After you close the window, notanib waits beside the clock.";
+        let set = set.into_any_element();
+        line(NAME, Some(small(says, theme)), Some(set)).into_any_element()
     }
 
     /// What the foot of the page says about a note. Any of them, or none.
@@ -1697,13 +1765,15 @@ mod tests {
 
     #[test]
     fn the_fonts_are_ours_first_and_then_the_rest() {
-        let installed = ["Zapfino", ".Hidden", "Georgia", "arial", "Baskerville"];
+        let two = if cfg!(windows) {
+            ["Cambria", "Verdana"]
+        } else {
+            ["Georgia", "Baskerville"]
+        };
+        let installed = ["Zapfino", ".Hidden", two[1], "arial", two[0]];
         let installed: Vec<_> = installed.map(str::to_owned).into();
         let (names, ours) = fonts(installed.clone(), "Gone Font");
-        assert_eq!(
-            names,
-            ["Georgia", "Baskerville", "arial", "Gone Font", "Zapfino"]
-        );
+        assert_eq!(names, [two[0], two[1], "arial", "Gone Font", "Zapfino"]);
         assert_eq!(ours, 2);
         assert_eq!(fonts(installed, "arial").0.len(), 4);
     }

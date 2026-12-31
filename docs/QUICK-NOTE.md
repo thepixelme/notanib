@@ -1,6 +1,6 @@
 # Quick Note
 
-⌃⇧Space, in any program, brings a small card for what can't wait. notanib's window needn't be open.
+⌃⇧Space, in any program (Ctrl+Shift+Space on Windows), brings a small card for what can't wait. notanib's window needn't be open.
 
 - ⌘↩ or *Save* saves it. With *Return* chosen in **Settings, Editing**, Return saves it and ⌘↩ starts a new line. ⇧↩ always starts one. A Return that ends a word of an input method never saves.
 - Esc puts it away, and so does going on with something else.
@@ -29,6 +29,16 @@ If the nib can't be put there, closing the window ends the app. notanib never ru
 
 At rest it does nothing at all: the system calls it when the shortcut or the menu is pressed.
 
+## Beside the clock, on Windows
+
+There the nib is beside the clock, or behind the small arrow there: Windows decides, and the owner of the computer can drag it out. A press opens notanib. A right-click has *Quick Note*, *Open notanib*, *Settings* and *Exit*. The first time the window is closed a Windows notice says that notanib is still there, once, and can turn it off.
+
+*Keep Quick Note ready*, in **Settings, General**, is on to begin with (the owner, 2026-12-30). With it off, closing the window ends notanib. *Exit* and Ctrl+Q always end it, once everything is saved. If the nib can't be put there, closing the window ends it too.
+
+*Open when Windows starts*, beside it, starts notanib with its window, as on a Mac. It is Windows' own list of programs, so it can be switched off in Windows' settings as well, and notanib then says so.
+
+`ready/windows.rs` and `at_login.rs` ask Windows themselves, without a new library.
+
 ## The shortcut
 
 It can be changed in **Settings, Shortcuts**, under *Quick Note*. If another program has the same keys and won't share them, notanib says so.
@@ -47,4 +57,4 @@ Checked on 2026-12-29 against the system shortcuts of macOS 27, the keys of its 
 
 ## Not yet
 
-Windows and Linux: there a Quick Note opens from inside the app only, and the app ends with its window. Opening notanib when the computer starts isn't built either.
+Linux: there a Quick Note opens from inside the app only, and the app ends with its window. Opening notanib when the computer starts isn't built either.

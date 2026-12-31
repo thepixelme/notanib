@@ -185,8 +185,8 @@ impl Keys {
 
     /// What is held down and the key itself, for what isn't GPUI.
     #[cfg_attr(
-        not(target_os = "macos"),
-        expect(dead_code, reason = "only a Mac has it yet")
+        not(any(target_os = "macos", windows)),
+        expect(dead_code, reason = "Linux has nothing for it yet")
     )]
     pub fn parts(&self) -> (Modifiers, &str) {
         (self.modifiers, &self.key)
@@ -232,7 +232,10 @@ impl Keys {
             return Some(format!("{shown} belongs to your Mac."));
         }
         // Without one of these a key writes something, in one language or another.
-        if !(held.platform || held.control || is_function_key(&self.key)) {
+        // Off a Mac, Alt with an arrow doesn't, and two commands have it.
+        let arrow = matches!(&*self.key, "up" | "down" | "left" | "right");
+        let writes = !(held.platform || held.control || !MAC && held.alt && arrow);
+        if writes && !is_function_key(&self.key) {
             let with = if MAC { "\u{2318} or \u{2303}" } else { "Ctrl" };
             return Some(format!("A shortcut needs {with}, so that it isn't typed."));
         }
@@ -438,6 +441,11 @@ fn never(keys: &Keys) -> Option<String> {
     if let Some(command) = fixed.next() {
         let name = command.name(Pasting::default());
         return Some(format!("{} is always for {name}.", keys.shown()));
+    }
+    // The list moves a note with the keys that go to the next one elsewhere. It
+    // has the arrows alone for that.
+    if commands::all().any(|command| original(command).any(|own| own == *keys)) {
+        return None;
     }
     let mut others = keys::fixed().into_iter();
     others

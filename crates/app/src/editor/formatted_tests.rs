@@ -310,11 +310,11 @@ fn copies_words_and_keeps_their_style_here(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(&key("v"));
     assert_eq!(editor.shown(cx), "a **bold** word\na bold word|");
     cx.simulate_keystrokes(&key("z"));
-    cx.simulate_keystrokes(&key("alt-shift-v"));
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-shift-v"));
     assert_eq!(editor.shown(cx), "a **bold** word\na **bold** word|");
     cx.simulate_keystrokes(&key("z"));
     cx.update(|_, cx| cx.set_global(crate::config::Pasting::MatchStyle));
-    cx.simulate_keystrokes(&key("alt-shift-v"));
+    cx.simulate_keystrokes(&crate::keys::here("cmd-alt-shift-v"));
     assert_eq!(editor.shown(cx), "a **bold** word\na bold word|");
     cx.simulate_keystrokes(&key("z"));
     cx.simulate_keystrokes(&key("v"));

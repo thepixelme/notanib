@@ -489,6 +489,17 @@ Since Phase 6, one set of thin outlines drawn for notanib (`icons.rs`), in the s
 
 Each system's own shortcuts, menus, dialogs, window buttons, scroll feel, input methods and trash. When a system's habit and our preference differ, the system wins.
 
+### On Windows
+
+Chosen by the owner from mock-ups on 2026-12-30: *One button*, and *Yes, stay ready*. What isn't said here is as on a Mac. `cfg!(windows)` keeps it from the others.
+
+- **One top row,** 48 high, with Windows' own places for minimize, maximize and close, each 46 wide. The rest of the row moves the window, and Windows does what it does with any: snapping, its menu, a double-click. While another window is in front the row is paler. In Focus only the way out and the three buttons are there.
+- **Three lines at the left unfold into the menus,** in their place in the row: File, Edit, Format, Insert, View, Go, Help. Alt does the same, and underlines the letters. The arrows go through them, and a letter does what it is under. When nothing in them is chosen any more, the signs are back.
+- **They fit the smallest window,** 420 wide, with narrower gaps and without the signs at the right. Below 470 the gear isn't in the row either: Settings is in File.
+- **Windows' words:** *Open when Windows starts*, File Explorer, Recycle Bin, Exit, "this PC". Its own windows for folders and saving.
+- **The writing fonts offered first** come with Windows and have every Vietnamese letter. Its Georgia lacks 93 of them, so it is only in the rest of the list.
+- **[Waiting beside the clock](QUICK-NOTE.md#beside-the-clock-on-windows)** after the window is closed.
+
 ## What we looked at
 
 On 2026-12-28, one Mobbin search of note and document editors, among them Craft, Notion, Evernote, Matter and Fabric. We took principles only. Those that read best give the page one narrow column, a clear step between heading and text, and a list quieter than the page. The common costs are floating toolbars, several sidebars and prompts inside the text. notanib has none of these and should keep it that way.

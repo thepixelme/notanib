@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-const TEMPLATE: &str = "\
+macro_rules! template {
+    ($($more:literal)?) => {
+        concat!(
+            "\
 # notanib settings. The settings screen in the app changes them here.
 # By hand: remove the # in front of a line. It applies when you come back.
 
@@ -56,7 +59,22 @@ const TEMPLATE: &str = "\
 # How long versions are kept, from the day the words were replaced or deleted:
 # \"month\", \"half-year\", \"year\" or \"forever\".
 # keep-versions = \"year\"
-";
+"
+            $(, $more)?
+        )
+    };
+}
+
+#[cfg(not(windows))]
+const TEMPLATE: &str = template!();
+#[cfg(windows)]
+const TEMPLATE: &str = template!(
+    "
+# Whether notanib waits beside the clock once its window is closed, so that a
+# Quick Note can be had in any program.
+# keep-quick-note-ready = true
+"
+);
 
 /// A line in the file that means nothing here is left as it is. It may be from an
 /// older notanib, or a newer one.
@@ -78,6 +96,9 @@ pub struct Settings {
     pub version_history: bool,
     #[serde(deserialize_with = "keep")]
     pub keep_versions: Keep,
+    /// Whether notanib waits beside the clock once its window is closed. Only
+    /// Windows asks: a Mac's programs all stay.
+    pub keep_quick_note_ready: bool,
 }
 
 fn keep<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Keep, D::Error> {
@@ -257,6 +278,7 @@ impl Default for Settings {
             quick_note_save: QuickNoteSave::default(),
             version_history: true,
             keep_versions: Keep::default(),
+            keep_quick_note_ready: true,
         }
     }
 }
@@ -315,9 +337,11 @@ impl Settings {
         }
     }
 
-    fn lines(&self) -> [(&'static str, String); 13] {
+    fn lines(&self) -> Vec<(&'static str, String)> {
         let quoted = |text: &String| toml::Value::from(text.as_str()).to_string();
-        [
+        let ready = self.keep_quick_note_ready.to_string();
+        let ready = cfg!(windows).then_some(("keep-quick-note-ready", ready));
+        let lines = [
             ("font-family", quoted(&self.font_family)),
             ("font-size", self.font_size.to_string()),
             ("line-height", self.line_height.to_string()),
@@ -340,7 +364,8 @@ impl Settings {
                 "keep-versions",
                 quoted(&self.keep_versions.key().to_owned()),
             ),
-        ]
+        ];
+        lines.into_iter().chain(ready).collect()
     }
 }
 
@@ -707,6 +732,9 @@ pub struct State {
     /// The same for the tabs of each page, since a note can be on both.
     pub page_places: [Vec<Place>; 2],
     pub export: ExportChoices,
+    /// Windows has said once that notanib is still there without its window.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub told_of_clock: bool,
 }
 
 impl State {
@@ -829,7 +857,7 @@ impl State {
         self.places.truncate(PLACES);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, windows))]
     pub fn save(&self, paths: &Paths) -> io::Result<()> {
         write(&paths.state, &self.text()?)
     }
@@ -963,7 +991,10 @@ mod tests {
             .filter(|line| line.contains(" = "))
             .map(|line| line.trim_start_matches("# ").to_owned() + "\n")
             .collect();
-        assert_eq!(uncommented.lines().count(), 13);
+        assert_eq!(
+            uncommented.lines().count(),
+            Settings::default().lines().len()
+        );
         Settings::parse(&uncommented).unwrap();
     }
 

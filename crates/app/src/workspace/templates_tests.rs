@@ -194,7 +194,7 @@ async fn a_template_that_goes_or_is_renamed_is_followed(cx: &mut TestAppContext)
         this.template_thrown(&trip)
     });
     cx.run_until_parked();
-    assert_eq!(told, "Trip is in the Trash.");
+    assert_eq!(told, format!("Trip is in {}.", crate::commands::TRASH));
     assert_eq!(sheets(&desk, cx), ["Morning"]);
     let path = desk.path("Templates/Morning.md");
     desk.workspace.update_in(cx, |this, window, cx| {

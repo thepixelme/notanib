@@ -6,15 +6,33 @@ use crate::editor::Page;
 use crate::icons::{self, RIBBON_HEIGHT, RIBBON_WIDTH, icon};
 use crate::motion::{Moving, between};
 use gpui::{
-    AnyView, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas,
+    AnyView, CursorStyle, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    WindowControlArea, canvas,
 };
 
-pub(super) const HEIGHT: f32 = 50.;
+pub(super) const HEIGHT: f32 = if cfg!(windows) { 48. } else { 50. };
 /// How high a sign is to press.
 pub(super) const PRESS: f32 = 30.;
+/// The same in this row, which Windows has a little higher.
+const PRESS_HERE: f32 = if cfg!(windows) { 32. } else { PRESS };
 /// Clear of the window's own buttons.
-const LEFT: f32 = if cfg!(target_os = "macos") { 93. } else { 23. };
-const RIGHT: f32 = 18.5;
+const LEFT: f32 = if cfg!(target_os = "macos") {
+    93.
+} else if cfg!(windows) {
+    17.
+} else {
+    23.
+};
+/// Where the first sign is pressed.
+pub(super) const START: f32 = LEFT - 8.;
+/// On Windows the row has the window's buttons at its end, and they are ours to
+/// draw.
+const BUTTON: f32 = 46.;
+pub(super) const BUTTONS: f32 = if cfg!(windows) { 3. * BUTTON } else { 0. };
+/// From the last sign to them, or to the edge.
+const END: f32 = if cfg!(windows) { 10. } else { 18.5 - 8. };
+/// From the top of the row to a sign.
+const DOWN: f32 = (HEIGHT - 1. - PRESS_HERE) / 2.;
 /// How far an arrow key moves the edge of the list.
 const EDGE_STEP: f32 = 20.;
 /// From the edge of the list to the ribbon: as far as the dates in the list
@@ -51,8 +69,29 @@ impl Workspace {
         // Without the list, the way to the settings that is under it is up here.
         let gear = (!open || !self.list_is_out()).then_some(());
         let gear = self.gears.follow(gear, motion::SEARCH, window, cx);
+        // On Windows the names of the menus take the place of the signs. In Focus
+        // there are neither.
+        let named = self.window_menus.is_open();
+        let tight = self.words_are_tight(window);
+        // Settings is in the menus there too.
+        let small = cfg!(windows) && window.viewport_size().width < px(SMALL);
+        let words = (menu_bar::HERE && not_quiet > 0.).then(|| {
+            let words = self.words(theme, window, cx);
+            let words = div().occlude().opacity(not_quiet).child(words);
+            // The gap to the next sign.
+            words.mr(px(if named { 0. } else { 3. }))
+        });
+        let (line, soft) = if cfg!(windows) {
+            let line = theme.line.opacity(1. - self.now.quiet);
+            (line, blend(theme.ink, theme.soft, self.now.quiet))
+        } else {
+            (theme.line, theme.ink)
+        };
+        // Another window is in front.
+        let behind = cfg!(windows) && !window.is_window_active();
         div()
             .id("title-bar")
+            .when(behind, |el| el.opacity(BEHIND))
             .relative()
             .flex()
             .flex_none()
@@ -60,22 +99,26 @@ impl Workspace {
             .justify_between()
             .w_full()
             .h(px(HEIGHT))
-            .pl(px(LEFT - 8.))
-            .pr(px(RIGHT - 8.))
+            .pl(px(START))
+            .when(!cfg!(windows), |el| el.pr(px(END)))
             .border_b_1()
-            .border_color(theme.line)
+            .border_color(line)
             .font(Typography::get(cx).text)
             .text_size(px(16.))
             .line_height(px(24.))
             .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
                 // The page keeps the keyboard.
                 window.prevent_default();
-                if event.click_count == 2 {
+                if cfg!(windows) {
+                    // Windows does it all itself, where it is told to. See `ground`.
+                } else if event.click_count == 2 {
                     window.titlebar_double_click();
                 } else {
                     window.start_window_move();
                 }
             })
+            .when(cfg!(windows), |el| el.child(ground()))
+            .children(words)
             .child(unless(
                 !settings,
                 div()
@@ -84,14 +127,15 @@ impl Workspace {
                     .items_center()
                     .gap(px(3.))
                     .opacity(loud)
-                    .when(open && loud > 0., |el| {
+                    .when(cfg!(windows) && loud > 0., |el| el.occlude())
+                    .when(open && loud > 0. && !named, |el| {
                         let says = if self.list_shown() {
                             "Hide the notes"
                         } else {
                             "Show the notes"
                         };
                         el.child(
-                            press("sidebar-button", says, theme)
+                            in_row(press("sidebar-button", says, theme))
                                 .tooltip(tip_for(says, ToggleSidebar, theme))
                                 .child(icon(&icons::SIDEBAR, theme.ink))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -99,12 +143,12 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .when(self.note.is_some() && loud > 0., |el| {
+                    .when(self.note.is_some() && loud > 0. && !named, |el| {
                         el.child(self.pages_button(theme, cx))
                     })
-                    .when(loud > 0., |el| {
+                    .when(loud > 0. && !named && !small, |el| {
                         el.children(gear.map(|((), part, live)| {
-                            let gear = press("settings-button", "Settings", theme)
+                            let gear = in_row(press("settings-button", "Settings", theme))
                                 .tooltip(tip_for("Settings", OpenSettings, theme))
                                 .child(icon(&icons::SETTINGS, theme.ink))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -123,16 +167,18 @@ impl Workspace {
                 !settings,
                 div()
                     .id("tools")
+                    .when(cfg!(windows), |el| el.ml_auto().pr(px(END)))
+                    .when(cfg!(windows) && loud > 0. && !tight, |el| el.occlude())
                     .flex()
                     .items_center()
                     .gap(px(3.))
                     .opacity(loud)
-                    .when(self.note.is_some() && loud > 0., |el| {
+                    .when(self.note.is_some() && loud > 0. && !tight, |el| {
                         el.child(self.outline_button(theme, cx))
                     })
-                    .when(open && loud > 0., |el| {
+                    .when(open && loud > 0. && !tight, |el| {
                         el.child(
-                            press("format-button", "Formatting", theme)
+                            in_row(press("format-button", "Formatting", theme))
                                 .tooltip(tip_for("Formatting", ToggleFormatBar, theme))
                                 .aria_toggled(bar_shown.into())
                                 .child("Aa")
@@ -141,7 +187,7 @@ impl Workspace {
                                 })),
                         )
                         .child(
-                            press("focus-button", "Focus", theme)
+                            in_row(press("focus-button", "Focus", theme))
                                 .tooltip(tip_for("Focus", ToggleFocus, theme))
                                 .child("Focus")
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -150,31 +196,39 @@ impl Workspace {
                         )
                     }),
             ))
+            .when(cfg!(windows), |el| {
+                el.child(buttons(theme, soft, window, cx))
+            })
             .when(done > 0. || settings, |el| {
                 let screen = self.screen.as_ref().or(self.screen_left.as_ref());
                 let export = screen.is_some_and(|screen| screen.export.is_some());
                 // Where the way in was, when that was up here.
-                let was_here = !export && !(open && self.list_is_out());
+                let was_here = !export && !(open && self.list_is_out()) && !named;
                 let el = el.when(was_here, |el| {
                     // After the signs that were before it, and a gap after each.
                     let sign = |shown: bool, width: f32| match shown {
                         true => width + 12. + 3.,
                         false => 0.,
                     };
-                    let before = sign(open, icons::SIDEBAR.width)
-                        + sign(self.note.is_some(), icons::BOOK.width);
+                    let before = if cfg!(windows) {
+                        // The menus stay there, and all of them are as wide.
+                        if small { 37. } else { 3. * 37. }
+                    } else {
+                        sign(open, icons::SIDEBAR.width)
+                            + sign(self.note.is_some(), icons::BOOK.width)
+                    };
                     el.child(
                         div()
                             .id("way-back-to-notes")
                             .absolute()
-                            .top(px((HEIGHT - 1. - PRESS) / 2.))
-                            .left(px(LEFT - 8. + before))
+                            .top(px(DOWN))
+                            .left(px(START + before))
                             .opacity(done)
                             .child(unless(settings, Self::to_notes(theme, cx))),
                     )
                 });
                 let says = if export { "Cancel" } else { "Done" };
-                let button = press("done", says, theme)
+                let button = in_row(press("done", says, theme))
                     .tooltip(tip(says, "Esc".into(), theme))
                     // Readable whatever font the writer tries.
                     .font_family(crate::fonts::here(crate::fonts::WRITING))
@@ -186,8 +240,9 @@ impl Workspace {
                     div()
                         .id("way-back")
                         .absolute()
-                        .top(px((HEIGHT - 1. - PRESS) / 2.))
-                        .right(px(RIGHT - 8.))
+                        .top(px(DOWN))
+                        .right(px(BUTTONS + END))
+                        .when(cfg!(windows), |el| el.occlude())
                         .opacity(done)
                         .child(unless(settings, button)),
                 )
@@ -198,12 +253,13 @@ impl Workspace {
                     div()
                         .id("way-out")
                         .absolute()
-                        .top(px((HEIGHT - 1. - PRESS) / 2.))
-                        .right(px(RIGHT - 8.))
+                        .top(px(DOWN))
+                        .right(px(BUTTONS + END))
+                        .when(cfg!(windows), |el| el.occlude())
                         .opacity(way_out)
                         .child(unless(
                             !settings,
-                            press("focus-button", "Exit Focus", theme)
+                            in_row(press("focus-button", "Exit Focus", theme))
                                 .tooltip(tip("Exit Focus", "Esc".into(), theme))
                                 .child(icon(&icons::LEAVE, theme.ink))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -217,7 +273,7 @@ impl Workspace {
     /// A book lies open with two pages.
     fn pages_button(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let two = self.state.open.is_two() || self.is_picking();
-        press("pages-button", "Two pages", theme)
+        in_row(press("pages-button", "Two pages", theme))
             .tooltip(tip_for("Two pages", TwoPages, theme))
             .aria_toggled(two.into())
             .child(icon(&icons::BOOK, theme.ink))
@@ -618,6 +674,95 @@ pub(super) fn tip_for(
         let keys = shortcuts::hint(&action, cx);
         tip(says, keys, theme)(window, cx)
     }
+}
+
+/// How strong the row is while another window is in front, as in every program
+/// on Windows.
+const BEHIND: f32 = 0.65;
+/// Below this there is no room for the gear on Windows.
+const SMALL: f32 = 470.;
+/// What Windows has under the pointer on the button that closes.
+const CLOSES: u32 = 0xc42b1c;
+
+/// The room a sign takes in the row at the top.
+pub(super) fn in_row(el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    if !cfg!(windows) {
+        return el;
+    }
+    el.h(px(PRESS_HERE))
+        .min_w(px(34.))
+        .px(px(7.))
+        .justify_center()
+}
+
+/// Where nothing else is, the row is the window's title bar to Windows. It then
+/// moves the window, fills the screen, and has the window's own menu.
+fn ground() -> impl IntoElement {
+    let el = div().absolute().top_0().left_0().size_full();
+    el.window_control_area(WindowControlArea::Drag)
+}
+
+/// The three buttons of the window. Windows presses them itself, and shows the
+/// ways to arrange windows over the middle one. Over the full screen it does
+/// neither, so there they are ours.
+fn buttons(
+    theme: Theme,
+    color: Hsla,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let full = window.is_fullscreen();
+    let large = full || window.is_maximized();
+    let (size, says) = if large {
+        (&icons::RESTORE, "Restore")
+    } else {
+        (&icons::MAXIMIZE, "Maximize")
+    };
+    let button = |id: &'static str, says: &'static str, area, sign: &icons::Icon| {
+        let closes = area == WindowControlArea::Close;
+        let (under, over) = if closes {
+            (gpui::rgb(CLOSES).into(), gpui::white())
+        } else {
+            (theme.hover, color)
+        };
+        div()
+            .id(id)
+            .group(id)
+            .role(Role::Button)
+            .aria_label(says)
+            .occlude()
+            .window_control_area(area)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(px(BUTTON))
+            .h_full()
+            .hover(move |el| el.bg(under))
+            .child(icon(sign, color).group_hover(id, move |el| el.text_color(over)))
+    };
+    let pressed = |el: gpui::Stateful<gpui::Div>, action: fn() -> Box<dyn Action>| {
+        el.when(full, |el| {
+            el.on_click(cx.listener(move |_, _, window, cx| {
+                window.dispatch_action(action(), cx);
+            }))
+        })
+    };
+    let minimize = button(
+        "minimize",
+        "Minimize",
+        WindowControlArea::Min,
+        &icons::MINIMIZE,
+    );
+    let maximize = button("maximize", says, WindowControlArea::Max, size);
+    let close = button("close", "Close", WindowControlArea::Close, &icons::CLOSE);
+    div()
+        .flex()
+        .flex_none()
+        .h_full()
+        .child(pressed(minimize, || Box::new(keys::Minimize)))
+        .child(pressed(maximize, || Box::new(keys::EnterFullScreen)))
+        .child(pressed(close, || Box::new(keys::CloseWindow)))
 }
 
 /// A sign or a word that can be pressed, with room around it for a finger. It

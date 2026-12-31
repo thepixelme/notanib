@@ -20,7 +20,7 @@ The last four had other names until Phase 6: European Atelier, Japanese Statione
 
 Adding never replaces a file: a second theme with the same name gets a number. The folder is `themes`, beside [the settings file](ARCHITECTURE.md#where-things-are-kept).
 
-The menu isn't drawn on Windows or Linux yet. There, a theme is chosen in Settings or by *Switch Theme* in the search. This hasn't been tried there.
+On Windows the themes are in the View menu too. No menu is drawn on Linux yet. There, a theme is chosen in Settings or by *Switch Theme* in the search. This hasn't been tried there.
 
 ## Make one
 

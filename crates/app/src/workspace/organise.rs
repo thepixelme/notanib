@@ -3,7 +3,7 @@
 
 use super::title_bar::{tip, tip_for};
 use super::*;
-use crate::commands::{self, Command, Needs, Place};
+use crate::commands::{self, BIN, Command, Needs, Place};
 use crate::config::{Shown, View};
 use crate::ease::eased;
 use crate::editor::Undo;
@@ -394,20 +394,14 @@ impl Workspace {
         self.open_finder(kind, window, cx);
     }
 
-    /// The palette: everything that can be done now, by name.
-    pub(super) fn show_commands(
-        &mut self,
-        _: &ShowCommands,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let shortcuts = Shortcuts::get(cx);
+    /// Whether there is what a command needs.
+    pub(super) fn possible(&self, cx: &App) -> impl Fn(&Command) -> bool + use<'_> {
         let styles = self.note.as_ref().map(|note| note.editor.read(cx).styles());
         let link = self
             .note
             .as_ref()
             .is_some_and(|note| note.editor.read(cx).is_at_link());
-        let can = |command: &&Command| match command.needs {
+        move |command| match command.needs {
             Needs::Nothing => command.id != "settings" || self.screen.is_none(),
             Needs::Folder => self.has_folders(),
             Needs::Note => self.note.is_some(),
@@ -416,13 +410,26 @@ impl Workspace {
             Needs::Trashed => self.trashed.is_some(),
             Needs::Link => link,
             Needs::Back => self.can_go_back(),
-        };
+        }
+    }
+
+    /// The palette: everything that can be done now, by name.
+    pub(super) fn show_commands(
+        &mut self,
+        _: &ShowCommands,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shortcuts = Shortcuts::get(cx);
+        let can = self.possible(cx);
         let offer = |command: &'static Command| Offer {
             command,
             name: command.name(self.settings.paste),
             keys: shortcuts.shown(command.id),
         };
-        let offers = commands::for_palette().filter(can).map(offer).collect();
+        let offers = commands::for_palette().filter(|command| can(command));
+        let offers = offers.map(offer).collect();
+        drop(can);
         self.open_finder(Kind::Commands(offers), window, cx);
     }
 
@@ -1116,7 +1123,7 @@ impl Workspace {
                 // Words that are only in the recovery folder would be left behind,
                 // or thrown away without a choice.
                 if note.dirty(cx) || note.trouble.is_some() {
-                    note.aside = Some("It wasn't moved to the trash.".to_owned());
+                    note.aside = Some(format!("It wasn't moved to {BIN}."));
                     cx.notify();
                     return false;
                 }
@@ -1147,7 +1154,7 @@ impl Workspace {
 
     fn not_thrown(&mut self, error: &std::io::Error, cx: &mut Context<Self>) {
         let why = store::why(error);
-        self.say(format!("Couldn't move it to the trash: {why}"));
+        self.say(format!("Couldn't move it to {BIN}: {why}"));
         cx.notify();
     }
 
@@ -1168,7 +1175,7 @@ impl Workspace {
         let says = if template {
             self.template_thrown(&was)
         } else {
-            format!("\u{201c}{title}\u{201d} is in the trash.")
+            format!("\u{201c}{title}\u{201d} is in {BIN}.")
         };
         self.message = Some((About::Trash, says.into()));
         let marked = self.unmark(&was);
@@ -1272,7 +1279,7 @@ impl Workspace {
                     }
                     Err(error) => {
                         this.say(format!(
-                            "Couldn't put it back: {}. It is still in the trash",
+                            "Couldn't put it back: {}. It is still in {BIN}",
                             store::why(&error)
                         ));
                         this.trashed = Some(trashed);

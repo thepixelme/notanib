@@ -22,6 +22,8 @@ mod motion;
 mod open;
 mod print;
 mod ready;
+#[cfg(windows)]
+mod registry;
 mod roots;
 mod sheets;
 mod shortcuts;
@@ -62,7 +64,7 @@ fn main() {
 
     let app = gpui_platform::application()
         .with_assets(fonts::Assets)
-        // Until it is in the menu bar.
+        // Until it is in the menu bar, or beside the clock.
         .with_quit_mode(QuitMode::LastWindowClosed);
     // Opened again while it runs, from the Dock or the Finder.
     app.on_reopen(|cx| ready::open(None, cx));
@@ -246,9 +248,9 @@ fn window_options(state: &State, cx: &App) -> WindowOptions {
         window_min_size: Some(size(px(420.), px(320.))),
         titlebar: Some(TitlebarOptions {
             title: Some("notanib".into()),
-            // The paper runs to the top edge on a Mac. Elsewhere the system's
-            // own bar stays, with its buttons.
-            appears_transparent: cfg!(target_os = "macos"),
+            // The paper runs to the top edge on a Mac and on Windows. On Linux
+            // the system's own bar stays, with its buttons.
+            appears_transparent: cfg!(any(target_os = "macos", windows)),
             traffic_light_position: cfg!(target_os = "macos").then(|| point(px(19.), px(18.))),
         }),
         app_id: Some("com.notanib.notanib".into()),

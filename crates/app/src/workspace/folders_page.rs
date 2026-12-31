@@ -223,7 +223,7 @@ impl Workspace {
             let el = div()
                 .id("place")
                 .role(Role::Button)
-                .aria_label(format!("Show {name} in Finder"))
+                .aria_label(crate::commands::REVEAL.replacen("Show", &format!("Show {name}"), 1))
                 .tab_index(0)
                 .max_w_full()
                 .truncate()

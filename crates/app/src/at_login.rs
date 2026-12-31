@@ -17,11 +17,13 @@ pub enum AtLogin {
 pub use fake::*;
 #[cfg(all(target_os = "macos", not(test)))]
 pub use mac::*;
-#[cfg(not(any(target_os = "macos", test)))]
+#[cfg(not(any(target_os = "macos", windows, test)))]
 pub use nowhere::*;
+#[cfg(all(windows, not(test)))]
+pub use windows::*;
 
-/// Windows and Linux come later.
-#[cfg(not(any(target_os = "macos", test)))]
+/// Linux comes later.
+#[cfg(not(any(target_os = "macos", windows, test)))]
 mod nowhere {
     use super::AtLogin;
 
@@ -36,7 +38,57 @@ mod nowhere {
     pub fn show_system_settings() {}
 }
 
-/// Tests leave the Mac they run on as it is.
+/// Windows opens what is on its list, one line a program. Whoever switches it off
+/// in Task Manager or in Settings leaves the line, and a mark in another place.
+#[cfg(all(windows, not(test)))]
+mod windows {
+    use super::AtLogin;
+    use crate::registry;
+    use std::process::Command;
+
+    const LIST: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const MARKS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    const NAME: &str = "notanib";
+
+    pub fn now() -> AtLogin {
+        if registry::read(LIST, NAME).is_none() {
+            return AtLogin::Closed;
+        }
+        // An odd number is off.
+        let mark = registry::read(MARKS, NAME);
+        match mark.and_then(|mark| mark.first().copied()) {
+            Some(mark) if mark % 2 == 1 => AtLogin::Blocked,
+            _ => AtLogin::Opens,
+        }
+    }
+
+    pub fn set(opens: bool) -> AtLogin {
+        let done = if opens {
+            std::env::current_exe().and_then(|program| {
+                let line = format!("\"{}\"", program.display());
+                registry::write(LIST, NAME, &line)
+            })
+        } else {
+            registry::remove(LIST, NAME)
+        };
+        if let Err(error) = done {
+            log::warn!("Windows refused to change what opens at login: {error}");
+        }
+        now()
+    }
+
+    /// The page where Windows lists what opens at login.
+    pub fn show_system_settings() {
+        let page = Command::new("explorer")
+            .arg("ms-settings:startupapps")
+            .spawn();
+        if let Err(error) = page {
+            log::warn!("can't show the settings of Windows: {error}");
+        }
+    }
+}
+
+/// Tests leave the computer they run on as it is.
 #[cfg(test)]
 pub mod fake {
     use super::AtLogin;

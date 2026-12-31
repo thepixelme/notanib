@@ -611,7 +611,9 @@ fn the_sign_in_focus_leads_out_of_it(cx: &mut TestAppContext) {
     };
     act(ToggleFocus, cx);
     assert!(quiet(cx));
-    cx.simulate_click(gpui::point(px(1173.), px(25.)), gpui::Modifiers::none());
+    // Windows has its own buttons after it.
+    let sign = if cfg!(windows) { 1035. } else { 1173. };
+    cx.simulate_click(gpui::point(px(sign), px(25.)), gpui::Modifiers::none());
     assert!(!quiet(cx));
     act(ToggleFocus, cx);
     keys("escape", cx);

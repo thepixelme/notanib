@@ -127,6 +127,8 @@ async fn the_original_settings_come_back_and_can_be_undone(cx: &mut TestAppConte
 
 #[gpui::test]
 async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
+    // Each system has typefaces that come first.
+    let first = if cfg!(windows) { "Cambria" } else { "Georgia" };
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     cx.dispatch_action(OpenSettings);
     desk.workspace.update_in(cx, |this, window, cx| {
@@ -134,22 +136,19 @@ async fn a_font_is_chosen_with_the_keyboard(cx: &mut TestAppContext) {
     });
     let open = |cx: &mut VisualTestContext| {
         desk.workspace.update_in(cx, |this, window, cx| {
-            let options = this.font_options(
-                ["Georgia", "Baskerville", "Zapfino"]
-                    .map(str::to_owned)
-                    .into(),
-            );
+            let options =
+                this.font_options([first, "Baskerville", "Zapfino"].map(str::to_owned).into());
             this.show_options(options, true, window, cx);
         });
         cx.run_until_parked();
     };
     open(cx);
     cx.simulate_keystrokes("down enter");
-    assert_eq!(now(&desk, cx).0.font_family, "Georgia");
+    assert_eq!(now(&desk, cx).0.font_family, first);
     // Escape shuts the menu, and only that.
     open(cx);
     cx.simulate_keystrokes("z escape");
-    assert_eq!(now(&desk, cx).0.font_family, "Georgia");
+    assert_eq!(now(&desk, cx).0.font_family, first);
     assert!(is_open(&desk, cx));
     open(cx);
     cx.simulate_keystrokes("z enter");
@@ -234,6 +233,9 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     desk.show("a.md", cx);
     cx.dispatch_action(OpenSettings);
+    // On a busy computer the folder answers late and is "back", and what says so
+    // has a button.
+    desk.workspace.update(cx, |this, _| this.message = None);
     super::sidebar_tests::come_to_rest(cx);
     let formats = |cx: &mut VisualTestContext| {
         let settings = now(&desk, cx).0;
@@ -243,13 +245,25 @@ async fn dates_and_numbers_are_set_from_the_keyboard(cx: &mut TestAppContext) {
     let login = |cx: &mut VisualTestContext| desk.workspace.read_with(cx, |it, _| it.at_login);
     // Past Done, the seven kinds of settings and the way back to the notes. A
     // switch turns with Space, and back again.
-    for _ in 0..10 {
+    // On Windows the button for the menus is before them.
+    for _ in 0..if cfg!(windows) { 11 } else { 10 } {
         keys("tab", cx);
     }
     keys("space", cx);
     assert_eq!(login(cx), AtLogin::Opens);
     keys("space", cx);
     assert_eq!(login(cx), AtLogin::Closed);
+    #[cfg(windows)]
+    {
+        let ready = |cx: &mut VisualTestContext| now(&desk, cx).0.keep_quick_note_ready;
+        assert!(ready(cx));
+        keys("tab space", cx);
+        assert!(!ready(cx));
+        let paths = desk.workspace.read_with(cx, |this, _| this.paths.clone());
+        assert!(!Settings::load(&paths).unwrap().keep_quick_note_ready);
+        keys("space", cx);
+        assert!(ready(cx));
+    }
     // A menu opens on what is chosen. Escape shuts only the menu.
     keys("tab enter down escape", cx);
     assert!(is_open(&desk, cx));
@@ -275,14 +289,24 @@ async fn the_way_out_is_where_the_way_in_was(cx: &mut TestAppContext) {
     use gpui::{Modifiers, point, px, size};
     let (desk, cx) = Desk::open(&[("a.md", "a")], cx);
     desk.show("a.md", cx);
-    // Clear of the buttons that a Mac has there.
-    let corner = if cfg!(target_os = "macos") { 166. } else { 96. };
+    // Clear of the buttons that a Mac has there, and of the menus on Windows.
+    let corner = if cfg!(target_os = "macos") {
+        166.
+    } else if cfg!(windows) {
+        137.
+    } else {
+        96.
+    };
     for (width, away, spot) in [
         (1040., false, point(40., 700. - 25.)),
         (420., false, point(40., 700. - 25.)),
         (1040., true, point(corner, 25.)),
         (420., true, point(corner, 25.)),
     ] {
+        if cfg!(windows) && width < 1000. && away {
+            // There Settings is only in the menus.
+            continue;
+        }
         cx.simulate_resize(size(px(width), px(700.)));
         super::sidebar_tests::come_to_rest(cx);
         let list =

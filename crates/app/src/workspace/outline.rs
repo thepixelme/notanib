@@ -396,7 +396,7 @@ impl Workspace {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        press("outline-button", "Outline and backlinks", theme)
+        title_bar::in_row(press("outline-button", "Outline and backlinks", theme))
             .tooltip(title_bar::tip_for(
                 "Outline and backlinks",
                 ToggleOutline,
